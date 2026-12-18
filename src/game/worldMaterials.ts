@@ -1,0 +1,930 @@
+import * as THREE from 'three';
+import type { PbrTexturePair, TextureLibrary } from './textures';
+import {
+  BLOCK_TO_VOXEL,
+  VOXEL_BEDROCK,
+  VOXEL_COUNT,
+  VOXEL_WATER,
+} from './worldGen';
+
+export interface WorldMaterialLibrary {
+  /** Indexed by voxel ID 1..26. Single material or 6-face array [+X, -X, +Y, -Y, +Z, -Z]. */
+  materials: Array<THREE.Material | THREE.Material[] | null>;
+  torchWood: THREE.MeshStandardMaterial;
+  torchCoal: THREE.MeshStandardMaterial;
+  torchFlameOuter: THREE.MeshBasicMaterial;
+  torchFlameInner: THREE.MeshBasicMaterial;
+  ocean: THREE.MeshStandardMaterial;
+  cloud: THREE.MeshStandardMaterial;
+  arrowShaft: THREE.MeshStandardMaterial;
+  arrowTip: THREE.MeshBasicMaterial;
+  flashMat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+function makeCanvas(size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  return c;
+}
+
+function seededRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/**
+ * Adds a subtle smooth beveled-edge AO & specular rim on a tile so 1x1x1 cubes read
+ * with tactile non-pixel 3D depth against neighboring voxels without looking pixelated.
+ * Uses only basic Canvas2D calls (no roundRect) for iOS 15 Safari (iPhone 6s) safety.
+ */
+function paintSoftBevel(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  strength = 1.0,
+): void {
+  const w = Math.max(3, Math.round(size * 0.032));
+
+  // Top warm highlight
+  const topG = ctx.createLinearGradient(0, 0, 0, w * 2.2);
+  topG.addColorStop(0, `rgba(255, 250, 236, ${0.14 * strength})`);
+  topG.addColorStop(1, 'rgba(255, 250, 236, 0)');
+  ctx.fillStyle = topG;
+  ctx.fillRect(0, 0, size, w * 2.2);
+
+  // Left soft highlight
+  const leftG = ctx.createLinearGradient(0, 0, w * 1.8, 0);
+  leftG.addColorStop(0, `rgba(255, 250, 236, ${0.08 * strength})`);
+  leftG.addColorStop(1, 'rgba(255, 250, 236, 0)');
+  ctx.fillStyle = leftG;
+  ctx.fillRect(0, 0, w * 1.8, size);
+
+  // Bottom shaded crease
+  const botG = ctx.createLinearGradient(0, size - w * 2.6, 0, size);
+  botG.addColorStop(0, 'rgba(8, 12, 10, 0)');
+  botG.addColorStop(1, `rgba(8, 12, 10, ${0.22 * strength})`);
+  ctx.fillStyle = botG;
+  ctx.fillRect(0, size - w * 2.6, size, w * 2.6);
+
+  // Right shaded crease
+  const rightG = ctx.createLinearGradient(size - w * 2.2, 0, size, 0);
+  rightG.addColorStop(0, 'rgba(8, 12, 10, 0)');
+  rightG.addColorStop(1, `rgba(8, 12, 10, ${0.16 * strength})`);
+  ctx.fillStyle = rightG;
+  ctx.fillRect(size - w * 2.2, 0, w * 2.2, size);
+
+  // Crisp subtle hairline border
+  ctx.strokeStyle = `rgba(10, 14, 12, ${0.16 * strength})`;
+  ctx.lineWidth = Math.max(1, size * 0.008);
+  ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+}
+
+function makeTex(
+  canvas: HTMLCanvasElement,
+  isColor: boolean,
+  anisotropy: number,
+  owned: THREE.Texture[],
+  repeat = false,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = anisotropy;
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  owned.push(tex);
+  return tex;
+}
+
+function drawPolygon(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<[number, number]>,
+): void {
+  if (pts.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+}
+
+function clonePairWithOverlay(
+  pair: PbrTexturePair,
+  size: number,
+  bevelStrength: number,
+  overlay?: (ctx: CanvasRenderingContext2D, s: number) => void,
+): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(pair.map.image as CanvasImageSource, 0, 0, size, size);
+  if (overlay) overlay(ctx, size);
+  if (bevelStrength > 0) paintSoftBevel(ctx, size, bevelStrength);
+  return c;
+}
+
+function paintBrickCourses(
+  ctx: CanvasRenderingContext2D,
+  s: number,
+  mortarColor: string,
+  shadeColor: string,
+  hiColor: string,
+  rows: number,
+  cols: number,
+  seed: number,
+): void {
+  const rnd = seededRand(seed);
+  const rowH = s / rows;
+  const colW = s / cols;
+  const gap = Math.max(3, Math.round(s * 0.022));
+
+  // Slight organic per-brick tint variation for depth
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const bx = c * colW + offset;
+      const by = r * rowH;
+      const v = rnd();
+      ctx.fillStyle = v > 0.52 ? hiColor : shadeColor;
+      ctx.globalAlpha = 0.1 + Math.abs(v - 0.5) * 0.24;
+      ctx.fillRect(bx + gap * 0.5, by + gap * 0.5, colW - gap, rowH - gap);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Recessed mortar seams
+  ctx.fillStyle = mortarColor;
+  for (let r = 0; r <= rows; r++) {
+    const y = Math.round(r * rowH - gap * 0.5);
+    ctx.fillRect(0, y, s, gap);
+  }
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    const by = r * rowH;
+    for (let c = 0; c <= cols; c++) {
+      const x = Math.round(c * colW + offset - gap * 0.5);
+      ctx.fillRect(x, by, gap, rowH);
+    }
+  }
+
+  // Crisp top highlight & bottom lip on each brick course
+  for (let r = 0; r < rows; r++) {
+    const by = r * rowH;
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.16)';
+    ctx.fillRect(0, by + gap * 0.5, s, 2.5);
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.24)';
+    ctx.fillRect(0, by + rowH - gap * 0.5 - 2.5, s, 2.5);
+  }
+}
+
+function paintOreTexture(
+  basePair: PbrTexturePair,
+  size: number,
+  seed: number,
+  darkC: string,
+  midC: string,
+  hiC: string,
+  glowC: string | null,
+): { color: HTMLCanvasElement; emissive: HTMLCanvasElement | null } {
+  const color = makeCanvas(size);
+  const ctx = color.getContext('2d')!;
+  ctx.drawImage(basePair.map.image as CanvasImageSource, 0, 0, size, size);
+
+  let emissive: HTMLCanvasElement | null = null;
+  let eCtx: CanvasRenderingContext2D | null = null;
+  if (glowC) {
+    emissive = makeCanvas(size);
+    eCtx = emissive.getContext('2d')!;
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+  }
+
+  const rnd = seededRand(seed);
+  const clusters: Array<[number, number, number]> = [
+    [0.24, 0.26, 0.135],
+    [0.72, 0.22, 0.115],
+    [0.48, 0.48, 0.125],
+    [0.22, 0.72, 0.12],
+    [0.74, 0.68, 0.14],
+    [0.52, 0.82, 0.095],
+  ];
+
+  for (const [ux, uy, ur] of clusters) {
+    const cx = (ux + (rnd() - 0.5) * 0.09) * size;
+    const cy = (uy + (rnd() - 0.5) * 0.09) * size;
+    const rad = ur * size * (0.86 + rnd() * 0.26);
+    const sides = 5 + Math.floor(rnd() * 3);
+    const rot = rnd() * Math.PI * 2;
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < sides; i++) {
+      const a = rot + (i / sides) * Math.PI * 2;
+      const rr = rad * (0.68 + rnd() * 0.36);
+      pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+    }
+
+    // Dark recessed rock socket around crystal
+    ctx.save();
+    ctx.translate(2, 3);
+    drawPolygon(ctx, pts);
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.62)';
+    ctx.fill();
+    ctx.restore();
+
+    // Base crystal silhouette
+    drawPolygon(ctx, pts);
+    ctx.fillStyle = darkC;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 12, 16, 0.72)';
+    ctx.lineWidth = Math.max(2, size * 0.012);
+    ctx.stroke();
+
+    // Mid body facet
+    const midPts: Array<[number, number]> = pts.map(([px, py]) => [
+      cx + (px - cx) * 0.82 - 1.5,
+      cy + (py - cy) * 0.82 - 1.5,
+    ]);
+    drawPolygon(ctx, midPts);
+    ctx.fillStyle = midC;
+    ctx.fill();
+
+    // Bright upper-left specular facet
+    const hiPts: Array<[number, number]> = [
+      [cx - rad * 0.12, cy - rad * 0.14],
+      pts[0],
+      pts[1],
+      pts[2 % pts.length],
+    ];
+    drawPolygon(ctx, hiPts);
+    ctx.fillStyle = hiC;
+    ctx.fill();
+
+    // Crisp pinpoint glint
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.beginPath();
+    ctx.arc(cx - rad * 0.24, cy - rad * 0.24, Math.max(2, rad * 0.15), 0, Math.PI * 2);
+    ctx.fill();
+
+    if (eCtx && glowC) {
+      drawPolygon(eCtx, midPts);
+      eCtx.fillStyle = glowC;
+      eCtx.fill();
+      eCtx.fillStyle = '#ffffff';
+      eCtx.beginPath();
+      eCtx.arc(cx - rad * 0.2, cy - rad * 0.2, Math.max(2, rad * 0.16), 0, Math.PI * 2);
+      eCtx.fill();
+    }
+  }
+
+  paintSoftBevel(ctx, size, 1.0);
+  return { color, emissive };
+}
+
+function paintFurnaceFront(
+  stonePair: PbrTexturePair,
+  size: number,
+): { color: HTMLCanvasElement; emissive: HTMLCanvasElement } {
+  const c = clonePairWithOverlay(stonePair, size, 1.0);
+  const ctx = c.getContext('2d')!;
+  const e = makeCanvas(size);
+  const eCtx = e.getContext('2d')!;
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  const s = size / 256;
+
+  // Dressed stone border trim
+  ctx.strokeStyle = '#3a4046';
+  ctx.lineWidth = 10 * s;
+  ctx.strokeRect(5 * s, 5 * s, 246 * s, 246 * s);
+
+  // Upper oven vent slot
+  ctx.fillStyle = '#1b1d20';
+  ctx.fillRect(46 * s, 44 * s, 164 * s, 42 * s);
+  ctx.strokeStyle = '#5c636b';
+  ctx.lineWidth = 6 * s;
+  ctx.strokeRect(46 * s, 44 * s, 164 * s, 42 * s);
+  ctx.fillStyle = '#40464d';
+  for (const x of [86, 128, 170]) {
+    ctx.fillRect((x - 4) * s, 48 * s, 8 * s, 34 * s);
+  }
+
+  // Lower arched firebox cavity
+  const drawArch = (g: CanvasRenderingContext2D) => {
+    g.beginPath();
+    g.moveTo(50 * s, 224 * s);
+    g.lineTo(50 * s, 162 * s);
+    g.arc(128 * s, 162 * s, 78 * s, Math.PI, 0, false);
+    g.lineTo(206 * s, 224 * s);
+    g.closePath();
+  };
+
+  drawArch(ctx);
+  ctx.fillStyle = '#16110e';
+  ctx.fill();
+  ctx.strokeStyle = '#3e444b';
+  ctx.lineWidth = 8 * s;
+  ctx.stroke();
+
+  // Warm glowing amber coal bed & tongues of fire
+  const glow = ctx.createRadialGradient(128 * s, 210 * s, 12 * s, 128 * s, 198 * s, 82 * s);
+  glow.addColorStop(0, '#fff099');
+  glow.addColorStop(0.4, '#ff8c24');
+  glow.addColorStop(0.8, '#b82e0e');
+  glow.addColorStop(1, 'rgba(30, 10, 4, 0)');
+  ctx.save();
+  drawArch(ctx);
+  ctx.clip();
+  ctx.fillStyle = glow;
+  ctx.fillRect(46 * s, 130 * s, 164 * s, 98 * s);
+  ctx.restore();
+
+  // Emissive map for real warm glow inside cabins
+  eCtx.save();
+  drawArch(eCtx);
+  eCtx.clip();
+  const eg = eCtx.createRadialGradient(128 * s, 208 * s, 8 * s, 128 * s, 196 * s, 78 * s);
+  eg.addColorStop(0, '#fff4b8');
+  eg.addColorStop(0.45, '#ff8a1f');
+  eg.addColorStop(0.85, '#8c2208');
+  eg.addColorStop(1, '#000000');
+  eCtx.fillStyle = eg;
+  eCtx.fillRect(46 * s, 130 * s, 164 * s, 98 * s);
+  eCtx.restore();
+
+  return { color: c, emissive: e };
+}
+
+function paintChestFace(
+  plankPair: PbrTexturePair,
+  size: number,
+  kind: 'front' | 'side' | 'top',
+): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(plankPair.map.image as CanvasImageSource, 0, 0, size, size);
+  const s = size / 256;
+
+  // Slightly richer warm chestnut tint
+  ctx.fillStyle = 'rgba(116, 62, 18, 0.24)';
+  ctx.fillRect(0, 0, size, size);
+
+  // Horizontal plank seams
+  ctx.fillStyle = 'rgba(42, 22, 8, 0.5)';
+  for (const y of [64, 128, 192]) {
+    ctx.fillRect(0, y * s, size, 3.5 * s);
+  }
+
+  // Dark forged iron outer framing bands
+  ctx.fillStyle = '#2d3238';
+  ctx.fillRect(0, 0, size, 18 * s);
+  ctx.fillRect(0, size - 18 * s, size, 18 * s);
+  ctx.fillRect(0, 0, 18 * s, size);
+  ctx.fillRect(size - 18 * s, 0, 18 * s, size);
+
+  // Subtle rivets on iron frame
+  ctx.fillStyle = '#606870';
+  for (const [rx, ry] of [
+    [9, 9],
+    [247, 9],
+    [9, 247],
+    [247, 247],
+    [128, 9],
+    [128, 247],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx * s, ry * s, 3.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (kind === 'top') {
+    // Two vertical iron cross-straps
+    ctx.fillStyle = '#2d3238';
+    ctx.fillRect(58 * s, 0, 20 * s, size);
+    ctx.fillRect(178 * s, 0, 20 * s, size);
+  } else {
+    // Lid seam belt across upper third
+    ctx.fillStyle = '#181a1d';
+    ctx.fillRect(0, 86 * s, size, 14 * s);
+    ctx.fillStyle = '#3c434a';
+    ctx.fillRect(0, 86 * s, size, 3 * s);
+    // Vertical iron reinforcement straps
+    ctx.fillStyle = '#2d3238';
+    ctx.fillRect(58 * s, 0, 18 * s, size);
+    ctx.fillRect(180 * s, 0, 18 * s, size);
+
+    if (kind === 'front') {
+      // Gleaming golden lock latch
+      ctx.fillStyle = '#1c1408';
+      ctx.fillRect(104 * s, 68 * s, 48 * s, 64 * s);
+      const lg = ctx.createLinearGradient(108 * s, 72 * s, 148 * s, 128 * s);
+      lg.addColorStop(0, '#ffe88a');
+      lg.addColorStop(0.5, '#e8b230');
+      lg.addColorStop(1, '#9e6c12');
+      ctx.fillStyle = lg;
+      ctx.fillRect(108 * s, 72 * s, 40 * s, 56 * s);
+      // Keyhole
+      ctx.fillStyle = '#261a08';
+      ctx.beginPath();
+      ctx.arc(128 * s, 96 * s, 6.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(124.5 * s, 98 * s, 7 * s, 16 * s);
+    }
+  }
+
+  paintSoftBevel(ctx, size, 0.85);
+  return c;
+}
+
+function paintPumpkinFront(
+  pumpkinPair: PbrTexturePair,
+  size: number,
+): { color: HTMLCanvasElement; emissive: HTMLCanvasElement } {
+  const c = clonePairWithOverlay(pumpkinPair, size, 0.9);
+  const ctx = c.getContext('2d')!;
+  const e = makeCanvas(size);
+  const eCtx = e.getContext('2d')!;
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+  const s = size / 256;
+
+  const drawFace = (g: CanvasRenderingContext2D, fill: string, stroke?: string) => {
+    g.fillStyle = fill;
+    // Left eye
+    drawPolygon(g, [
+      [52 * s, 114 * s],
+      [98 * s, 114 * s],
+      [78 * s, 68 * s],
+    ]);
+    g.fill();
+    if (stroke) {
+      g.strokeStyle = stroke;
+      g.lineWidth = 4 * s;
+      g.stroke();
+    }
+    // Right eye
+    drawPolygon(g, [
+      [158 * s, 114 * s],
+      [204 * s, 114 * s],
+      [178 * s, 68 * s],
+    ]);
+    g.fill();
+    if (stroke) g.stroke();
+    // Nose triangle
+    drawPolygon(g, [
+      [116 * s, 146 * s],
+      [140 * s, 146 * s],
+      [128 * s, 124 * s],
+    ]);
+    g.fill();
+    if (stroke) g.stroke();
+    // Carved smiling mouth with teeth
+    drawPolygon(g, [
+      [52 * s, 166 * s],
+      [82 * s, 178 * s],
+      [96 * s, 166 * s],
+      [116 * s, 178 * s],
+      [140 * s, 178 * s],
+      [160 * s, 166 * s],
+      [174 * s, 178 * s],
+      [204 * s, 166 * s],
+      [188 * s, 206 * s],
+      [158 * s, 202 * s],
+      [144 * s, 214 * s],
+      [112 * s, 214 * s],
+      [98 * s, 202 * s],
+      [68 * s, 206 * s],
+    ]);
+    g.fill();
+    if (stroke) g.stroke();
+  };
+
+  drawFace(ctx, '#ffe27a', '#6e2806');
+  drawFace(eCtx, '#ffcf54');
+  return { color: c, emissive: e };
+}
+
+function paintGlass(size: number): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  const s = size / 256;
+
+  // Soft aqua crystal fill
+  const g = ctx.createLinearGradient(0, 0, size, size);
+  g.addColorStop(0, 'rgba(182, 232, 248, 0.56)');
+  g.addColorStop(0.5, 'rgba(128, 204, 232, 0.32)');
+  g.addColorStop(1, 'rgba(164, 224, 246, 0.52)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Diagonal glossy specular reflection streaks
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+  drawPolygon(ctx, [
+    [38 * s, 18 * s],
+    [76 * s, 18 * s],
+    [18 * s, 134 * s],
+    [18 * s, 92 * s],
+  ]);
+  ctx.fill();
+  drawPolygon(ctx, [
+    [102 * s, 18 * s],
+    [120 * s, 18 * s],
+    [18 * s, 202 * s],
+    [18 * s, 182 * s],
+  ]);
+  ctx.fill();
+
+  // Crisp framed dark-bronze window rim
+  ctx.strokeStyle = 'rgba(72, 56, 40, 0.92)';
+  ctx.lineWidth = 18 * s;
+  ctx.strokeRect(9 * s, 9 * s, 238 * s, 238 * s);
+  ctx.strokeStyle = 'rgba(198, 234, 248, 0.65)';
+  ctx.lineWidth = 3 * s;
+  ctx.strokeRect(20 * s, 20 * s, 216 * s, 216 * s);
+
+  return c;
+}
+
+function paintWater(size: number): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  const s = size / 256;
+
+  const g = ctx.createLinearGradient(0, 0, 0, size);
+  g.addColorStop(0, '#2c93c4');
+  g.addColorStop(0.5, '#2582b2');
+  g.addColorStop(1, '#2b90c0');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Smooth sunlit caustic wave ribbons
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const y = (i * 44 + 18) * s;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(168, 236, 255, 0.34)' : 'rgba(18, 78, 114, 0.28)';
+    ctx.lineWidth = (7 + (i % 3) * 3) * s;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(84 * s, y - 14 * s, 172 * s, y + 14 * s, 256 * s, y);
+    ctx.stroke();
+  }
+
+  return c;
+}
+
+function paintBedrock(size: number): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#1d2026';
+  ctx.fillRect(0, 0, size, size);
+  const rnd = seededRand(909);
+  for (let i = 0; i < 28; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rx = (18 + rnd() * 34) * (size / 256);
+    const ry = rx * (0.45 + rnd() * 0.45);
+    const tone = rnd();
+    ctx.fillStyle = tone < 0.4 ? '#0f1114' : tone < 0.78 ? '#2c313a' : '#404652';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  paintSoftBevel(ctx, size, 1.1);
+  return c;
+}
+
+export function createWorldMaterials(
+  textures: TextureLibrary,
+  maxAnisotropy: number,
+  lowMem: boolean,
+): WorldMaterialLibrary {
+  const size = lowMem ? 192 : 256;
+  const aniso = Math.max(1, Math.min(maxAnisotropy, lowMem ? 2 : 4));
+  const ownedTextures: THREE.Texture[] = [];
+  const ownedMaterials: THREE.Material[] = [];
+
+  const reg = <T extends THREE.Material>(m: T): T => {
+    ownedMaterials.push(m);
+    return m;
+  };
+
+  const makeStdFromPair = (
+    pair: PbrTexturePair,
+    opts: {
+      roughness?: number;
+      metalness?: number;
+      bevel?: number;
+      bumpScale?: number;
+      overlay?: (ctx: CanvasRenderingContext2D, s: number) => void;
+    } = {},
+  ): THREE.MeshStandardMaterial => {
+    const canvas = clonePairWithOverlay(pair, size, opts.bevel ?? 0.85, opts.overlay);
+    const map = makeTex(canvas, true, aniso, ownedTextures);
+    return reg(
+      new THREE.MeshStandardMaterial({
+        map,
+        bumpMap: pair.bumpMap,
+        bumpScale: opts.bumpScale ?? 0.022,
+        roughness: opts.roughness ?? 0.88,
+        metalness: opts.metalness ?? 0.02,
+      }),
+    );
+  };
+
+  const makeOreMat = (
+    base: PbrTexturePair,
+    seed: number,
+    darkC: string,
+    midC: string,
+    hiC: string,
+    glowC: string | null,
+    emissiveIntensity: number,
+    metalness: number,
+    roughness: number,
+  ): THREE.MeshStandardMaterial => {
+    const built = paintOreTexture(base, size, seed, darkC, midC, hiC, glowC);
+    const map = makeTex(built.color, true, aniso, ownedTextures);
+    const emissiveMap = built.emissive
+      ? makeTex(built.emissive, true, 1, ownedTextures)
+      : undefined;
+    const params: THREE.MeshStandardMaterialParameters = {
+      map,
+      bumpMap: base.bumpMap,
+      bumpScale: 0.028,
+      roughness,
+      metalness,
+      emissive: glowC ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
+      emissiveIntensity: glowC ? emissiveIntensity : 0,
+    };
+    if (emissiveMap) params.emissiveMap = emissiveMap;
+    return reg(new THREE.MeshStandardMaterial(params));
+  };
+
+  const grassTop = makeStdFromPair(textures.grassTop, { roughness: 0.9, bevel: 0.55 });
+  const grassSide = makeStdFromPair(textures.grassSide, { roughness: 0.9, bevel: 0.8 });
+  const dirt = makeStdFromPair(textures.dirt, { roughness: 0.94, bevel: 0.72 });
+  const stone = makeStdFromPair(textures.stone, { roughness: 0.86, bevel: 0.78 });
+  const cobble = makeStdFromPair(textures.cobblestone, { roughness: 0.9, bevel: 0.9, bumpScale: 0.032 });
+  const sand = makeStdFromPair(textures.sand, { roughness: 0.92, bevel: 0.45 });
+  const snowTop = makeStdFromPair(textures.snowTop, { roughness: 0.82, bevel: 0.4 });
+  const snowSide = makeStdFromPair(textures.snowSide, { roughness: 0.86, bevel: 0.72 });
+  const bark = makeStdFromPair(textures.bark, { roughness: 0.88, bevel: 0.75, bumpScale: 0.032 });
+  const woodEnd = makeStdFromPair(textures.woodEnd, { roughness: 0.84, bevel: 0.9 });
+  const birchBark = makeStdFromPair(textures.birchBark, { roughness: 0.82, bevel: 0.75 });
+  const birchEnd = makeStdFromPair(textures.birchEnd, { roughness: 0.82, bevel: 0.9 });
+  const leaves = makeStdFromPair(textures.leaves, { roughness: 0.92, bevel: 0.85, bumpScale: 0.034 });
+
+  const oakPlank = makeStdFromPair(textures.plank, {
+    roughness: 0.72,
+    bevel: 0.9,
+    overlay: (ctx, s) => {
+      const rows = 4;
+      const rh = s / rows;
+      for (let r = 0; r < rows; r++) {
+        const y = r * rh;
+        ctx.fillStyle = r % 2 === 0 ? 'rgba(255,236,198,0.06)' : 'rgba(28,14,4,0.08)';
+        ctx.fillRect(0, y, s, rh);
+        ctx.fillStyle = 'rgba(32, 18, 8, 0.52)';
+        ctx.fillRect(0, y, s, Math.max(2, s * 0.012));
+        ctx.fillStyle = 'rgba(255, 240, 210, 0.14)';
+        ctx.fillRect(0, y + Math.max(2, s * 0.012), s, 2);
+        // Subtle vertical butt-joint & tiny iron nails
+        const jx = ((r * 0.37 + 0.25) % 0.75 + 0.12) * s;
+        ctx.fillStyle = 'rgba(32, 18, 8, 0.45)';
+        ctx.fillRect(jx, y, Math.max(2, s * 0.01), rh);
+        ctx.fillStyle = 'rgba(42, 46, 52, 0.65)';
+        ctx.beginPath();
+        ctx.arc(jx - 6, y + rh * 0.32, 1.8, 0, Math.PI * 2);
+        ctx.arc(jx + 8, y + rh * 0.68, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+  });
+
+  const stoneBrick = makeStdFromPair(textures.brick, {
+    roughness: 0.84,
+    bevel: 0.85,
+    overlay: (ctx, s) =>
+      paintBrickCourses(ctx, s, '#4c4944', '#2e2b27', '#f0eadc', 4, 2, 701),
+  });
+
+  const redBrick = makeStdFromPair(textures.redBrick, {
+    roughness: 0.86,
+    bevel: 0.85,
+    overlay: (ctx, s) =>
+      paintBrickCourses(ctx, s, '#cfc5b4', '#4a1812', '#f0927a', 4, 2, 733),
+  });
+
+  const craftingTop = makeStdFromPair(textures.craftingTop, { roughness: 0.76, bevel: 0.9 });
+  const craftingSide = makeStdFromPair(textures.craftingSide, { roughness: 0.78, bevel: 0.9 });
+  const furnaceTop = makeStdFromPair(textures.furnaceTop, { roughness: 0.84, bevel: 0.9 });
+  const furnaceFrontBuilt = paintFurnaceFront(textures.stone, size);
+  const furnaceFront = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(furnaceFrontBuilt.color, true, aniso, ownedTextures),
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: makeTex(furnaceFrontBuilt.emissive, true, 1, ownedTextures),
+      emissiveIntensity: 1.35,
+      roughness: 0.82,
+    }),
+  );
+
+  const chestFront = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintChestFace(textures.plank, size, 'front'), true, aniso, ownedTextures),
+      roughness: 0.64,
+      metalness: 0.14,
+    }),
+  );
+  const chestSide = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintChestFace(textures.plank, size, 'side'), true, aniso, ownedTextures),
+      roughness: 0.66,
+      metalness: 0.12,
+    }),
+  );
+  const chestTop = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintChestFace(textures.plank, size, 'top'), true, aniso, ownedTextures),
+      roughness: 0.64,
+      metalness: 0.14,
+    }),
+  );
+
+  const bookshelfSide = makeStdFromPair(textures.bookshelfSide, { roughness: 0.78, bevel: 0.9 });
+  const tntSide = makeStdFromPair(textures.tntSide, { roughness: 0.78, bevel: 0.85 });
+  const tntTop = makeStdFromPair(textures.tntTop, { roughness: 0.82, bevel: 0.9 });
+  const pumpkinSide = makeStdFromPair(textures.pumpkinSide, { roughness: 0.74, bevel: 0.8 });
+  const pumpkinTop = makeStdFromPair(textures.pumpkinTop, { roughness: 0.78, bevel: 0.8 });
+  const pumpkinFrontBuilt = paintPumpkinFront(textures.pumpkinSide, size);
+  const pumpkinFront = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(pumpkinFrontBuilt.color, true, aniso, ownedTextures),
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: makeTex(pumpkinFrontBuilt.emissive, true, 1, ownedTextures),
+      emissiveIntensity: 1.15,
+      roughness: 0.72,
+    }),
+  );
+
+  const coalOre = makeOreMat(
+    textures.stone, 811, '#111317', '#23272e', '#4c535e', null, 0, 0.18, 0.72,
+  );
+  const ironOre = makeOreMat(
+    textures.stone, 823, '#7a5942', '#d2a988', '#f5dec8', null, 0, 0.45, 0.56,
+  );
+  const goldOre = makeOreMat(
+    textures.stone, 839, '#8c5d0c', '#f0b92b', '#fff0a6', '#d69614', 0.42, 0.72, 0.34,
+  );
+  const diamondOre = makeOreMat(
+    textures.stone, 853, '#0e788a', '#35def0', '#c8fcff', '#2cd8ec', 0.82, 0.28, 0.24,
+  );
+  const emeraldOre = makeOreMat(
+    textures.stone, 863, '#0c6b36', '#24d96f', '#b8ffd4', '#1ecf66', 0.68, 0.25, 0.28,
+  );
+
+  const glass = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintGlass(size), true, aniso, ownedTextures),
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      roughness: 0.16,
+      metalness: 0.18,
+    }),
+  );
+
+  const waterTex = makeTex(paintWater(size), true, aniso, ownedTextures, true);
+  const water = reg(
+    new THREE.MeshStandardMaterial({
+      map: waterTex,
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
+      roughness: 0.18,
+      metalness: 0.12,
+    }),
+  );
+
+  const oceanTex = makeTex(paintWater(size), true, 1, ownedTextures, true);
+  oceanTex.repeat.set(36, 36);
+  const ocean = reg(
+    new THREE.MeshStandardMaterial({
+      map: oceanTex,
+      color: 0x3b9ec9,
+      roughness: 0.28,
+      metalness: 0.1,
+    }),
+  );
+
+  const bedrock = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintBedrock(size), true, 1, ownedTextures),
+      roughness: 0.94,
+      metalness: 0.06,
+    }),
+  );
+
+  const materials: Array<THREE.Material | THREE.Material[] | null> = new Array(
+    VOXEL_COUNT,
+  ).fill(null);
+
+  // BoxGeometry face order: [+X, -X, +Y, -Y, +Z, -Z]
+  materials[BLOCK_TO_VOXEL.grass] = [grassSide, grassSide, grassTop, dirt, grassSide, grassSide];
+  materials[BLOCK_TO_VOXEL.dirt] = dirt;
+  materials[BLOCK_TO_VOXEL.oak_log] = [bark, bark, woodEnd, woodEnd, bark, bark];
+  materials[BLOCK_TO_VOXEL.leaves] = leaves;
+  materials[BLOCK_TO_VOXEL.oak_plank] = oakPlank;
+  materials[BLOCK_TO_VOXEL.stone] = stone;
+  materials[BLOCK_TO_VOXEL.stone_brick] = stoneBrick;
+  materials[BLOCK_TO_VOXEL.gold_ore] = goldOre;
+  materials[BLOCK_TO_VOXEL.glass] = glass;
+  materials[BLOCK_TO_VOXEL.sand] = sand;
+  materials[BLOCK_TO_VOXEL.snow] = [snowSide, snowSide, snowTop, dirt, snowSide, snowSide];
+  materials[BLOCK_TO_VOXEL.diamond_ore] = diamondOre;
+  materials[BLOCK_TO_VOXEL.crafting_table] = [
+    craftingSide, craftingSide, craftingTop, oakPlank, craftingSide, craftingSide,
+  ];
+  materials[BLOCK_TO_VOXEL.furnace] = [
+    stone, stone, furnaceTop, stone, furnaceFront, stone,
+  ];
+  materials[BLOCK_TO_VOXEL.chest] = [
+    chestSide, chestSide, chestTop, oakPlank, chestFront, chestSide,
+  ];
+  materials[BLOCK_TO_VOXEL.cobblestone] = cobble;
+  materials[BLOCK_TO_VOXEL.coal_ore] = coalOre;
+  materials[BLOCK_TO_VOXEL.iron_ore] = ironOre;
+  materials[BLOCK_TO_VOXEL.emerald_ore] = emeraldOre;
+  materials[BLOCK_TO_VOXEL.birch_log] = [
+    birchBark, birchBark, birchEnd, birchEnd, birchBark, birchBark,
+  ];
+  materials[BLOCK_TO_VOXEL.brick] = redBrick;
+  materials[BLOCK_TO_VOXEL.bookshelf] = [
+    bookshelfSide, bookshelfSide, oakPlank, oakPlank, bookshelfSide, bookshelfSide,
+  ];
+  materials[BLOCK_TO_VOXEL.pumpkin] = [
+    pumpkinSide, pumpkinSide, pumpkinTop, pumpkinSide, pumpkinFront, pumpkinFront,
+  ];
+  materials[BLOCK_TO_VOXEL.tnt] = [
+    tntSide, tntSide, tntTop, tntTop, tntSide, tntSide,
+  ];
+  materials[VOXEL_WATER] = water;
+  materials[VOXEL_BEDROCK] = bedrock;
+
+  const torchWood = reg(
+    new THREE.MeshStandardMaterial({ color: 0x7c4e2a, roughness: 0.78 }),
+  );
+  const torchCoal = reg(
+    new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.92 }),
+  );
+  const torchFlameOuter = reg(
+    new THREE.MeshBasicMaterial({ color: 0xff8f24 }),
+  );
+  const torchFlameInner = reg(
+    new THREE.MeshBasicMaterial({ color: 0xfff3ad }),
+  );
+  const cloud = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0xf7f5ef,
+      roughness: 0.96,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+  );
+  const arrowShaft = reg(
+    new THREE.MeshStandardMaterial({ color: 0x6e4728, roughness: 0.8 }),
+  );
+  const arrowTip = reg(
+    new THREE.MeshBasicMaterial({ color: 0xfff2c6 }),
+  );
+  const flashMat = reg(
+    new THREE.MeshBasicMaterial({ color: 0xffebe6 }),
+  );
+
+  return {
+    materials,
+    torchWood,
+    torchCoal,
+    torchFlameOuter,
+    torchFlameInner,
+    ocean,
+    cloud,
+    arrowShaft,
+    arrowTip,
+    flashMat,
+    dispose: () => {
+      for (const m of ownedMaterials) m.dispose();
+      for (const t of ownedTextures) t.dispose();
+    },
+  };
+}

@@ -15,70 +15,218 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    background-color: #1b2e3d;
     font-family: var(--font-sans);
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     -webkit-user-select: none;
+    user-select: none;
+  }
+
+  html.tv-scale {
+    font-size: 114%;
+  }
+
+  input[type="text"],
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    touch-action: manipulation;
   }
 
   button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid #e6a83a;
+  input:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid #f4c14b;
     outline-offset: 2px;
+    box-shadow: 0 0 0 5px rgba(15, 22, 18, 0.85);
   }
 }
 
+/* Minecraft-inspired tactile beveled game surfaces (no backdrop-filter over WebGL) */
+.mc-panel {
+  background-color: rgba(24, 29, 25, 0.94);
+  border: 2px solid #495247;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 248, 230, 0.12),
+    inset 0 -3px 0 rgba(8, 11, 9, 0.6),
+    0 18px 46px rgba(6, 10, 14, 0.62);
+}
+
+.mc-btn {
+  background-color: #363f38;
+  color: #f6f0e2;
+  border: 2px solid #161b17;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 250, 235, 0.18),
+    inset 0 -3px 0 rgba(12, 16, 13, 0.58),
+    0 4px 12px rgba(8, 12, 10, 0.36);
+  transition: transform 90ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  cursor: pointer;
+}
+
+.mc-btn:hover:not(:disabled) {
+  background-color: #434f46;
+}
+
+.mc-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(12, 16, 13, 0.45),
+    0 1px 4px rgba(8, 12, 10, 0.35);
+}
+
+.mc-btn:focus-visible {
+  background-color: #4a574d;
+  border-color: #f4c14b;
+}
+
+.mc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mc-btn-primary {
+  background-color: #4c8c38;
+  color: #faf7ef;
+  border: 2px solid #1c3315;
+  box-shadow:
+    inset 0 3px 0 rgba(190, 245, 148, 0.42),
+    inset 0 -4px 0 rgba(30, 62, 20, 0.78),
+    0 6px 18px rgba(10, 22, 8, 0.48);
+  transition: transform 90ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  cursor: pointer;
+}
+
+.mc-btn-primary:hover:not(:disabled) {
+  background-color: #59a042;
+}
+
+.mc-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(30, 62, 20, 0.6),
+    0 2px 6px rgba(10, 22, 8, 0.4);
+}
+
+.mc-btn-primary:focus-visible {
+  background-color: #5ea846;
+  border-color: #f4c14b;
+}
+
+.mc-btn-amber {
+  background-color: #d99726;
+  color: #171a13;
+  border: 2px solid #4a3108;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 236, 178, 0.52),
+    inset 0 -4px 0 rgba(120, 74, 10, 0.65),
+    0 6px 16px rgba(16, 12, 6, 0.42);
+  transition: transform 90ms ease, background-color 120ms ease;
+  cursor: pointer;
+}
+
+.mc-btn-amber:hover:not(:disabled) {
+  background-color: #e6a83a;
+}
+
+.mc-btn-amber:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.mc-btn-danger {
+  background-color: #9e3a30;
+  color: #faf4e6;
+  border: 2px solid #3d1410;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 196, 188, 0.28),
+    inset 0 -3px 0 rgba(68, 18, 14, 0.72),
+    0 4px 12px rgba(18, 8, 8, 0.42);
+  transition: transform 90ms ease, background-color 120ms ease;
+  cursor: pointer;
+}
+
+.mc-btn-danger:hover:not(:disabled) {
+  background-color: #b44439;
+}
+
+.mc-slot {
+  background-color: rgba(20, 24, 21, 0.88);
+  border: 2px solid #4d564b;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 248, 230, 0.08);
+}
+
+.mc-slot-active {
+  background-color: rgba(48, 56, 44, 0.96);
+  border: 2px solid #f4c14b;
+  box-shadow:
+    0 0 0 2px rgba(20, 24, 20, 0.9),
+    inset 0 0 0 1px rgba(255, 242, 196, 0.45);
+}
+
+.safe-pad {
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
 .hud-text-shadow {
-  text-shadow: 0 1px 3px rgba(10, 14, 12, 0.72), 0 0 12px rgba(10, 14, 12, 0.35);
+  text-shadow:
+    0 1px 0 rgba(6, 10, 8, 0.95),
+    0 2px 6px rgba(6, 10, 8, 0.92),
+    0 0 12px rgba(6, 10, 8, 0.6);
 }
 
 .title-text-shadow {
-  text-shadow: 0 4px 18px rgba(11, 20, 28, 0.55), 0 1px 2px rgba(11, 20, 28, 0.75);
+  text-shadow:
+    0 4px 0 #1e2a1b,
+    0 8px 24px rgba(8, 14, 18, 0.72);
 }
 
-/* Custom sleek range slider for exploded view */
+.hurt-vignette {
+  background: radial-gradient(circle at center, rgba(190, 24, 24, 0) 52%, rgba(190, 24, 24, 0.52) 100%);
+}
+
+/* Custom sleek range slider */
 input[type="range"].terra-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  background: rgba(245, 238, 222, 0.22);
+  background: rgba(245, 238, 222, 0.24);
   cursor: pointer;
 }
 
 input[type="range"].terra-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: #e6a83a;
+  background: #f4c14b;
   border: 2px solid #181c19;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-input[type="range"].terra-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
 }
 
 input[type="range"].terra-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: #e6a83a;
+  background: #f4c14b;
   border: 2px solid #181c19;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* Subtle scrollable code block */
 .terra-scroll {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
 
-/* Smooth touch-swipeable horizontal hotbar (iPhone 6s & compact screens) */
 .terra-scroll-x {
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
@@ -99,12 +247,8 @@ input[type="range"].terra-slider::-moz-range-thumb {
 }
 
 .terra-scroll::-webkit-scrollbar-thumb {
-  background: rgba(236, 226, 204, 0.24);
+  background: rgba(236, 226, 204, 0.26);
   border-radius: 4px;
-}
-
-.terra-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(236, 226, 204, 0.4);
 }
 
 @media (prefers-reduced-motion: reduce) {

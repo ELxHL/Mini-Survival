@@ -1,0 +1,522 @@
+import { BLOCK_LIST, isBlockId, type BlockId } from './blocks';
+import {
+  ASSET_MAP,
+  getToolDisplayName,
+  isToolId,
+  type AssetId,
+  type ToolId,
+  type ToolTier,
+} from './catalog';
+import {
+  hashSeedString,
+  VOXEL_TORCH,
+  VOXEL_TO_BLOCK,
+  type BiomePreset,
+  type SurvivalMode,
+  type WorldSize,
+} from './worldGen';
+
+export interface InventorySlot {
+  id: AssetId;
+  tier?: ToolTier;
+  count: number;
+}
+
+export interface SavedWorldRecord {
+  id: string;
+  name: string;
+  seed: number;
+  seedText: string;
+  mode: SurvivalMode;
+  biome: BiomePreset;
+  size: WorldSize;
+  caves: boolean;
+  structures: boolean;
+  createdAt: number;
+  updatedAt: number;
+  dayCount: number;
+  timeOfDay: number; // 0..1 (0.25 = bright morning)
+  blocksMined: number;
+  mobsDefeated: number;
+  player: { x: number; y: number; z: number; yaw: number; pitch: number; hp: number; hunger: number };
+  hotbar: Array<InventorySlot | null>;
+  bag: InventorySlot[];
+  edits: Record<string, number>;
+  openedChests: string[];
+}
+
+export type GraphicsQuality = 'low' | 'high';
+export type TouchMode = 'auto' | 'on' | 'off';
+
+export interface GameSettings {
+  graphics: GraphicsQuality;
+  touchMode: TouchMode;
+  tvScale: boolean;
+  sensitivity: number; // 0.4 .. 2.0
+  autoJump: boolean;
+  dayCycle: boolean;
+  muted: boolean;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  graphics: 'low',
+  touchMode: 'auto',
+  tvScale: false,
+  sensitivity: 1.0,
+  autoJump: true,
+  dayCycle: true,
+  muted: false,
+};
+
+export const BIOME_LABELS: Record<BiomePreset, { name: string; desc: string }> = {
+  plains: { name: 'Đồng bằng', desc: 'Đồi cỏ xanh, hồ nước & làng dễ sinh tồn' },
+  forest: { name: 'Rừng & Hang sâu', desc: 'Nhiều gỗ sồi, bạch dương & hang động rộng' },
+  mountains: { name: 'Núi tuyết', desc: 'Đỉnh núi cao phủ tuyết & mỏ quặng hiểm trở' },
+};
+
+export const SIZE_LABELS: Record<WorldSize, { name: string; desc: string }> = {
+  small: { name: 'Nhỏ (iPhone 6s)', desc: '44×44 · tải nhanh, mượt nhẹ' },
+  medium: { name: 'Vừa (TV / PC)', desc: '56×56 · rộng hơn, nhiều hang' },
+};
+
+export interface CraftIngredient {
+  id: AssetId;
+  count: number;
+}
+
+export interface CraftRecipe {
+  key: string;
+  out: { id: AssetId; tier?: ToolTier; count: number };
+  inputs: CraftIngredient[];
+  group: 'basic' | 'tool' | 'build';
+}
+
+export const CRAFT_RECIPES: readonly CraftRecipe[] = [
+  // Basic
+  { key: 'plank_oak', out: { id: 'oak_plank', count: 4 }, inputs: [{ id: 'oak_log', count: 1 }], group: 'basic' },
+  { key: 'plank_birch', out: { id: 'oak_plank', count: 4 }, inputs: [{ id: 'birch_log', count: 1 }], group: 'basic' },
+  { key: 'torch', out: { id: 'torch', count: 4 }, inputs: [{ id: 'coal_ore', count: 1 }, { id: 'oak_plank', count: 1 }], group: 'basic' },
+  { key: 'crafting_table', out: { id: 'crafting_table', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'basic' },
+  { key: 'furnace', out: { id: 'furnace', count: 1 }, inputs: [{ id: 'cobblestone', count: 6 }], group: 'basic' },
+  { key: 'chest', out: { id: 'chest', count: 1 }, inputs: [{ id: 'oak_plank', count: 6 }], group: 'basic' },
+  { key: 'bread', out: { id: 'bread', count: 2 }, inputs: [{ id: 'leaves', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'basic' },
+
+  // Tools across all 5 tiers
+  { key: 'pick_wood', out: { id: 'pickaxe', tier: 'wood', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }], group: 'tool' },
+  { key: 'axe_wood', out: { id: 'axe', tier: 'wood', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }], group: 'tool' },
+  { key: 'sword_wood', out: { id: 'sword', tier: 'wood', count: 1 }, inputs: [{ id: 'oak_plank', count: 2 }], group: 'tool' },
+  { key: 'shovel_wood', out: { id: 'shovel', tier: 'wood', count: 1 }, inputs: [{ id: 'oak_plank', count: 2 }], group: 'tool' },
+
+  { key: 'pick_stone', out: { id: 'pickaxe', tier: 'stone', count: 1 }, inputs: [{ id: 'cobblestone', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'axe_stone', out: { id: 'axe', tier: 'stone', count: 1 }, inputs: [{ id: 'cobblestone', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'sword_stone', out: { id: 'sword', tier: 'stone', count: 1 }, inputs: [{ id: 'cobblestone', count: 2 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'shovel_stone', out: { id: 'shovel', tier: 'stone', count: 1 }, inputs: [{ id: 'cobblestone', count: 1 }, { id: 'oak_plank', count: 2 }], group: 'tool' },
+
+  { key: 'pick_iron', out: { id: 'pickaxe', tier: 'iron', count: 1 }, inputs: [{ id: 'iron_ore', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'axe_iron', out: { id: 'axe', tier: 'iron', count: 1 }, inputs: [{ id: 'iron_ore', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'sword_iron', out: { id: 'sword', tier: 'iron', count: 1 }, inputs: [{ id: 'iron_ore', count: 2 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+
+  { key: 'pick_gold', out: { id: 'pickaxe', tier: 'gold', count: 1 }, inputs: [{ id: 'gold_ore', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'sword_gold', out: { id: 'sword', tier: 'gold', count: 1 }, inputs: [{ id: 'gold_ore', count: 2 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+
+  { key: 'pick_diamond', out: { id: 'pickaxe', tier: 'diamond', count: 1 }, inputs: [{ id: 'diamond_ore', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+  { key: 'sword_diamond', out: { id: 'sword', tier: 'diamond', count: 1 }, inputs: [{ id: 'diamond_ore', count: 2 }, { id: 'oak_plank', count: 1 }], group: 'tool' },
+
+  // Building blocks
+  { key: 'stone_brick', out: { id: 'stone_brick', count: 4 }, inputs: [{ id: 'cobblestone', count: 4 }], group: 'build' },
+  { key: 'brick', out: { id: 'brick', count: 4 }, inputs: [{ id: 'dirt', count: 2 }, { id: 'cobblestone', count: 2 }], group: 'build' },
+  { key: 'glass', out: { id: 'glass', count: 4 }, inputs: [{ id: 'sand', count: 4 }], group: 'build' },
+  { key: 'bookshelf', out: { id: 'bookshelf', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'build' },
+  { key: 'tnt', out: { id: 'tnt', count: 2 }, inputs: [{ id: 'sand', count: 2 }, { id: 'coal_ore', count: 2 }], group: 'build' },
+];
+
+export const HOTBAR_SIZE = 9;
+
+export function getSlotDisplayName(slot: InventorySlot | null): string {
+  if (!slot) return '';
+  if (isToolId(slot.id)) {
+    return getToolDisplayName(slot.id, slot.tier ?? 'wood');
+  }
+  return ASSET_MAP[slot.id].name;
+}
+
+export function createStarterInventory(mode: SurvivalMode): {
+  hotbar: Array<InventorySlot | null>;
+  bag: InventorySlot[];
+} {
+  if (mode === 'creative') {
+    const hotbar: Array<InventorySlot | null> = [
+      { id: 'pickaxe', tier: 'diamond', count: 1 },
+      { id: 'sword', tier: 'diamond', count: 1 },
+      { id: 'grass', count: 64 },
+      { id: 'oak_plank', count: 64 },
+      { id: 'stone_brick', count: 64 },
+      { id: 'brick', count: 64 },
+      { id: 'glass', count: 64 },
+      { id: 'torch', count: 64 },
+      { id: 'tnt', count: 16 },
+    ];
+    const bag: InventorySlot[] = [
+      ...BLOCK_LIST.map((b) => ({ id: b.id as AssetId, count: 64 })),
+      { id: 'torch', count: 64 },
+      { id: 'apple', count: 16 },
+      { id: 'bread', count: 16 },
+      { id: 'potion', count: 8 },
+      { id: 'pickaxe', tier: 'wood', count: 1 },
+      { id: 'axe', tier: 'wood', count: 1 },
+      { id: 'pickaxe', tier: 'stone', count: 1 },
+      { id: 'axe', tier: 'stone', count: 1 },
+      { id: 'shovel', tier: 'stone', count: 1 },
+      { id: 'pickaxe', tier: 'iron', count: 1 },
+      { id: 'axe', tier: 'iron', count: 1 },
+      { id: 'sword', tier: 'iron', count: 1 },
+      { id: 'pickaxe', tier: 'gold', count: 1 },
+      { id: 'sword', tier: 'gold', count: 1 },
+      { id: 'axe', tier: 'diamond', count: 1 },
+      { id: 'shovel', tier: 'diamond', count: 1 },
+    ];
+    return { hotbar, bag };
+  }
+
+  // Survival starter kit: ready to explore caves, chop trees, mine stone & fight!
+  const hotbar: Array<InventorySlot | null> = [
+    { id: 'pickaxe', tier: 'stone', count: 1 },
+    { id: 'axe', tier: 'wood', count: 1 },
+    { id: 'sword', tier: 'wood', count: 1 },
+    { id: 'shovel', tier: 'wood', count: 1 },
+    { id: 'torch', count: 8 },
+    { id: 'oak_plank', count: 12 },
+    { id: 'cobblestone', count: 8 },
+    { id: 'apple', count: 4 },
+    { id: 'bread', count: 2 },
+  ];
+  return { hotbar, bag: [] };
+}
+
+export function countItem(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  id: AssetId,
+): number {
+  let total = 0;
+  for (const s of hotbar) if (s && s.id === id) total += s.count;
+  for (const s of bag) if (s.id === id) total += s.count;
+  return total;
+}
+
+export function addItemToInventory(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  id: AssetId,
+  count: number,
+  tier?: ToolTier,
+): void {
+  const stackable = !isToolId(id);
+  if (stackable) {
+    for (const s of hotbar) {
+      if (s && s.id === id) {
+        s.count += count;
+        return;
+      }
+    }
+    for (const s of bag) {
+      if (s.id === id) {
+        s.count += count;
+        return;
+      }
+    }
+  }
+  const emptyIdx = hotbar.findIndex((s) => s === null);
+  if (emptyIdx !== -1) {
+    hotbar[emptyIdx] = { id, tier, count };
+    return;
+  }
+  bag.push({ id, tier, count });
+}
+
+export function consumeItemFromInventory(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  id: AssetId,
+  amount: number,
+): boolean {
+  if (countItem(hotbar, bag, id) < amount) return false;
+  let rem = amount;
+  for (let i = bag.length - 1; i >= 0 && rem > 0; i--) {
+    if (bag[i].id === id) {
+      const take = Math.min(rem, bag[i].count);
+      bag[i].count -= take;
+      rem -= take;
+      if (bag[i].count <= 0) bag.splice(i, 1);
+    }
+  }
+  for (let i = 0; i < hotbar.length && rem > 0; i++) {
+    const s = hotbar[i];
+    if (s && s.id === id) {
+      const take = Math.min(rem, s.count);
+      s.count -= take;
+      rem -= take;
+      if (s.count <= 0) hotbar[i] = null;
+    }
+  }
+  return true;
+}
+
+export function canCraftRecipe(
+  recipe: CraftRecipe,
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  mode: SurvivalMode,
+): boolean {
+  if (mode === 'creative') return true;
+  return recipe.inputs.every((inp) => countItem(hotbar, bag, inp.id) >= inp.count);
+}
+
+export function craftRecipe(
+  recipe: CraftRecipe,
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  mode: SurvivalMode,
+): boolean {
+  if (!canCraftRecipe(recipe, hotbar, bag, mode)) return false;
+  if (mode === 'survival') {
+    for (const inp of recipe.inputs) {
+      consumeItemFromInventory(hotbar, bag, inp.id, inp.count);
+    }
+  }
+  addItemToInventory(hotbar, bag, recipe.out.id, recipe.out.count, recipe.out.tier);
+  return true;
+}
+
+export function voxelDropItem(voxel: number): AssetId | null {
+  if (voxel === VOXEL_TORCH) return 'torch';
+  const b = VOXEL_TO_BLOCK[voxel];
+  if (!b) return null;
+  if (b === 'grass') return 'dirt';
+  if (b === 'stone') return 'cobblestone';
+  return b;
+}
+
+const TIER_SPEED: Record<ToolTier, number> = {
+  wood: 1.8,
+  stone: 2.6,
+  iron: 3.6,
+  gold: 4.5,
+  diamond: 5.8,
+};
+
+const TIER_DAMAGE: Record<ToolTier, number> = {
+  wood: 4,
+  stone: 5,
+  iron: 6,
+  gold: 6,
+  diamond: 8,
+};
+
+export function getAttackDamage(held: InventorySlot | null): number {
+  if (!held || !isToolId(held.id)) return 2;
+  const base = TIER_DAMAGE[held.tier ?? 'wood'];
+  return held.id === 'sword' ? base + 2 : held.id === 'axe' ? base + 1 : base;
+}
+
+export function getBlockBreakTime(
+  voxel: number,
+  held: InventorySlot | null,
+  mode: SurvivalMode,
+): number {
+  if (mode === 'creative') return 0.06;
+  if (voxel === VOXEL_TORCH) return 0.08;
+  const id = VOXEL_TO_BLOCK[voxel];
+  if (!id) return 999;
+
+  let hardness = 0.7;
+  let preferred: ToolId | null = null;
+  const stoneLike: BlockId[] = [
+    'stone', 'cobblestone', 'stone_brick', 'brick', 'furnace',
+    'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'emerald_ore',
+  ];
+  const woodLike: BlockId[] = [
+    'oak_log', 'birch_log', 'oak_plank', 'crafting_table', 'chest', 'bookshelf', 'pumpkin',
+  ];
+  const earthLike: BlockId[] = ['grass', 'dirt', 'sand', 'snow'];
+
+  if (stoneLike.includes(id)) {
+    preferred = 'pickaxe';
+    hardness =
+      id === 'diamond_ore' || id === 'emerald_ore' ? 2.1 : id === 'gold_ore' ? 1.7 : 1.25;
+  } else if (woodLike.includes(id)) {
+    preferred = 'axe';
+    hardness = 1.0;
+  } else if (earthLike.includes(id)) {
+    preferred = 'shovel';
+    hardness = 0.52;
+  } else if (id === 'leaves' || id === 'glass' || id === 'tnt') {
+    hardness = 0.25;
+  }
+
+  let mult = 1;
+  if (held && isToolId(held.id) && held.id === preferred) {
+    mult = TIER_SPEED[held.tier ?? 'wood'];
+  }
+  return Math.max(0.12, hardness / mult);
+}
+
+export function getFoodRestore(id: AssetId): { hp: number; hunger: number } | null {
+  if (id === 'apple') return { hp: 2, hunger: 4 };
+  if (id === 'bread') return { hp: 3, hunger: 6 };
+  if (id === 'potion') return { hp: 8, hunger: 1 };
+  return null;
+}
+
+export function isPlaceableItem(id: AssetId): boolean {
+  return id === 'torch' || isBlockId(id);
+}
+
+export function generateChestLoot(seed: number): Array<{ id: AssetId; count: number }> {
+  const pick = Math.abs(seed) % 3;
+  if (pick === 0) {
+    return [
+      { id: 'diamond_ore', count: 2 },
+      { id: 'torch', count: 6 },
+      { id: 'apple', count: 3 },
+      { id: 'iron_ore', count: 4 },
+    ];
+  }
+  if (pick === 1) {
+    return [
+      { id: 'gold_ore', count: 4 },
+      { id: 'emerald_ore', count: 2 },
+      { id: 'bread', count: 4 },
+      { id: 'tnt', count: 2 },
+    ];
+  }
+  return [
+    { id: 'iron_ore', count: 5 },
+    { id: 'coal_ore', count: 6 },
+    { id: 'potion', count: 2 },
+    { id: 'oak_plank', count: 12 },
+  ];
+}
+
+// =============================================================================
+// localStorage Persistence (offline-safe & GitHub Pages-safe)
+// =============================================================================
+const WORLDS_KEY = 'terrablock_worlds_v1';
+const SETTINGS_KEY = 'terrablock_settings_v1';
+
+function safeStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function createWorldRecord(params: {
+  name: string;
+  seedText: string;
+  mode: SurvivalMode;
+  biome: BiomePreset;
+  size: WorldSize;
+  caves: boolean;
+  structures: boolean;
+}): SavedWorldRecord {
+  const now = Date.now();
+  const cleanName = params.name.trim() || 'Thế Giới Mới';
+  const seedText = params.seedText.trim() || String((now % 89999) + 10000);
+  const seed = hashSeedString(seedText);
+  const inv = createStarterInventory(params.mode);
+  return {
+    id: `w_${now.toString(36)}_${Math.floor(Math.random() * 9999).toString(36)}`,
+    name: cleanName,
+    seed,
+    seedText,
+    mode: params.mode,
+    biome: params.biome,
+    size: params.size,
+    caves: params.caves,
+    structures: params.structures,
+    createdAt: now,
+    updatedAt: now,
+    dayCount: 1,
+    timeOfDay: 0.36,
+    blocksMined: 0,
+    mobsDefeated: 0,
+    player: { x: 0, y: -1, z: 0, yaw: 0.14, pitch: -0.06, hp: 20, hunger: 20 },
+    hotbar: inv.hotbar,
+    bag: inv.bag,
+    edits: {},
+    openedChests: [],
+  };
+}
+
+export function listSavedWorlds(): SavedWorldRecord[] {
+  const st = safeStorage();
+  if (!st) return [];
+  try {
+    const raw = st.getItem(WORLDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+export function saveWorldRecord(record: SavedWorldRecord): SavedWorldRecord[] {
+  const list = listSavedWorlds().filter((w) => w.id !== record.id);
+  const updated: SavedWorldRecord = { ...record, updatedAt: Date.now() };
+  list.unshift(updated);
+  const trimmed = list.slice(0, 12);
+  const st = safeStorage();
+  if (st) {
+    try {
+      st.setItem(WORLDS_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore quota errors gracefully
+    }
+  }
+  return trimmed;
+}
+
+export function deleteWorldRecord(id: string): SavedWorldRecord[] {
+  const list = listSavedWorlds().filter((w) => w.id !== id);
+  const st = safeStorage();
+  if (st) {
+    try {
+      st.setItem(WORLDS_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return list;
+}
+
+export function loadSettings(): GameSettings {
+  const st = safeStorage();
+  if (!st) return { ...DEFAULT_SETTINGS };
+  try {
+    const raw = st.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      sensitivity: Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity ?? 1.0))),
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: GameSettings): void {
+  const st = safeStorage();
+  if (!st) return;
+  try {
+    st.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore
+  }
+}
