@@ -1,0 +1,6 @@
+{
+  "name": "TerraBlock",
+  "description": "Bản thử nghiệm khối 3D sinh tồn phong cách mượt mà không pixel với Three.js, chất liệu PBR và xuất file HTML độc lập.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
