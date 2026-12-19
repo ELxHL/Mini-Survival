@@ -381,10 +381,15 @@ export class TerraBlockEngine {
           ? Math.min(dpr, 1.5)
           : Math.min(dpr, 2);
 
-    this.renderer = new THREE.WebGLRenderer({
+    const rendererOpts: THREE.WebGLRendererParameters = {
       antialias: !this.isSoftwareGl && !this.device.isOldIos,
       powerPreference: this.device.isIos ? 'default' : 'high-performance',
-    });
+    };
+    try {
+      this.renderer = new THREE.WebGLRenderer(rendererOpts);
+    } catch {
+      this.renderer = new THREE.WebGL1Renderer(rendererOpts);
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = LIGHTING_PRESETS.day.exposure;
@@ -411,13 +416,17 @@ export class TerraBlockEngine {
     this.scene.fog = this.fog;
     this.scene.background = LIGHTING_PRESETS.day.skyHorizon.clone();
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.42;
-    roomEnv.dispose();
-    pmrem.dispose();
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.42;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      // Continue with direct & hemisphere lighting on WebGL 1 devices
+    }
 
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);

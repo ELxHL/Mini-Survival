@@ -98,6 +98,7 @@ export interface GameSettings {
   graphics: GraphicsQuality;
   touchMode: TouchMode;
   tvScale: boolean;
+  tvDpad: boolean;
   sensitivity: number; // 0.4 .. 2.0
   autoJump: boolean;
   dayCycle: boolean;
@@ -108,6 +109,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphics: 'low',
   touchMode: 'auto',
   tvScale: false,
+  tvDpad: false,
   sensitivity: 1.0,
   autoJump: true,
   dayCycle: true,
@@ -686,7 +688,7 @@ export function deleteWorldRecord(id: string): SavedWorldRecord[] {
 export function loadSettings(): GameSettings {
   const isTv = detectTvDevice();
   const base: GameSettings = isTv
-    ? { ...DEFAULT_SETTINGS, tvScale: true, graphics: 'low' }
+    ? { ...DEFAULT_SETTINGS, tvScale: true, tvDpad: true, graphics: 'low' }
     : { ...DEFAULT_SETTINGS };
   const st = safeStorage();
   if (!st) return base;

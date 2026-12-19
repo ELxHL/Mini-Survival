@@ -39,7 +39,12 @@
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
-  [tabindex]:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid #f4c14b;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px rgba(15, 22, 18, 0.85);
+  }
+
   html.tv-scale button:focus,
   html.tv-scale a:focus,
   html.tv-scale input:focus,
@@ -175,6 +180,7 @@
 }
 
 .safe-pad {
+  padding: 10px 12px;
   padding-top: max(10px, env(safe-area-inset-top));
   padding-bottom: max(10px, env(safe-area-inset-bottom));
   padding-left: max(12px, env(safe-area-inset-left));

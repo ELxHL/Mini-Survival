@@ -525,6 +525,7 @@ export default function App() {
           hud={hud}
           muted={settings.muted}
           showTouch={showTouch}
+          showTvDpad={settings.tvDpad}
           isTv={isTvDevice}
           isFullscreen={isFullscreen}
           canFullscreen={canFullscreen}
@@ -550,6 +551,7 @@ export default function App() {
             persistCurrentWorld();
           }}
           onMoveAxis={(x, y) => engineRef.current?.setMoveAxis(x, y)}
+          onTurnAxis={(x, y) => engineRef.current?.setTurnAxis(x, y)}
           onLookDelta={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
           onCanvasTap={(x, y) => engineRef.current?.handleCanvasTap(x, y)}
           onStartTouchMine={(x, y) => engineRef.current?.startTouchMine(x, y)}

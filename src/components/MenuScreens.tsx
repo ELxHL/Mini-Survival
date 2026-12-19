@@ -777,12 +777,27 @@ export function SettingsModal({
             <span className="text-[#f4c14b]">{settings.muted ? 'Tắt' : 'Bật'}</span>
           </button>
 
+          <button
+            type="button"
+            aria-pressed={settings.tvDpad}
+            onClick={() => set('tvDpad', !settings.tvDpad)}
+            className={`sm:col-span-2 h-10 px-3 rounded-md text-xs font-bold flex items-center justify-between ${
+              settings.tvDpad ? 'mc-btn-amber' : 'mc-btn'
+            }`}
+          >
+            <span>Nút di chuyển TV (4 nút Tiến / Lùi / Trái / Phải)</span>
+            <span className={settings.tvDpad ? 'text-[#171a13]' : 'text-[#f4c14b]'}>
+              {settings.tvDpad ? 'Bật' : 'Tắt'}
+            </span>
+          </button>
+
           <div className="sm:col-span-2 rounded-md bg-[#131814] border border-[#3e463d] p-2.5 text-[11px] text-[#c7bfa9] leading-relaxed">
             <strong className="text-[#faf5e6]">Điều khiển:</strong> Điện thoại: chạm để đặt/mở/đánh,
             giữ lâu vào khối để đào, vuốt để xoay · Máy tính: WASD di chuyển, chuột xoay, giữ chuột
             trái đào, chuột phải/F đặt/mở, E túi đồ, V đổi góc nhìn, 1–9 chọn ô ·{' '}
-            <strong className="text-[#faf5e6]">Remote TV:</strong> ▲▼ đi tiến/lùi, ◀▶ xoay, bấm OK
-            đặt/mở, giữ OK đào, 0/Đỏ nhảy, Ch± hoặc 1–9 đổi ô, Vàng túi đồ, Back tạm dừng.
+            <strong className="text-[#faf5e6]">Remote TV:</strong> ▲ ▼ đi tiến/lùi, ◀ ▶ xoay, bấm OK
+            đặt/mở, giữ OK đào, 0/Đỏ nhảy, Ch± hoặc 1–9 đổi ô, Vàng túi đồ, Back tạm dừng (hoặc bật
+            Nút di chuyển TV 4 nút ở trên để bấm/giữ trực tiếp trên màn hình bằng con trỏ remote).
           </div>
         </div>
 

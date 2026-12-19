@@ -535,6 +535,8 @@ export class SurvivalEngine {
   private keys = new Set<string>();
   private touchMoveX = 0;
   private touchMoveY = 0;
+  private touchTurnX = 0;
+  private touchTurnY = 0;
   private mineHeld = false;
   private mouseMineHeld = false;
   private dragActive = false;
@@ -581,29 +583,34 @@ export class SurvivalEngine {
     this.camera.add(this.viewmodelRoot);
 
     const probedSw = isLowPower ? false : probeSoftwareGl();
+    const rendererOpts: THREE.WebGLRendererParameters = {
+      antialias: !isLowPower && !probedSw,
+      powerPreference: isLowPower ? 'default' : 'high-performance',
+      stencil: false,
+    };
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isLowPower && !probedSw,
-        powerPreference: isLowPower ? 'default' : 'high-performance',
-        stencil: false,
-      });
+      renderer = new THREE.WebGLRenderer(rendererOpts);
     } catch {
-      this.isSoftwareGl = probedSw;
-      this.sunLight = new THREE.DirectionalLight();
-      this.hemiLight = new THREE.HemisphereLight();
-      this.ambientFill = new THREE.AmbientLight();
-      this.playerLight = new THREE.PointLight();
-      this.skyMat = new THREE.MeshBasicMaterial();
-      this.moonMat = new THREE.MeshBasicMaterial();
-      this.sunMesh = new THREE.Mesh();
-      this.moonMesh = new THREE.Mesh();
-      this.aimOutline = new THREE.LineSegments();
-      this.crackMat = new THREE.MeshBasicMaterial();
-      this.crackMesh = new THREE.Mesh();
-      this.particleMesh = new THREE.InstancedMesh(this.particleGeo, this.particleMat, 1);
-      callbacks.onWebglError('Trình duyệt của bạn không hỗ trợ WebGL 3D.');
-      return;
+      try {
+        renderer = new THREE.WebGL1Renderer(rendererOpts);
+      } catch {
+        this.isSoftwareGl = probedSw;
+        this.sunLight = new THREE.DirectionalLight();
+        this.hemiLight = new THREE.HemisphereLight();
+        this.ambientFill = new THREE.AmbientLight();
+        this.playerLight = new THREE.PointLight();
+        this.skyMat = new THREE.MeshBasicMaterial();
+        this.moonMat = new THREE.MeshBasicMaterial();
+        this.sunMesh = new THREE.Mesh();
+        this.moonMesh = new THREE.Mesh();
+        this.aimOutline = new THREE.LineSegments();
+        this.crackMat = new THREE.MeshBasicMaterial();
+        this.crackMesh = new THREE.Mesh();
+        this.particleMesh = new THREE.InstancedMesh(this.particleGeo, this.particleMat, 1);
+        callbacks.onWebglError('Trình duyệt của bạn không hỗ trợ WebGL 3D.');
+        return;
+      }
     }
 
     this.renderer = renderer;
@@ -626,7 +633,7 @@ export class SurvivalEngine {
         const room = new RoomEnvironment();
         this.envRT = pmrem.fromScene(room, 0.04);
         this.scene.environment = this.envRT.texture;
-        this.scene.environmentIntensity = 0.48;
+        (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.48;
         room.dispose();
         pmrem.dispose();
       } catch {
@@ -848,7 +855,26 @@ export class SurvivalEngine {
       this.px = this.world.spawn.x;
       this.py = this.world.spawn.y;
       this.pz = this.world.spawn.z;
-      this.yaw = this.world.spawn.yaw;
+      let bestYaw = this.world.spawn.yaw;
+      let bestClear = -1;
+      for (let i = 0; i < 8; i++) {
+        const yaw = wrapAngle(this.world.spawn.yaw + (i * Math.PI) / 4);
+        const fx = -Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        let clear = 0;
+        for (let d = 1; d <= 8; d++) {
+          if (collidesAt(this.world, this.px + fx * d, this.py + 0.15, this.pz + fz * d, 0.28, 1.45)) {
+            break;
+          }
+          clear = d;
+        }
+        if (clear > bestClear) {
+          bestClear = clear;
+          bestYaw = yaw;
+        }
+        if (bestClear >= 6) break;
+      }
+      this.yaw = bestYaw;
       this.pitch = -0.04;
       this.hp = 20;
       this.hunger = 20;
@@ -896,9 +922,9 @@ export class SurvivalEngine {
       this.updateSkyAndLights(0);
       this.updateCamera(0);
       this.renderer.render(this.scene, this.camera);
+      this.hudDirty = true;
+      this.emitHud();
     }
-    this.hudDirty = true;
-    this.emitHud();
   }
 
   public updateSettings(next: GameSettings): void {
@@ -1146,6 +1172,11 @@ export class SurvivalEngine {
   public setMoveAxis(x: number, y: number): void {
     this.touchMoveX = clamp(x, -1, 1);
     this.touchMoveY = clamp(y, -1, 1);
+  }
+
+  public setTurnAxis(x: number, y: number): void {
+    this.touchTurnX = clamp(x, -1, 1);
+    this.touchTurnY = clamp(y, -1, 1);
   }
 
   public addLookDelta(dx: number, dy: number): void {
@@ -2731,6 +2762,12 @@ export class SurvivalEngine {
       if (this.keys.has('ArrowUp')) this.pitch = clamp(this.pitch + lookSpd * 0.78 * dt, -1.42, 1.42);
       if (this.keys.has('ArrowDown')) this.pitch = clamp(this.pitch - lookSpd * 0.78 * dt, -1.42, 1.42);
     }
+    if (this.touchTurnX !== 0) {
+      this.yaw = wrapAngle(this.yaw - this.touchTurnX * lookSpd * dt);
+    }
+    if (this.touchTurnY !== 0) {
+      this.pitch = clamp(this.pitch + this.touchTurnY * lookSpd * 0.78 * dt, -1.42, 1.42);
+    }
 
     const gp = this.pollGamepad(dt);
 
@@ -3239,6 +3276,8 @@ export class SurvivalEngine {
     this.keys.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
+    this.touchTurnX = 0;
+    this.touchTurnY = 0;
     this.mineHeld = false;
     this.mouseMineHeld = false;
     this.dragActive = false;

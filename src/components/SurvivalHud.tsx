@@ -119,6 +119,7 @@ interface SurvivalHudProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouch: boolean;
+  showTvDpad?: boolean;
   isTv?: boolean;
   isFullscreen: boolean;
   canFullscreen: boolean;
@@ -131,6 +132,7 @@ interface SurvivalHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onMoveAxis: (x: number, y: number) => void;
+  onTurnAxis?: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onCanvasTap: (clientX: number, clientY: number) => void;
   onStartTouchMine: (clientX: number, clientY: number) => void;
@@ -142,10 +144,13 @@ interface SurvivalHudProps {
   onToggleFly: () => void;
 }
 
+type PadDir = 'up' | 'down' | 'left' | 'right';
+
 export function SurvivalHud({
   hud,
   muted,
   showTouch,
+  showTvDpad = false,
   isTv = false,
   isFullscreen,
   canFullscreen,
@@ -158,6 +163,7 @@ export function SurvivalHud({
   onToggleMute,
   onPause,
   onMoveAxis,
+  onTurnAxis,
   onLookDelta,
   onCanvasTap,
   onStartTouchMine,
@@ -240,6 +246,66 @@ export function SurvivalHud({
     }
     onMoveAxis(0, 0);
   };
+
+  // On-screen 4-button TV D-pad & look pad held-direction sets (zero 60Hz React state)
+  const moveDirsRef = useRef<Set<PadDir>>(new Set());
+  const turnDirsRef = useRef<Set<PadDir>>(new Set());
+  const axisCbRef = useRef({ onMoveAxis, onTurnAxis });
+  axisCbRef.current = { onMoveAxis, onTurnAxis };
+
+  const syncMoveDirs = () => {
+    const s = moveDirsRef.current;
+    axisCbRef.current.onMoveAxis(
+      (s.has('right') ? 1 : 0) - (s.has('left') ? 1 : 0),
+      (s.has('up') ? 1 : 0) - (s.has('down') ? 1 : 0),
+    );
+  };
+
+  const syncTurnDirs = () => {
+    const s = turnDirsRef.current;
+    axisCbRef.current.onTurnAxis?.(
+      (s.has('right') ? 1 : 0) - (s.has('left') ? 1 : 0),
+      (s.has('up') ? 1 : 0) - (s.has('down') ? 1 : 0),
+    );
+  };
+
+  const setMoveDir = (dir: PadDir, active: boolean) => {
+    const s = moveDirsRef.current;
+    if (active) s.add(dir);
+    else s.delete(dir);
+    syncMoveDirs();
+  };
+
+  const setTurnDir = (dir: PadDir, active: boolean) => {
+    const s = turnDirsRef.current;
+    if (active) s.add(dir);
+    else s.delete(dir);
+    syncTurnDirs();
+  };
+
+  useEffect(() => {
+    const clearAll = () => {
+      if (moveDirsRef.current.size > 0) {
+        moveDirsRef.current.clear();
+        axisCbRef.current.onMoveAxis(0, 0);
+      }
+      if (turnDirsRef.current.size > 0) {
+        turnDirsRef.current.clear();
+        axisCbRef.current.onTurnAxis?.(0, 0);
+      }
+    };
+    if (!showTvDpad) {
+      clearAll();
+      return;
+    }
+    window.addEventListener('blur', clearAll);
+    return () => {
+      window.removeEventListener('blur', clearAll);
+      clearAll();
+    };
+  }, [showTvDpad]);
+
+  const showJoystick = showTouch && !showTvDpad;
 
   const ringCircumference = 132;
   const ringOffset = ringCircumference * (1 - Math.max(0, Math.min(1, hud.mineProgress)));
@@ -548,8 +614,65 @@ export function SurvivalHud({
 
         {/* Bottom Row: Enlarged Touch Joystick (left) + Vitals & 9-slot Hotbar (center) + Large Thumb Actions (right) */}
         <div className="flex items-end justify-between gap-2 w-full pb-0.5">
+          {/* Left 4-button TV D-pad (replaces circular joystick when enabled in Settings) */}
+          <div
+            data-testid="tv-dpad"
+            className={
+              showTvDpad
+                ? 'pointer-events-auto shrink-0 grid grid-cols-3 gap-0.5 md:gap-1 items-center justify-items-center'
+                : 'hidden'
+            }
+          >
+            {(
+              [
+                { dir: 'up', col: 'col-start-2 row-start-1', arrow: '▲', label: 'Tiến', aria: 'Đi tiến' },
+                { dir: 'left', col: 'col-start-1 row-start-2', arrow: '◀', label: 'Trái', aria: 'Đi sang trái' },
+                { dir: 'right', col: 'col-start-3 row-start-2', arrow: '▶', label: 'Phải', aria: 'Đi sang phải' },
+                { dir: 'down', col: 'col-start-2 row-start-3', arrow: '▼', label: 'Lùi', aria: 'Đi lùi' },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.dir}
+                type="button"
+                tabIndex={-1}
+                aria-label={btn.aria}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Older browsers without pointer capture still release via pointerleave/up
+                  }
+                  setMoveDir(btn.dir, true);
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  setMoveDir(btn.dir, false);
+                }}
+                onPointerCancel={() => setMoveDir(btn.dir, false)}
+                onLostPointerCapture={() => setMoveDir(btn.dir, false)}
+                onPointerLeave={(e) => {
+                  if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                    setMoveDir(btn.dir, false);
+                  }
+                }}
+                className={`${btn.col} mc-btn w-[38px] h-[38px] md:w-[54px] md:h-[54px] rounded-md flex flex-col items-center justify-center leading-none select-none`}
+              >
+                <span className="text-sm md:text-base" aria-hidden="true">
+                  {btn.arrow}
+                </span>
+                <span className="hidden md:block text-[9px] font-bold text-[#e6decb] mt-0.5">
+                  {btn.label}
+                </span>
+              </button>
+            ))}
+          </div>
+
           {/* Left virtual joystick (touch mode — comfortable >= 112px size on landscape phones) */}
-          <div className={showTouch ? 'w-[108px] min-[740px]:w-[120px] lg:w-[132px] shrink-0 flex items-end' : 'hidden'}>
+          <div className={showJoystick ? 'w-[108px] min-[740px]:w-[120px] lg:w-[132px] shrink-0 flex items-end' : 'hidden'}>
             <div
               ref={joyRef}
               data-testid="touch-joystick"
@@ -673,17 +796,145 @@ export function SurvivalHud({
                 );
               })}
             </div>
-            {isTv && !showTouch && (
+            {isTv && !showTouch && !showTvDpad && (
               <div className="text-[11px] font-medium text-[#f6f0e2]/88 hud-text-shadow leading-none mt-0.5 whitespace-nowrap">
                 ▲ ▼ Đi · ◀ ▶ Xoay · Bấm OK đặt/mở · Giữ OK đào · 0 Nhảy · Ch± Đổi ô · Vàng Túi đồ · Back Tạm dừng
               </div>
             )}
           </div>
 
+          {/* Right TV action + camera look pad (shown when 4-button TV D-pad is enabled) */}
+          <div
+            data-testid="tv-actions"
+            className={
+              showTvDpad
+                ? 'pointer-events-auto shrink-0 flex flex-col items-end gap-1 md:gap-1.5'
+                : 'hidden'
+            }
+          >
+            <div className="grid grid-cols-3 gap-0.5 md:gap-1">
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Đào hoặc đánh"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  onMineHeld(true);
+                }}
+                onPointerUp={() => onMineHeld(false)}
+                onPointerCancel={() => onMineHeld(false)}
+                onLostPointerCapture={() => onMineHeld(false)}
+                onPointerLeave={(e) => {
+                  if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) onMineHeld(false);
+                }}
+                className="mc-btn-amber w-[38px] h-9 md:w-[54px] md:h-11 rounded-md text-[10px] md:text-xs font-extrabold flex items-center justify-center leading-none"
+              >
+                Đào
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Đặt hoặc mở"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  onUse();
+                }}
+                className="mc-btn-primary w-[38px] h-9 md:w-[54px] md:h-11 rounded-md text-[10px] md:text-xs font-extrabold flex items-center justify-center leading-none"
+              >
+                Đặt
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Nhảy"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  onJump();
+                }}
+                className="mc-btn w-[38px] h-9 md:w-[54px] md:h-11 rounded-md text-[10px] md:text-xs font-extrabold flex items-center justify-center leading-none"
+              >
+                Nhảy
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-0.5 md:gap-1 items-center justify-items-center">
+              {(
+                [
+                  { dir: 'up', col: 'col-start-2 row-start-1', arrow: '▲', aria: 'Nhìn lên' },
+                  { dir: 'left', col: 'col-start-1 row-start-2', arrow: '◀', aria: 'Quay trái' },
+                  { dir: 'right', col: 'col-start-3 row-start-2', arrow: '▶', aria: 'Quay phải' },
+                  { dir: 'down', col: 'col-start-2 row-start-3', arrow: '▼', aria: 'Nhìn xuống' },
+                ] as const
+              ).map((btn) => (
+                <button
+                  key={btn.dir}
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={btn.aria}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                    setTurnDir(btn.dir, true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    setTurnDir(btn.dir, false);
+                  }}
+                  onPointerCancel={() => setTurnDir(btn.dir, false)}
+                  onLostPointerCapture={() => setTurnDir(btn.dir, false)}
+                  onPointerLeave={(e) => {
+                    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                      setTurnDir(btn.dir, false);
+                    }
+                  }}
+                  className={`${btn.col} mc-btn w-[38px] h-[34px] md:w-[54px] md:h-[44px] rounded-md text-xs md:text-sm flex items-center justify-center leading-none select-none`}
+                >
+                  <span aria-hidden="true">{btn.arrow}</span>
+                </button>
+              ))}
+              {hud.mode === 'creative' && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Bật tắt bay"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    onToggleFly();
+                  }}
+                  className={`col-start-2 row-start-2 w-[34px] h-[30px] md:w-[44px] md:h-[38px] rounded-md flex items-center justify-center ${
+                    hud.flying ? 'mc-btn-amber' : 'mc-btn'
+                  }`}
+                >
+                  <Feather className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Right thumb action cluster (enlarged >= 52px hit targets for comfortable mobile play) */}
           <div
             data-testid="touch-actions"
-            className={showTouch ? 'w-[116px] min-[740px]:w-[126px] lg:w-[136px] shrink-0 flex flex-col items-end gap-2 pointer-events-auto' : 'hidden'}
+            className={showJoystick ? 'w-[116px] min-[740px]:w-[126px] lg:w-[136px] shrink-0 flex flex-col items-end gap-2 pointer-events-auto' : 'hidden'}
           >
             <div className="flex items-center gap-2">
               {hud.mode === 'creative' && (

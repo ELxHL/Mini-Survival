@@ -213,14 +213,12 @@
 
         var ua = (navigator && navigator.userAgent) || '';
         var search = (location && location.search) || '';
-        var forceFull = /[?&]full=1(&|$)/.test(search);
         var forceTv = /[?&]tv=1(&|$)/.test(search);
         var isTv =
           forceTv ||
           /Tizen|Web0S|webOS|SMART-TV|SmartTV|Smart-TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|Viera|Aquos|Philips|Opera TV|Vewd|MiBOX|MiTV|SHIELD|TCL|Hisense|VIDAA|CrKey|Roku|InettvBrowser|Large Screen|Xbox|PlayStation|Nintendo/i.test(
             ua,
           );
-        var hasWebGL2 = typeof window.WebGL2RenderingContext === 'function';
         var supportsLayer = false;
         try {
           var st = document.createElement('style');
@@ -233,6 +231,30 @@
         } catch (err) {
           supportsLayer = false;
         }
+        var supportsOklab = false;
+        try {
+          supportsOklab = Boolean(window.CSS && CSS.supports && CSS.supports('color', 'oklab(50% 0.1 -0.1)'));
+        } catch (err) {
+          supportsOklab = false;
+        }
+        var needsLegacyCss = !supportsLayer || !supportsOklab;
+        function swapLegacyCss() {
+          if (!needsLegacyCss) return;
+          var links = document.getElementsByTagName('link');
+          for (var i = 0; i < links.length; i++) {
+            var rel = links[i].getAttribute('rel') || '';
+            var href = links[i].getAttribute('href') || '';
+            if (
+              rel === 'stylesheet' &&
+              /assets\/index-[^/]+\.css$/.test(href) &&
+              href.indexOf('index-legacy.css') === -1
+            ) {
+              links[i].setAttribute('href', './assets/index-legacy.css');
+              window.__TERRABLOCK_LEGACY_CSS__ = true;
+            }
+          }
+        }
+        swapLegacyCss();
 
         var shown = false;
         function escapeHtml(s) {
@@ -241,17 +263,16 @@
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
         }
-        function showBootFallback(title, detail, preferTv, allowFull) {
+        function showBootFallback(title, detail, preferTv) {
           if (shown || window.__TERRABLOCK_READY__) return;
           shown = true;
           window.__TERRABLOCK_FALLBACK_SHOWN__ = true;
           var root = document.getElementById('root');
           if (!root) return;
           var tvBtn =
-            '<button id="tb-go-tv" type="button" class="tb-btn tb-btn-amber" onclick="location.href=\'./terrablock-tv.html\'">Chơi ngay bản TV siêu nhẹ</button>';
-          var reloadBtn = allowFull
-            ? '<button id="tb-go-full" type="button" class="tb-btn tb-btn-ghost" onclick="location.href=\'./?full=1\'">Vẫn thử bản đầy đủ</button>'
-            : '<button id="tb-go-reload" type="button" class="tb-btn" onclick="location.reload()">Tải lại</button>';
+            '<button id="tb-go-tv" type="button" class="tb-btn tb-btn-amber" onclick="location.href=\'./terrablock-tv.html\'">Mở bản TV siêu nhẹ</button>';
+          var reloadBtn =
+            '<button id="tb-go-reload" type="button" class="tb-btn" onclick="location.reload()">Tải lại bản chính</button>';
           root.innerHTML =
             '<div id="tb-boot">' +
             '<div class="tb-title">' + escapeHtml(title) + '</div>' +
@@ -267,20 +288,8 @@
         }
         window.__TERRABLOCK_SHOW_FALLBACK__ = showBootFallback;
 
-        var unsupportedTv = isTv && !forceFull && (!hasWebGL2 || !supportsLayer);
-        if (unsupportedTv) {
-          window.__TERRABLOCK_FALLBACK_SHOWN__ = true;
-        }
         function onDomReady() {
-          if (unsupportedTv) {
-            showBootFallback(
-              'TerraBlock — Bản dành cho TV',
-              'Trình duyệt TV này dùng phiên bản cũ nên sẽ chạy mượt và ổn định hơn nhiều với bản TerraBlock 3D TV siêu nhẹ (chơi sinh tồn đầy đủ bằng remote).',
-              true,
-              true,
-            );
-            return;
-          }
+          swapLegacyCss();
           if (window.__TERRABLOCK_READY__ || shown) return;
           var tvRow = document.getElementById('tb-boot-tv-row');
           if (isTv && tvRow) {

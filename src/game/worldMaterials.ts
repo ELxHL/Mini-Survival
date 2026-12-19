@@ -679,7 +679,7 @@ export function createWorldMaterials(
   maxAnisotropy: number,
   lowMem: boolean,
 ): WorldMaterialLibrary {
-  const size = lowMem ? 192 : 256;
+  const size = lowMem ? 128 : 256;
   const aniso = Math.max(1, Math.min(maxAnisotropy, lowMem ? 2 : 4));
   const ownedTextures: THREE.Texture[] = [];
   const ownedMaterials: THREE.Material[] = [];
