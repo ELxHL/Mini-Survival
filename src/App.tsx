@@ -9,6 +9,7 @@ import { HtmlPreviewModal } from './components/Modals';
 import { ShowcaseView } from './components/ShowcaseView';
 import {
   BagCraftingModal,
+  ChestLootModal,
   FurnaceModal,
   GameOverModal,
   SurvivalHud,
@@ -25,6 +26,7 @@ import {
   pickRandomBiome,
   saveSettings,
   saveWorldRecord,
+  type ActiveChestModalState,
   type GameSettings,
   type SavedWorldRecord,
 } from './game/survivalState';
@@ -71,6 +73,7 @@ export default function App() {
   const [showBag, setShowBag] = useState(false);
   const [bagMode, setBagMode] = useState<'bag' | 'crafting'>('bag');
   const [showFurnace, setShowFurnace] = useState(false);
+  const [chestLoot, setChestLoot] = useState<ActiveChestModalState | null>(null);
   const [showHtmlModal, setShowHtmlModal] = useState(false);
   const [gameOverStats, setGameOverStats] = useState<{
     dayCount: number;
@@ -116,6 +119,7 @@ export default function App() {
     onOpenBag: (mode: 'bag' | 'crafting' = 'bag') => {
       if (document.pointerLockElement) document.exitPointerLock?.();
       setShowFurnace(false);
+      setChestLoot(null);
       setBagMode(mode);
       setShowBag(true);
       engineRef.current?.setPhase('paused');
@@ -123,12 +127,21 @@ export default function App() {
     onOpenFurnace: () => {
       if (document.pointerLockElement) document.exitPointerLock?.();
       setShowBag(false);
+      setChestLoot(null);
       setShowFurnace(true);
+      engineRef.current?.setPhase('paused');
+    },
+    onOpenChest: (chest: ActiveChestModalState) => {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      setShowBag(false);
+      setShowFurnace(false);
+      setChestLoot(chest);
       engineRef.current?.setPhase('paused');
     },
     onGameOver: (stats: { dayCount: number; blocksMined: number; mobsDefeated: number }) => {
       setShowBag(false);
       setShowFurnace(false);
+      setChestLoot(null);
       setGameOverStats(stats);
       setScreen('gameover');
     },
@@ -137,6 +150,7 @@ export default function App() {
   callbacksRef.current.onPauseRequest = () => {
     setShowBag(false);
     setShowFurnace(false);
+    setChestLoot(null);
     setScreen('paused');
     engineRef.current?.setPhase('paused');
     persistCurrentWorld();
@@ -150,14 +164,14 @@ export default function App() {
   // Sync body state attribute for crisp verification & styling hooks
   useEffect(() => {
     document.body.dataset.state =
-      screen === 'playing' && !showBag && !showFurnace
+      screen === 'playing' && !showBag && !showFurnace && !chestLoot
         ? 'playing'
-        : screen === 'paused' || showBag || showFurnace
+        : screen === 'paused' || showBag || showFurnace || Boolean(chestLoot)
           ? 'paused'
           : screen === 'gameover'
             ? 'gameover'
             : 'title';
-  }, [screen, showBag, showFurnace]);
+  }, [screen, showBag, showFurnace, chestLoot]);
 
   // Mount SurvivalEngine whenever not in the standalone ShowcaseView (keeps 1 WebGL context max)
   const isShowcase = screen === 'showcase';
@@ -173,6 +187,7 @@ export default function App() {
         onPauseRequest: () => callbacksRef.current.onPauseRequest(),
         onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
         onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
+        onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
         onGameOver: (st) => callbacksRef.current.onGameOver(st),
         onWebglError: (m) => callbacksRef.current.onWebglError(m),
       });
@@ -252,6 +267,7 @@ export default function App() {
     setSavedWorlds(saveWorldRecord(record));
     setShowBag(false);
     setShowFurnace(false);
+    setChestLoot(null);
     setShowSettings(false);
     setGameOverStats(null);
     if (engineRef.current && (reloadIfDifferent || !isSame)) {
@@ -329,6 +345,7 @@ export default function App() {
   const handleResume = useCallback(() => {
     setShowBag(false);
     setShowFurnace(false);
+    setChestLoot(null);
     setShowSettings(false);
     document.body.dataset.state = 'playing';
     setScreen('playing');
@@ -340,6 +357,7 @@ export default function App() {
     persistCurrentWorld();
     setShowBag(false);
     setShowFurnace(false);
+    setChestLoot(null);
     setShowSettings(false);
     setGameOverStats(null);
     document.body.dataset.state = 'title';
@@ -450,7 +468,7 @@ export default function App() {
         />
       )}
 
-      {!webglError && screen === 'playing' && hud && !showBag && !showFurnace && (
+      {!webglError && screen === 'playing' && hud && !showBag && !showFurnace && !chestLoot && (
         <SurvivalHud
           hud={hud}
           muted={settings.muted}
@@ -480,10 +498,26 @@ export default function App() {
           }}
           onMoveAxis={(x, y) => engineRef.current?.setMoveAxis(x, y)}
           onLookDelta={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
+          onCanvasTap={(x, y) => engineRef.current?.handleCanvasTap(x, y)}
+          onStartTouchMine={(x, y) => engineRef.current?.startTouchMine(x, y)}
+          onMoveTouchMine={(x, y) => engineRef.current?.moveTouchMine(x, y)}
+          onStopTouchMine={() => engineRef.current?.stopTouchMine()}
           onMineHeld={(held) => engineRef.current?.setMineHeld(held)}
           onUse={() => engineRef.current?.triggerUse()}
           onJump={() => engineRef.current?.triggerJump()}
           onToggleFly={() => engineRef.current?.toggleFly()}
+        />
+      )}
+
+      {!webglError && screen === 'playing' && chestLoot && (
+        <ChestLootModal
+          chest={chestLoot}
+          onClose={() => {
+            setChestLoot(null);
+            persistCurrentWorld();
+            engineRef.current?.setPhase('playing');
+            engineRef.current?.playUiTick();
+          }}
         />
       )}
 

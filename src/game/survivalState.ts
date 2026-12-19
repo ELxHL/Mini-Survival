@@ -20,6 +20,49 @@ export interface InventorySlot {
   id: AssetId;
   tier?: ToolTier;
   count: number;
+  durability?: number;
+  maxDurability?: number;
+}
+
+export interface ActiveChestModalState {
+  key: string;
+  items: Array<{ id: AssetId; count: number }>;
+  autoCollected: boolean;
+}
+
+export const TOOL_MAX_DURABILITY: Record<ToolTier, number> = {
+  wood: 60,
+  stone: 132,
+  iron: 251,
+  gold: 48,
+  diamond: 1000,
+};
+
+export function createToolSlot(id: ToolId, tier: ToolTier): InventorySlot {
+  const max = TOOL_MAX_DURABILITY[tier];
+  return { id, tier, count: 1, durability: max, maxDurability: max };
+}
+
+export function normalizeSlotDurability(slot: InventorySlot): InventorySlot {
+  if (!isToolId(slot.id)) return slot;
+  const tier = slot.tier ?? 'wood';
+  const max = slot.maxDurability ?? TOOL_MAX_DURABILITY[tier];
+  const dur = slot.durability !== undefined ? Math.max(0, Math.min(max, slot.durability)) : max;
+  return { ...slot, tier, durability: dur, maxDurability: max };
+}
+
+export function damageToolSlot(
+  slot: InventorySlot,
+  amount = 1,
+): { broken: boolean; remaining: number } {
+  if (!isToolId(slot.id)) return { broken: false, remaining: 999 };
+  const tier = slot.tier ?? 'wood';
+  const max = slot.maxDurability ?? TOOL_MAX_DURABILITY[tier];
+  const cur = slot.durability ?? max;
+  const next = Math.max(0, cur - amount);
+  slot.maxDurability = max;
+  slot.durability = next;
+  return { broken: next <= 0, remaining: next };
 }
 
 export interface SavedWorldRecord {
@@ -247,8 +290,8 @@ export function createStarterInventory(mode: SurvivalMode): {
 } {
   if (mode === 'creative') {
     const hotbar: Array<InventorySlot | null> = [
-      { id: 'pickaxe', tier: 'diamond', count: 1 },
-      { id: 'sword', tier: 'diamond', count: 1 },
+      createToolSlot('pickaxe', 'diamond'),
+      createToolSlot('sword', 'diamond'),
       { id: 'grass', count: 64 },
       { id: 'oak_plank', count: 64 },
       { id: 'stone_brick', count: 64 },
@@ -263,28 +306,28 @@ export function createStarterInventory(mode: SurvivalMode): {
       { id: 'apple', count: 16 },
       { id: 'bread', count: 16 },
       { id: 'potion', count: 8 },
-      { id: 'pickaxe', tier: 'wood', count: 1 },
-      { id: 'axe', tier: 'wood', count: 1 },
-      { id: 'pickaxe', tier: 'stone', count: 1 },
-      { id: 'axe', tier: 'stone', count: 1 },
-      { id: 'shovel', tier: 'stone', count: 1 },
-      { id: 'pickaxe', tier: 'iron', count: 1 },
-      { id: 'axe', tier: 'iron', count: 1 },
-      { id: 'sword', tier: 'iron', count: 1 },
-      { id: 'pickaxe', tier: 'gold', count: 1 },
-      { id: 'sword', tier: 'gold', count: 1 },
-      { id: 'axe', tier: 'diamond', count: 1 },
-      { id: 'shovel', tier: 'diamond', count: 1 },
+      createToolSlot('pickaxe', 'wood'),
+      createToolSlot('axe', 'wood'),
+      createToolSlot('pickaxe', 'stone'),
+      createToolSlot('axe', 'stone'),
+      createToolSlot('shovel', 'stone'),
+      createToolSlot('pickaxe', 'iron'),
+      createToolSlot('axe', 'iron'),
+      createToolSlot('sword', 'iron'),
+      createToolSlot('pickaxe', 'gold'),
+      createToolSlot('sword', 'gold'),
+      createToolSlot('axe', 'diamond'),
+      createToolSlot('shovel', 'diamond'),
     ];
     return { hotbar, bag };
   }
 
   // Survival starter kit: ready to explore caves, chop trees, mine stone & fight!
   const hotbar: Array<InventorySlot | null> = [
-    { id: 'pickaxe', tier: 'stone', count: 1 },
-    { id: 'axe', tier: 'wood', count: 1 },
-    { id: 'sword', tier: 'wood', count: 1 },
-    { id: 'shovel', tier: 'wood', count: 1 },
+    createToolSlot('pickaxe', 'stone'),
+    createToolSlot('axe', 'wood'),
+    createToolSlot('sword', 'wood'),
+    createToolSlot('shovel', 'wood'),
     { id: 'torch', count: 8 },
     { id: 'oak_plank', count: 12 },
     { id: 'cobblestone', count: 8 },
@@ -327,12 +370,15 @@ export function addItemToInventory(
       }
     }
   }
+  const newSlot: InventorySlot = isToolId(id)
+    ? createToolSlot(id, tier ?? 'wood')
+    : { id, tier, count };
   const emptyIdx = hotbar.findIndex((s) => s === null);
   if (emptyIdx !== -1) {
-    hotbar[emptyIdx] = { id, tier, count };
+    hotbar[emptyIdx] = newSlot;
     return;
   }
-  bag.push({ id, tier, count });
+  bag.push(newSlot);
 }
 
 export function consumeItemFromInventory(
@@ -399,11 +445,11 @@ export function voxelDropItem(voxel: number): AssetId | null {
 }
 
 const TIER_SPEED: Record<ToolTier, number> = {
-  wood: 1.8,
-  stone: 2.6,
-  iron: 3.6,
-  gold: 4.5,
-  diamond: 5.8,
+  wood: 2.0,
+  stone: 3.1,
+  iron: 4.5,
+  gold: 5.6,
+  diamond: 7.4,
 };
 
 const TIER_DAMAGE: Record<ToolTier, number> = {
@@ -420,6 +466,23 @@ export function getAttackDamage(held: InventorySlot | null): number {
   return held.id === 'sword' ? base + 2 : held.id === 'axe' ? base + 1 : base;
 }
 
+export function getPreferredTool(voxel: number): ToolId | null {
+  const id = VOXEL_TO_BLOCK[voxel];
+  if (!id) return null;
+  const stoneLike: BlockId[] = [
+    'stone', 'cobblestone', 'stone_brick', 'brick', 'furnace',
+    'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'emerald_ore',
+  ];
+  const woodLike: BlockId[] = [
+    'oak_log', 'birch_log', 'oak_plank', 'crafting_table', 'chest', 'bookshelf', 'pumpkin',
+  ];
+  const earthLike: BlockId[] = ['grass', 'dirt', 'sand', 'snow'];
+  if (stoneLike.includes(id)) return 'pickaxe';
+  if (woodLike.includes(id)) return 'axe';
+  if (earthLike.includes(id)) return 'shovel';
+  return null;
+}
+
 export function getBlockBreakTime(
   voxel: number,
   held: InventorySlot | null,
@@ -430,36 +493,36 @@ export function getBlockBreakTime(
   const id = VOXEL_TO_BLOCK[voxel];
   if (!id) return 999;
 
-  let hardness = 0.7;
-  let preferred: ToolId | null = null;
-  const stoneLike: BlockId[] = [
-    'stone', 'cobblestone', 'stone_brick', 'brick', 'furnace',
-    'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'emerald_ore',
-  ];
-  const woodLike: BlockId[] = [
-    'oak_log', 'birch_log', 'oak_plank', 'crafting_table', 'chest', 'bookshelf', 'pumpkin',
-  ];
-  const earthLike: BlockId[] = ['grass', 'dirt', 'sand', 'snow'];
+  let hardness = 0.72;
+  const preferred = getPreferredTool(voxel);
 
-  if (stoneLike.includes(id)) {
-    preferred = 'pickaxe';
+  if (preferred === 'pickaxe') {
     hardness =
-      id === 'diamond_ore' || id === 'emerald_ore' ? 2.1 : id === 'gold_ore' ? 1.7 : 1.25;
-  } else if (woodLike.includes(id)) {
-    preferred = 'axe';
-    hardness = 1.0;
-  } else if (earthLike.includes(id)) {
-    preferred = 'shovel';
-    hardness = 0.52;
+      id === 'diamond_ore' || id === 'emerald_ore'
+        ? 3.2
+        : id === 'gold_ore'
+          ? 2.5
+          : id === 'iron_ore' || id === 'furnace'
+            ? 2.1
+            : id === 'stone_brick' || id === 'brick' || id === 'cobblestone'
+              ? 1.9
+              : 1.6;
+  } else if (preferred === 'axe') {
+    hardness = id === 'chest' || id === 'crafting_table' ? 1.45 : 1.15;
+  } else if (preferred === 'shovel') {
+    hardness = 0.58;
   } else if (id === 'leaves' || id === 'glass' || id === 'tnt') {
-    hardness = 0.25;
+    hardness = 0.24;
   }
 
   let mult = 1;
   if (held && isToolId(held.id) && held.id === preferred) {
     mult = TIER_SPEED[held.tier ?? 'wood'];
+  } else if (preferred === 'pickaxe') {
+    // Mining stone/ore bare-handed or with wrong tool is noticeably slower
+    mult = 0.52;
   }
-  return Math.max(0.12, hardness / mult);
+  return Math.max(0.14, hardness / mult);
 }
 
 export function getFoodRestore(id: AssetId): { hp: number; hunger: number } | null {
@@ -561,7 +624,15 @@ export function listSavedWorlds(): SavedWorldRecord[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    return (parsed as SavedWorldRecord[])
+      .map((w) => ({
+        ...w,
+        hotbar: Array.isArray(w.hotbar)
+          ? w.hotbar.map((s) => (s ? normalizeSlotDurability(s) : null))
+          : [],
+        bag: Array.isArray(w.bag) ? w.bag.map((s) => normalizeSlotDurability(s)) : [],
+      }))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   } catch {
     return [];
   }

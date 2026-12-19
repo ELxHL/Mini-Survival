@@ -743,10 +743,10 @@ export function SettingsModal({
           </button>
 
           <div className="sm:col-span-2 rounded-md bg-[#131814] border border-[#3e463d] p-2.5 text-[11px] text-[#c7bfa9] leading-relaxed">
-            <strong className="text-[#faf5e6]">Điều khiển:</strong> WASD di chuyển · Chuột / Mũi tên
-            xoay · Space nhảy (2 lần để bay ở Sáng tạo) · Chuột trái đào/đánh · Chuột phải hoặc F
-            đặt/mở rương · E túi đồ · V đổi góc nhìn · 1–9 chọn ô · Remote TV &amp; tay cầm đều hỗ
-            trợ.
+            <strong className="text-[#faf5e6]">Điều khiển:</strong> Điện thoại: chạm để đặt/mở/đánh,
+            giữ lâu vào khối để đào, vuốt để xoay góc nhìn · Máy tính: WASD di chuyển, chuột xoay,
+            giữ chuột trái đào, chuột phải/F đặt/mở rương, E túi đồ, V đổi góc nhìn, 1–9 chọn ô ·
+            Hỗ trợ Remote TV &amp; tay cầm.
           </div>
         </div>
 

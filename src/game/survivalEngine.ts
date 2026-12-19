@@ -24,6 +24,7 @@ import {
   CRAFT_RECIPES,
   craftRecipe,
   createInitialFurnaceState,
+  damageToolSlot,
   FUEL_VALUES,
   generateChestLoot,
   getAttackDamage,
@@ -35,6 +36,7 @@ import {
   SMELT_RECIPES,
   stepFurnace,
   voxelDropItem,
+  type ActiveChestModalState,
   type FurnaceState,
   type GameSettings,
   type InventorySlot,
@@ -45,12 +47,14 @@ import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
   collidesAt,
+  computeLightLevel,
   editKey,
   findSurfaceY,
   generateWorld,
   getVoxel,
   inWorldBounds,
   isBreakableVoxel,
+  isNaturalGroundVoxel,
   isSolidVoxel,
   isVoxelExposed,
   moveWithCollisions,
@@ -85,6 +89,7 @@ export interface HudSnapshot {
   timeOfDay: number;
   timeLabel: string;
   isNight: boolean;
+  lightLevel: number;
   hostilesNearby: number;
   nearestLandmark: { label: string; dist: number; arrow: string } | null;
   compassLabel: string;
@@ -110,6 +115,7 @@ export interface SurvivalEngineCallbacks {
   onPauseRequest: () => void;
   onOpenBag: (mode?: 'bag' | 'crafting') => void;
   onOpenFurnace: () => void;
+  onOpenChest: (chest: ActiveChestModalState) => void;
   onGameOver: (stats: { dayCount: number; blocksMined: number; mobsDefeated: number }) => void;
   onWebglError: (message: string) => void;
 }
@@ -193,19 +199,22 @@ const MAX_PARTICLES = 140;
 const MAX_ARROWS = 8;
 const MAX_TORCH_LIGHTS = 3;
 
-const SKY_NIGHT = new THREE.Color(0x0f1c2e);
-const SKY_DAWN = new THREE.Color(0xf4c395);
-const SKY_MORNING = new THREE.Color(0x6ec0f7);
-const SKY_NOON = new THREE.Color(0x52a8f0);
-const SKY_DUSK = new THREE.Color(0xe89b72);
+const SKY_NIGHT = new THREE.Color(0x162742);
+const SKY_DAWN = new THREE.Color(0xffd09c);
+const SKY_MORNING = new THREE.Color(0x7accff);
+const SKY_NOON = new THREE.Color(0x5abaff);
+const SKY_DUSK = new THREE.Color(0xf2a478);
+const CLOUD_DAY = new THREE.Color(0xffffff);
+const CLOUD_TWILIGHT = new THREE.Color(0xffe0c4);
+const CLOUD_NIGHT = new THREE.Color(0x546c8a);
 const FOG_TMP = new THREE.Color();
-const SUN_DAY = new THREE.Color(0xfff4dc);
-const SUN_DAWN = new THREE.Color(0xffbe88);
-const SUN_MOON = new THREE.Color(0x9cbcf0);
-const HEMI_SKY_DAY = new THREE.Color(0xb8e0ff);
-const HEMI_SKY_NIGHT = new THREE.Color(0x284166);
-const HEMI_GND_DAY = new THREE.Color(0x5c5240);
-const HEMI_GND_NIGHT = new THREE.Color(0x161a22);
+const SUN_DAY = new THREE.Color(0xfff8e6);
+const SUN_DAWN = new THREE.Color(0xffc992);
+const SUN_MOON = new THREE.Color(0xaecbff);
+const HEMI_SKY_DAY = new THREE.Color(0xdcf2ff);
+const HEMI_SKY_NIGHT = new THREE.Color(0x3a5885);
+const HEMI_GND_DAY = new THREE.Color(0x94a872);
+const HEMI_GND_NIGHT = new THREE.Color(0x1e2836);
 const NEIGHBOR_DIRS: ReadonlyArray<[number, number, number]> = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -265,11 +274,27 @@ function wrapAngle(a: number): number {
 }
 
 function cloneSlots(slots: Array<InventorySlot | null>): Array<InventorySlot | null> {
-  return slots.map((s) => (s ? { id: s.id, tier: s.tier, count: s.count } : null));
+  return slots.map((s) =>
+    s
+      ? {
+          id: s.id,
+          tier: s.tier,
+          count: s.count,
+          durability: s.durability,
+          maxDurability: s.maxDurability,
+        }
+      : null,
+  );
 }
 
 function cloneBag(bag: InventorySlot[]): InventorySlot[] {
-  return bag.map((s) => ({ id: s.id, tier: s.tier, count: s.count }));
+  return bag.map((s) => ({
+    id: s.id,
+    tier: s.tier,
+    count: s.count,
+    durability: s.durability,
+    maxDurability: s.maxDurability,
+  }));
 }
 
 function formatCompass(yaw: number): string {
@@ -343,6 +368,7 @@ export class SurvivalEngine {
   // Lights & sky
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private ambientFill: THREE.AmbientLight;
   private playerLight: THREE.PointLight;
   private torchLights: THREE.PointLight[] = [];
   private sunMesh: THREE.Mesh;
@@ -455,11 +481,16 @@ export class SurvivalEngine {
   private fallPeakY = 0;
   private wasGrounded = true;
 
-  // Mining
+  // Mining & direct touch raycast
   private aimHit: VoxelRayHit | null = null;
   private mineTargetKey = '';
   private mineProgress = 0;
   private mineSwingAccum = 0;
+  private touchAimActive = false;
+  private touchAimX = 0;
+  private touchAimY = 0;
+  private readonly pointerRaycaster = new THREE.Raycaster();
+  private readonly pointerNdc = new THREE.Vector2();
 
   // Input
   private keys = new Set<string>();
@@ -519,6 +550,7 @@ export class SurvivalEngine {
       this.isSoftwareGl = probedSw;
       this.sunLight = new THREE.DirectionalLight();
       this.hemiLight = new THREE.HemisphereLight();
+      this.ambientFill = new THREE.AmbientLight();
       this.playerLight = new THREE.PointLight();
       this.skyMat = new THREE.MeshBasicMaterial();
       this.moonMat = new THREE.MeshBasicMaterial();
@@ -540,7 +572,7 @@ export class SurvivalEngine {
     renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.24;
     renderer.shadowMap.enabled = settings.graphics === 'high' && !this.isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.className = 'block w-full h-full';
@@ -569,11 +601,14 @@ export class SurvivalEngine {
     this.blockRes = createBlockResources(this.textures, this.isSoftwareGl || this.isCompact);
     this.entityRes = createEntityResources(this.blockRes, this.isSoftwareGl || this.isCompact);
 
-    // Lights
-    this.hemiLight = new THREE.HemisphereLight(0x9ad0fa, 0x4b4032, 0.72);
+    // Lights — crisp bright daylight + soft ambient fill so mobile (no RoomEnvironment) shines too!
+    this.ambientFill = new THREE.AmbientLight(0xffffff, 0.24);
+    this.scene.add(this.ambientFill);
+
+    this.hemiLight = new THREE.HemisphereLight(0xdcf2ff, 0x94a872, 1.45);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1d4, 2.05);
+    this.sunLight = new THREE.DirectionalLight(0xfff8e6, 2.35);
     this.sunLight.castShadow = settings.graphics === 'high' && !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 4;
@@ -1040,6 +1075,145 @@ export class SurvivalEngine {
     this.performUseOrPlace();
   }
 
+  private getRaycastOrigin(): { x: number; y: number; z: number } {
+    if (this.cameraView === 'first') {
+      return { x: this.px, y: this.py + EYE_HEIGHT, z: this.pz };
+    }
+    return {
+      x: this.camera.position.x,
+      y: this.camera.position.y,
+      z: this.camera.position.z,
+    };
+  }
+
+  private raycastFromScreen(clientX: number, clientY: number, maxDist = 6.5): VoxelRayHit | null {
+    const canvas = this.renderer?.domElement;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.pointerRaycaster.setFromCamera(this.pointerNdc, this.camera);
+    const o = this.pointerRaycaster.ray.origin;
+    const d = this.pointerRaycaster.ray.direction;
+    return raycastVoxel(this.world, o.x, o.y, o.z, d.x, d.y, d.z, this.cameraView === 'third' ? maxDist + 4.5 : maxDist);
+  }
+
+  private findMobAtScreen(clientX: number, clientY: number, maxDist = 4.6): MobActor | null {
+    const canvas = this.renderer?.domElement;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.pointerRaycaster.setFromCamera(this.pointerNdc, this.camera);
+    const ray = this.pointerRaycaster.ray;
+    let best: MobActor | null = null;
+    let bestDist = this.cameraView === 'third' ? maxDist + 4.2 : maxDist;
+    const center = this.tmpVec;
+    for (const m of this.mobs) {
+      if (!m.alive) continue;
+      center.set(m.x, m.y + m.height * 0.55, m.z);
+      const dist = ray.origin.distanceTo(center);
+      if (dist > bestDist) continue;
+      const perp = ray.distanceToPoint(center);
+      const hitRadius = Math.max(m.halfW + 0.42, m.height * 0.58);
+      if (perp <= hitRadius) {
+        best = m;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Smart direct tap on the 3D world (mobile touch / direct click):
+   * - Tap mob → attack immediately
+   * - Tap Chest / Crafting Table / Furnace / TNT → open / ignite immediately
+   * - Tap holding food/potion → eat/drink
+   * - Tap block face holding block/torch → place block directly where touched!
+   */
+  public handleCanvasTap(clientX: number, clientY: number): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+
+    // 1. Direct tap on mob → attack!
+    const tappedMob = this.findMobAtScreen(clientX, clientY);
+    if (tappedMob && this.attackCooldown <= 0) {
+      const held = this.hotbar[this.selectedSlot];
+      const dmg = getAttackDamage(held);
+      this.swingTimer = 0.28;
+      this.attackCooldown = 0.34;
+      this.hitstopTimer = 0.032;
+      this.damageMob(tappedMob, dmg, tappedMob.x - this.px, tappedMob.z - this.pz);
+      this.consumeToolDurability(1);
+      return;
+    }
+
+    // 2. Direct raycast hit from exact tap coordinate
+    const hit = this.raycastFromScreen(clientX, clientY);
+    if (hit) {
+      this.aimHit = hit;
+      this.performUseOrPlace(hit);
+      return;
+    }
+
+    // 3. Fallback: eat/drink if holding food
+    this.performUseOrPlace(null);
+  }
+
+  public startTouchMine(clientX: number, clientY: number): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    this.touchAimActive = true;
+    this.touchAimX = clientX;
+    this.touchAimY = clientY;
+    this.mineHeld = true;
+    const hit = this.raycastFromScreen(clientX, clientY);
+    if (hit) {
+      this.aimHit = hit;
+      this.aimOutline.visible = true;
+      this.aimOutline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+    }
+  }
+
+  public moveTouchMine(clientX: number, clientY: number): void {
+    if (!this.touchAimActive) return;
+    this.touchAimX = clientX;
+    this.touchAimY = clientY;
+  }
+
+  public stopTouchMine(): void {
+    this.touchAimActive = false;
+    this.mineHeld = false;
+    if (!this.mouseMineHeld) {
+      this.mineProgress = 0;
+      this.mineTargetKey = '';
+      this.crackMesh.visible = false;
+    }
+  }
+
+  private consumeToolDurability(amount = 1): void {
+    if (this.record.mode !== 'survival') return;
+    const held = this.hotbar[this.selectedSlot];
+    if (!held) return;
+    const isTool = held.id === 'pickaxe' || held.id === 'axe' || held.id === 'sword' || held.id === 'shovel';
+    if (!isTool) return;
+    const { broken } = damageToolSlot(held, amount);
+    if (broken) {
+      const brokenName = getSlotDisplayName(held);
+      this.hotbar[this.selectedSlot] = null;
+      this.audio.playBlock('wood', 'break');
+      this.pushToast(`${brokenName} đã hỏng!`);
+      this.syncViewmodel();
+    }
+    this.hudDirty = true;
+  }
+
   public triggerJump(): void {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
@@ -1114,6 +1288,8 @@ export class SurvivalEngine {
       }
     }
 
+    const playerLightLevel = computeLightLevel(this.world, this.px, this.py + 1, this.pz, isNightTime(this.timeOfDay));
+
     return {
       worldName: this.record.name,
       seedText: this.record.seedText,
@@ -1126,6 +1302,7 @@ export class SurvivalEngine {
       timeOfDay: this.timeOfDay,
       timeLabel: formatTimeLabel(this.timeOfDay),
       isNight: isNightTime(this.timeOfDay),
+      lightLevel: playerLightLevel,
       hostilesNearby,
       nearestLandmark,
       compassLabel: formatCompass(this.yaw),
@@ -1537,8 +1714,9 @@ export class SurvivalEngine {
     if (!this.entityRes || this.record.mode !== 'survival') return;
     const aliveHostiles = this.mobs.filter((m) => m.alive && m.hostile).length;
     if (aliveHostiles >= 6) return;
+    const nightNow = isNightTime(this.timeOfDay);
 
-    for (let attempt = 0; attempt < 16; attempt++) {
+    for (let attempt = 0; attempt < 22; attempt++) {
       const a = Math.random() * Math.PI * 2;
       const dist = 10 + Math.random() * 11;
       const ix = Math.round(this.px + Math.cos(a) * dist);
@@ -1546,13 +1724,11 @@ export class SurvivalEngine {
       if (ix < 4 || ix >= this.world.sizeX - 4 || iz < 4 || iz >= this.world.sizeZ - 4) continue;
       const sy = findSurfaceY(this.world, ix, iz);
       if (sy <= this.world.waterLevel) continue;
+      if (!isNaturalGroundVoxel(getVoxel(this.world, ix, sy, iz))) continue;
       if (getVoxel(this.world, ix, sy + 1, iz) !== VOXEL_AIR) continue;
       if (getVoxel(this.world, ix, sy + 2, iz) !== VOXEL_AIR) continue;
-      // Respect safe torch light radius
-      const nearTorch = this.world.torches.some(
-        (t) => Math.hypot(t.x - ix, t.y - (sy + 1), t.z - iz) < 5.5,
-      );
-      if (nearTorch) continue;
+      // STRICT LIGHT-LEVEL RULE: Hostiles ONLY spawn where effective light level === 0!
+      if (computeLightLevel(this.world, ix, sy + 1, iz, nightNow) !== 0) continue;
 
       const pickPool: NpcId[] = ['zombie', 'skeleton', 'slime'];
       const id = pickPool[Math.floor(Math.random() * pickPool.length)];
@@ -1814,6 +1990,7 @@ export class SurvivalEngine {
     this.attackCooldown = 0.34;
     this.hitstopTimer = 0.032;
     this.damageMob(best, dmg, dir.x, dir.z);
+    this.consumeToolDurability(1);
     return true;
   }
 
@@ -1868,8 +2045,13 @@ export class SurvivalEngine {
   }
 
   private updateMining(dt: number): void {
-    const dir = this.getLookDir();
-    this.aimHit = raycastVoxel(this.world, this.px, this.py + EYE_HEIGHT, this.pz, dir.x, dir.y, dir.z, 5.8);
+    if (this.touchAimActive) {
+      this.aimHit = this.raycastFromScreen(this.touchAimX, this.touchAimY);
+    } else {
+      const dir = this.getLookDir();
+      const orig = this.getRaycastOrigin();
+      this.aimHit = raycastVoxel(this.world, orig.x, orig.y, orig.z, dir.x, dir.y, dir.z, 5.8);
+    }
 
     if (!this.aimHit || this.phase !== 'playing') {
       this.aimOutline.visible = false;
@@ -1936,6 +2118,7 @@ export class SurvivalEngine {
       if (this.record.mode === 'survival') {
         const drop = voxelDropItem(voxel);
         if (drop) addItemToInventory(this.hotbar, this.bag, drop, 1);
+        this.consumeToolDurability(1);
         this.minedHungerAccum++;
         if (this.minedHungerAccum >= 18) {
           this.minedHungerAccum = 0;
@@ -1947,16 +2130,17 @@ export class SurvivalEngine {
     }
   }
 
-  private performUseOrPlace(): void {
+  private performUseOrPlace(explicitHit?: VoxelRayHit | null): void {
     const held = this.hotbar[this.selectedSlot];
+    const hit = explicitHit !== undefined ? explicitHit : this.aimHit;
 
     // 1. Interact with targeted functional block first
-    if (this.aimHit) {
-      const { x, y, z, voxel } = this.aimHit;
+    if (hit) {
+      const { x, y, z, voxel } = hit;
       if (voxel === BLOCK_TO_VOXEL.chest) {
         const key = editKey(x, y, z);
         if (this.openedChests.has(key)) {
-          this.pushToast('Rương này đã được mở');
+          this.pushToast('Rương này đã trống');
           this.audio.playUiTick();
         } else {
           this.openedChests.add(key);
@@ -1966,10 +2150,13 @@ export class SurvivalEngine {
           }
           const summary = loot.map((l) => `+${l.count} ${ASSET_MAP[l.id].shortName}`).join(', ');
           this.audio.playCraft();
-          this.spawnParticles(x + 0.5, y + 0.9, z + 0.5, 0xf5c443, 14, 3.6);
-          this.pushToast(`Kho báu! ${summary}`);
+          this.spawnParticles(x + 0.5, y + 0.9, z + 0.5, 0xf5c443, 16, 4.0);
+          this.pushToast(`Đã tự thu: ${summary}`);
+          this.callbacks.onOpenChest({ key, items: loot, autoCollected: true });
         }
+        this.syncViewmodel();
         this.hudDirty = true;
+        this.emitHud();
         return;
       }
       if (voxel === BLOCK_TO_VOXEL.crafting_table) {
@@ -2011,10 +2198,10 @@ export class SurvivalEngine {
     // 3. Place block or torch on adjacent outward face
     const heldId = held.id;
     const isTorch = heldId === 'torch';
-    if (!this.aimHit || !isPlaceableItem(heldId) || (!isTorch && !isBlockId(heldId))) return;
-    const tx = this.aimHit.x + this.aimHit.nx;
-    const ty = this.aimHit.y + this.aimHit.ny;
-    const tz = this.aimHit.z + this.aimHit.nz;
+    if (!hit || !isPlaceableItem(heldId) || (!isTorch && !isBlockId(heldId))) return;
+    const tx = hit.x + hit.nx;
+    const ty = hit.y + hit.ny;
+    const tz = hit.z + hit.nz;
     if (!inWorldBounds(this.world, tx, ty, tz) || ty <= 0) return;
 
     const existing = getVoxel(this.world, tx, ty, tz);
@@ -2496,17 +2683,16 @@ export class SurvivalEngine {
           this.hostileSpawnTimer = 11.5;
           this.spawnNightHostile();
         }
-      } else if (!nightNow && this.timeOfDay >= 0.24 && this.timeOfDay <= 0.68) {
-        // Gentle daylight weakening for exposed surface zombies & skeletons
+      } else if (!nightNow && this.timeOfDay >= 0.22 && this.timeOfDay <= 0.72) {
+        // Zombies & skeletons exposed to sunlight burn quickly so daytime stays peaceful & bright!
         this.dawnBurnTimer -= dt;
         if (this.dawnBurnTimer <= 0) {
-          this.dawnBurnTimer = 1.9;
+          this.dawnBurnTimer = 1.25;
           for (const m of this.mobs) {
             if (!m.alive || !m.hostile || m.id === 'slime') continue;
-            const surf = findSurfaceY(this.world, m.x, m.z);
-            if (m.y >= surf - 0.5) {
-              m.hp -= 2;
-              this.spawnParticles(m.x, m.y + m.height * 0.7, m.z, 0xff9338, 4, 2.1);
+            if (computeLightLevel(this.world, m.x, m.y + 1, m.z, false) >= 10) {
+              m.hp -= 4;
+              this.spawnParticles(m.x, m.y + m.height * 0.7, m.z, 0xff9338, 6, 2.4);
               if (m.hp <= 0) {
                 m.alive = false;
                 m.koTimer = 0.45;
@@ -2520,7 +2706,7 @@ export class SurvivalEngine {
 
     const t = this.timeOfDay;
     const angle = (t - 0.25) * Math.PI * 2;
-    const dayFactor = clamp(Math.sin(angle) * 1.45 + 0.15, 0, 1);
+    const dayFactor = clamp(Math.sin(angle) * 1.55 + 0.22, 0, 1);
     const twilight = clamp(1 - Math.abs(Math.sin(angle)) * 3.8, 0, 1);
 
     if (t < 0.2 || t > 0.84) {
@@ -2540,6 +2726,14 @@ export class SurvivalEngine {
       this.scene.fog.color.copy(FOG_TMP);
     }
 
+    // Keep clouds fluffy white in daylight, warm peach at dawn/dusk, slate blue at night
+    if (this.worldMats) {
+      this.worldMats.cloud.color
+        .copy(CLOUD_NIGHT)
+        .lerp(CLOUD_DAY, dayFactor)
+        .lerp(CLOUD_TWILIGHT, dayFactor > 0.15 ? twilight * 0.65 : 0);
+    }
+
     const cx = this.world.sizeX * 0.5;
     const cz = this.world.sizeZ * 0.5;
     const orbitR = 115;
@@ -2556,12 +2750,14 @@ export class SurvivalEngine {
     this.sunLight.target.position.set(cx, 12, cz);
     this.sunLight.color
       .copy(isDay ? SUN_DAY : SUN_MOON)
-      .lerp(SUN_DAWN, isDay ? twilight * 0.55 : 0);
-    this.sunLight.intensity = isDay ? 0.9 + dayFactor * 1.25 : 0.62;
+      .lerp(SUN_DAWN, isDay ? twilight * 0.45 : 0);
+    this.sunLight.intensity = isDay ? 1.15 + dayFactor * 1.4 : 0.72;
+
+    this.ambientFill.intensity = 0.08 + dayFactor * 0.22;
 
     this.hemiLight.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayFactor);
     this.hemiLight.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayFactor);
-    this.hemiLight.intensity = 0.38 + dayFactor * 0.38;
+    this.hemiLight.intensity = 0.56 + dayFactor * 1.12;
 
     // Player cave/torch lantern light
     const surf = findSurfaceY(this.world, this.px, this.pz);
@@ -2569,10 +2765,10 @@ export class SurvivalEngine {
     const holdingTorch = this.hotbar[this.selectedSlot]?.id === 'torch';
     this.playerLight.position.set(this.px, this.py + 1.35, this.pz);
     this.playerLight.intensity = holdingTorch
-      ? 2.15
+      ? 2.4
       : underground
-        ? 1.75
-        : (1 - dayFactor) * 1.15 + 0.18;
+        ? 2.05
+        : (1 - dayFactor) * 1.35 + 0.22;
 
     // Place up to 3 nearest torch point lights around camera
     const refX = this.camera.position.x;
@@ -2609,9 +2805,25 @@ export class SurvivalEngine {
       const r = this.world.sizeX * 0.56;
       const camX = pc.x + Math.sin(a) * r;
       const camZ = pc.z + Math.cos(a) * r;
-      const camY = pc.y + 8.5 + Math.sin(this.elapsed * 0.22) * 0.75;
+      let highestNearby = pc.y;
+      const cx0 = Math.floor(camX);
+      const cz0 = Math.floor(camZ);
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const sx = cx0 + dx;
+          const sz = cz0 + dz;
+          if (sx < 0 || sx >= this.world.sizeX || sz < 0 || sz >= this.world.sizeZ) continue;
+          for (let sy = this.world.sizeY - 1; sy > highestNearby; sy--) {
+            if (isSolidVoxel(getVoxel(this.world, sx, sy, sz))) {
+              highestNearby = sy;
+              break;
+            }
+          }
+        }
+      }
+      const camY = Math.max(pc.y + 10.5, highestNearby + 4.2) + Math.sin(this.elapsed * 0.22) * 0.6;
       this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(pc.x, pc.y + 1.8, pc.z);
+      this.camera.lookAt(pc.x, pc.y + 1.6, pc.z);
       this.viewmodelRoot.visible = false;
       if (this.playerMesh) this.playerMesh.visible = false;
       if (this.playerShadow) this.playerShadow.visible = false;

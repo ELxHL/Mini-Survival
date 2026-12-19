@@ -345,9 +345,9 @@ export function createTextureLibrary(
     (u, v) => {
       const n1 = fbm(u, v, 5, 4, 41);
       const n2 = fbm(u, v, 14, 3, 53);
-      const base = mixRgb([68, 42, 24], [116, 74, 44], n1);
-      const speck = mixRgb(base, [138, 94, 58], clamp01((n2 - 0.55) * 1.6));
-      return { color: speck, height: 0.25 + n1 * 0.4 + n2 * 0.35 };
+      const base = mixRgb([100, 66, 40], [152, 106, 68], n1);
+      const speck = mixRgb(base, [176, 126, 84], clamp01((n2 - 0.52) * 1.5));
+      return { color: speck, height: 0.28 + n1 * 0.38 + n2 * 0.34 };
     },
     (cCtx, bCtx, s) => drawDirtOverlay(cCtx, bCtx, s, 202),
   );
@@ -359,8 +359,8 @@ export function createTextureLibrary(
     (u, v) => {
       const n1 = fbm(u, v, 5, 4, 11);
       const n2 = fbm(u + n1 * 0.08, v - n1 * 0.08, 12, 3, 29);
-      const base = mixRgb([36, 94, 32], [72, 144, 44], n1);
-      const col = mixRgb(base, [108, 174, 56], clamp01((n2 - 0.52) * 1.5));
+      const base = mixRgb([68, 148, 48], [112, 194, 62], n1);
+      const col = mixRgb(base, [148, 218, 78], clamp01((n2 - 0.48) * 1.45));
       return { color: col, height: 0.3 + n2 * 0.5 };
     },
     (cCtx, bCtx, s) => {
@@ -382,11 +382,11 @@ export function createTextureLibrary(
 
         const shade = rnd();
         cCtx.strokeStyle =
-          shade < 0.33
-            ? `rgba(26, 70, 22, ${0.42 + rnd() * 0.25})`
+          shade < 0.32
+            ? `rgba(48, 118, 36, ${0.4 + rnd() * 0.24})`
             : shade < 0.72
-              ? `rgba(82, 158, 48, ${0.45 + rnd() * 0.28})`
-              : `rgba(146, 206, 74, ${0.45 + rnd() * 0.28})`;
+              ? `rgba(114, 194, 62, ${0.44 + rnd() * 0.28})`
+              : `rgba(176, 232, 96, ${0.46 + rnd() * 0.26})`;
         cCtx.lineWidth = 1.6 + rnd() * 2.0;
         cCtx.beginPath();
         cCtx.moveTo(x, y);
@@ -658,7 +658,7 @@ export function createTextureLibrary(
     aniso,
     (u, v) => {
       const n = fbm(u, v, 8, 3, 263);
-      return { color: mixRgb([14, 38, 18], [26, 62, 24], n), height: 0.08 + n * 0.12 };
+      return { color: mixRgb([28, 74, 30], [46, 102, 38], n), height: 0.1 + n * 0.12 };
     },
     (cCtx, bCtx, s) => {
       const rnd = seededRand(505);
@@ -703,10 +703,10 @@ export function createTextureLibrary(
       };
 
       const palette = [
-        { fill: '#1f5a26', stroke: '#103314', vein: null, bump: 95 },
-        { fill: '#2c7630', stroke: '#154219', vein: 'rgba(130, 198, 92, 0.32)', bump: 145 },
-        { fill: '#439638', stroke: '#1d5420', vein: 'rgba(168, 226, 108, 0.46)', bump: 195 },
-        { fill: '#6ab845', stroke: '#2c6e26', vein: 'rgba(210, 246, 146, 0.58)', bump: 242 },
+        { fill: '#2f7c34', stroke: '#1d5122', vein: null, bump: 95 },
+        { fill: '#439c3e', stroke: '#276428', vein: 'rgba(168, 226, 108, 0.38)', bump: 145 },
+        { fill: '#60bc4a', stroke: '#32782c', vein: 'rgba(198, 244, 126, 0.48)', bump: 195 },
+        { fill: '#88d658', stroke: '#448c34', vein: 'rgba(226, 255, 168, 0.62)', bump: 242 },
       ];
 
       // Paint 4 depth layers back-to-front with seamless wrapping across tile borders
@@ -739,17 +739,18 @@ export function createTextureLibrary(
     },
   );
 
-  // 7. Smooth veined limestone / highland stone (256x256)
+  // 7. Crisp sunlit sculpted highland limestone (256x256)
   const stoneBuilt = buildHybridPair(STD_SIZE, aniso, (u, v) => {
-    const warp = fbm(u, v, 4, 3, 71) * 0.14;
+    const warp = fbm(u, v, 4, 3, 71) * 0.12;
     const strata = fbm(u + warp, v * 0.7 + warp * 0.6, 5, 4, 83);
     const fine = fbm(u, v, 16, 3, 97);
     const vein = Math.abs(fbm(u + warp * 1.4, v + warp, 6, 3, 109) - 0.5);
-    const crack = clamp01(1 - vein * 18);
-    let col = mixRgb([96, 103, 110], [148, 154, 158], strata);
-    col = mixRgb(col, [172, 176, 178], clamp01((fine - 0.55) * 1.2));
-    col = mixRgb(col, [52, 58, 64], crack * 0.58);
-    const h = 0.5 + (strata - 0.5) * 0.45 + (fine - 0.5) * 0.25 - crack * 0.4;
+    const crack = clamp01(1 - vein * 20);
+    const quartz = clamp01((fine - 0.68) * 2.4);
+    let col = mixRgb([128, 136, 144], [182, 188, 194], strata);
+    col = mixRgb(col, [212, 218, 224], quartz * 0.65);
+    col = mixRgb(col, [86, 94, 102], crack * 0.34);
+    const h = 0.5 + (strata - 0.5) * 0.42 + (fine - 0.5) * 0.24 - crack * 0.28;
     return { color: col, height: h };
   });
 
@@ -774,7 +775,7 @@ export function createTextureLibrary(
     const streaks = Math.sin((v + warp * 1.4) * Math.PI * 20) * 0.5 + 0.5;
     const detail = fbm(u, (v + warp + 1) % 1, 8, 4, 229);
     const t = clamp01(streaks * 0.55 + detail * 0.45);
-    const col = mixRgb([144, 93, 48], [192, 136, 78], t);
+    const col = mixRgb([178, 122, 68], [226, 170, 104], t);
     return { color: col, height: 0.35 + t * 0.45 };
   });
 
@@ -981,7 +982,7 @@ export function createTextureLibrary(
     aniso,
     (u, v) => {
       const n = fbm(u, v, 8, 3, 401);
-      return { color: mixRgb([44, 48, 52], [68, 72, 76], n), height: 0.1 + n * 0.1 };
+      return { color: mixRgb([78, 84, 90], [108, 114, 120], n), height: 0.1 + n * 0.1 };
     },
     (cCtx, bCtx, s) => {
       const rnd = seededRand(409);
@@ -998,10 +999,10 @@ export function createTextureLibrary(
         bump: number;
       }> = [];
       const palettes: Array<[Rgb, Rgb]> = [
-        [[112, 118, 124], [158, 163, 168]],
-        [[98, 104, 110], [142, 148, 152]],
-        [[126, 126, 122], [172, 171, 165]],
-        [[88, 96, 100], [128, 136, 140]],
+        [[142, 148, 156], [196, 202, 208]],
+        [[128, 136, 144], [178, 184, 190]],
+        [[154, 152, 146], [206, 204, 196]],
+        [[118, 128, 134], [166, 174, 180]],
       ];
       for (let gy = 0; gy < gridN; gy++) {
         for (let gx = 0; gx < gridN; gx++) {

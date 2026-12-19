@@ -118,6 +118,63 @@ export function isBreakableVoxel(v: number): boolean {
   return v !== VOXEL_AIR && v !== VOXEL_WATER && v !== VOXEL_BEDROCK;
 }
 
+export function isNaturalGroundVoxel(v: number): boolean {
+  return v === V.GRASS || v === V.SAND || v === V.SNOW || v === V.DIRT;
+}
+
+/**
+ * Computes effective light level (0..15) at a voxel position using:
+ * - Sky occlusion (solid blocks above block sunlight; caves = 0, sunlit day = 15, under leaves = 11, night = 0)
+ * - Nearby placed/generated torches (radius ~7 blocks)
+ * Hostile monsters MUST only spawn where light level === 0.
+ */
+export function computeLightLevel(
+  world: VoxelWorld,
+  x: number,
+  y: number,
+  z: number,
+  isNight: boolean,
+): number {
+  const ix = Math.max(0, Math.min(world.sizeX - 1, Math.floor(x)));
+  const iy = Math.max(0, Math.min(world.sizeY - 1, Math.floor(y)));
+  const iz = Math.max(0, Math.min(world.sizeZ - 1, Math.floor(z)));
+
+  let skyLight = isNight ? 0 : 15;
+  if (!isNight) {
+    let seenLeaves = false;
+    for (let cy = iy + 1; cy < world.sizeY; cy++) {
+      const v = world.data[voxelIndex(world, ix, cy, iz)];
+      if (v === VOXEL_AIR || v === VOXEL_WATER || v === VOXEL_TORCH || v === V.GLASS) {
+        continue;
+      }
+      if (v === V.LEAVES) {
+        seenLeaves = true;
+        continue;
+      }
+      skyLight = 0;
+      break;
+    }
+    if (skyLight > 0 && seenLeaves) {
+      skyLight = 11;
+    }
+  }
+
+  let torchLight = 0;
+  for (let i = 0; i < world.torches.length; i++) {
+    const t = world.torches[i];
+    const d = Math.hypot(t.x - ix, t.y - iy, t.z - iz);
+    if (d < 7.0) {
+      const lv = Math.round((7.0 - d) * 2.4);
+      if (lv > torchLight) {
+        torchLight = lv;
+        if (torchLight >= 15) break;
+      }
+    }
+  }
+
+  return Math.min(15, Math.max(skyLight, torchLight));
+}
+
 export function hashSeedString(input: string): number {
   const trimmed = input.trim();
   if (!trimmed) return 42071;
@@ -392,18 +449,31 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
   const forgeX = Math.max(7, Math.min(sizeX - 8, villageX + forgeSideX));
   const forgeZ = Math.max(7, Math.min(sizeZ - 8, villageZ + (rng() < 0.5 ? 2 : -1)));
 
-  const baseH = config.biome === 'mountains' ? 12.2 : config.biome === 'forest' ? 11.4 : 11.0;
-  const ampH = config.biome === 'mountains' ? 11.0 : config.biome === 'forest' ? 5.6 : 4.2;
+  const baseH = config.biome === 'mountains' ? 12.6 + (rng() - 0.5) * 1.4 : config.biome === 'forest' ? 11.4 + (rng() - 0.5) * 1.2 : 11.0 + (rng() - 0.5) * 1.1;
+  const ampH = config.biome === 'mountains' ? 10.5 + rng() * 3.0 : config.biome === 'forest' ? 5.2 + rng() * 2.4 : 4.2 + rng() * 2.2;
+  const freqA = 0.044 + rng() * 0.032;
+  const freqWarp = 0.032 + rng() * 0.025;
+  const warpStrength = 2.6 + rng() * 3.8;
+  const lakeShapeMode = Math.floor(rng() * 3); // 0 = oval lake, 1 = winding river, 2 = twin ponds
+  const lakeRot = rng() * Math.PI;
+  const lakeCos = Math.cos(lakeRot);
+  const lakeSin = Math.sin(lakeRot);
+  const lakeScaleX = 0.72 + rng() * 0.45;
+  const lakeScaleZ = 0.85 + rng() * 0.55;
+  const pond2X = Math.max(9, Math.min(sizeX - 10, lakeX + (rng() < 0.5 ? -8 : 8)));
+  const pond2Z = Math.max(9, Math.min(sizeZ - 10, lakeZ + (rng() < 0.5 ? -6 : 6)));
 
   // 1. Heightmap + base strata (bedrock, stone, dirt, grass/sand/snow, water)
   for (let z = 0; z < sizeZ; z++) {
     for (let x = 0; x < sizeX; x++) {
-      const n = fbm2(x * 0.055, z * 0.055, config.seed, 3);
+      const wx = x + (noise2(x * freqWarp, z * freqWarp, config.seed + 19) - 0.5) * warpStrength;
+      const wz = z + (noise2(x * freqWarp, z * freqWarp, config.seed + 97) - 0.5) * warpStrength;
+      const n = fbm2(wx * freqA, wz * freqA, config.seed, 4);
       const ridge =
         config.biome === 'mountains'
-          ? Math.pow(Math.max(0, 1 - Math.abs(fbm2(x * 0.06, z * 0.06, config.seed + 55, 2) * 2 - 1)), 2) * 6
-          : 0;
-      let h = baseH + (n - 0.45) * ampH + ridge;
+          ? Math.pow(Math.max(0, 1 - Math.abs(fbm2(wx * 0.06, wz * 0.06, config.seed + 55, 2) * 2 - 1)), 2) * 5.8
+          : Math.max(0, fbm2(wx * 0.08, wz * 0.08, config.seed + 211, 2) - 0.58) * 3.8;
+      let h = baseH + (n - 0.46) * ampH + ridge;
 
       // Gently shape an elevated scenic meadow at spawn facing out across the world
       const dSpawn = Math.hypot(x - spawnX, z - spawnZ);
@@ -427,10 +497,22 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
         if (h > maxCorridorH) h = h * (1 - ct) + maxCorridorH * ct;
       }
 
-      // Gently carve a scenic crystal lake between spawn and village/mine
-      const dLake = Math.hypot((x - lakeX) * 0.85, (z - lakeZ) * 1.15);
-      if (dLake < 5.4) {
-        const t = smooth(1 - dLake / 5.4);
+      // Seed-varied water feature: oval lake, winding river, or twin ponds
+      const lx = x - lakeX;
+      const lz = z - lakeZ;
+      const rlx = lx * lakeCos - lz * lakeSin;
+      const rlz = lx * lakeSin + lz * lakeCos;
+      let dLake = Math.hypot(rlx * lakeScaleX, rlz * lakeScaleZ);
+      if (lakeShapeMode === 1) {
+        const riverCurve = Math.sin(rlx * 0.22 + config.seed * 0.1) * 3.4;
+        dLake = Math.abs(rlz - riverCurve) * 1.45;
+        if (Math.abs(rlx) > sizeX * 0.42) dLake += (Math.abs(rlx) - sizeX * 0.42) * 0.8;
+      } else if (lakeShapeMode === 2) {
+        const dPond2 = Math.hypot((x - pond2X) * 1.15, (z - pond2Z) * 0.95);
+        dLake = Math.min(dLake * 1.18, dPond2 * 1.25);
+      }
+      if (dLake < 5.6 && dSpawn > 6.2) {
+        const t = smooth(1 - dLake / 5.6);
         h = h * (1 - t) + (waterLevel - 2.3) * t;
       }
 
@@ -800,7 +882,10 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
   };
 
   if (config.structures) {
-    // 4a. Cozy Village Cabin (7x6, walk-in door facing +Z toward spawn!)
+    // 4a. Cozy Village Cabin (seed-varied roof/timber materials for distinct village aesthetics!)
+    const roofPalette = [V.BRICK, V.OAK_PLANK, V.STONE_BRICK];
+    const villageRoof = roofPalette[Math.floor(rng() * roofPalette.length)];
+    const cornerPostMat = rng() < 0.42 ? V.BIRCH_LOG : V.OAK_LOG;
     const vy = Math.max(waterLevel + 2, 12);
     fillFoundation(villageX - 3, villageX + 3, villageZ - 2, villageZ + 3, vy, V.STONE_BRICK);
     for (let y = 1; y <= 3; y++) {
@@ -815,18 +900,18 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
             y === 2 &&
             ((isEdgeZ && Math.abs(dx) === 2) || (isEdgeX && dz === 0));
           if (isDoor) continue;
-          if (isCorner) setVoxel(world, villageX + dx, vy + y, villageZ + dz, V.OAK_LOG);
+          if (isCorner) setVoxel(world, villageX + dx, vy + y, villageZ + dz, cornerPostMat);
           else if (isWindow) setVoxel(world, villageX + dx, vy + y, villageZ + dz, V.GLASS);
           else setVoxel(world, villageX + dx, vy + y, villageZ + dz, y === 1 ? V.COBBLE : V.OAK_PLANK);
         }
       }
     }
-    // Warm red-brick pitched roof
+    // Warm pitched roof (varied per seed)
     for (let r = 0; r <= 2; r++) {
       for (let dx = -4 + r; dx <= 4 - r; dx++) {
         for (let dz = -3; dz <= 3; dz++) {
           if (r === 2 && Math.abs(dz) === 3) continue;
-          setVoxel(world, villageX + dx, vy + 4 + r, villageZ + dz, V.BRICK);
+          setVoxel(world, villageX + dx, vy + 4 + r, villageZ + dz, villageRoof);
         }
       }
     }
@@ -902,10 +987,11 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
       setVoxel(world, lampX, lampY + 3, lampZ, V.TORCH);
     }
 
-    // 4b. Tall Stone Watchtower (5x5, 9 blocks tall — unmistakable skyline landmark!)
+    // 4b. Tall Stone Watchtower (5x5, seed-varied height!)
+    const towerHeight = 6 + Math.floor(rng() * 3); // 6..8 stories before deck
     const ty = Math.max(waterLevel + 3, 14);
     fillFoundation(towerX - 2, towerX + 2, towerZ - 2, towerZ + 2, ty, V.COBBLE);
-    for (let y = 1; y <= 7; y++) {
+    for (let y = 1; y <= towerHeight; y++) {
       for (let dx = -2; dx <= 2; dx++) {
         for (let dz = -2; dz <= 2; dz++) {
           const isEdgeX = Math.abs(dx) === 2;
@@ -932,16 +1018,16 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
     // Overhanging wooden lookout deck + battlements + beacon pumpkin & chest
     for (let dx = -3; dx <= 3; dx++) {
       for (let dz = -3; dz <= 3; dz++) {
-        setVoxel(world, towerX + dx, ty + 8, towerZ + dz, V.OAK_PLANK);
+        setVoxel(world, towerX + dx, ty + towerHeight + 1, towerZ + dz, V.OAK_PLANK);
         if ((Math.abs(dx) === 3 || Math.abs(dz) === 3) && (dx + dz) % 2 === 0) {
-          setVoxel(world, towerX + dx, ty + 9, towerZ + dz, V.STONE_BRICK);
+          setVoxel(world, towerX + dx, ty + towerHeight + 2, towerZ + dz, V.STONE_BRICK);
         }
       }
     }
-    setVoxel(world, towerX, ty + 9, towerZ, V.PUMPKIN);
+    setVoxel(world, towerX, ty + towerHeight + 2, towerZ, V.PUMPKIN);
     setVoxel(world, towerX + 1, ty + 1, towerZ - 1, V.CHEST);
-    setVoxel(world, towerX - 2, ty + 9, towerZ + 2, V.TORCH);
-    setVoxel(world, towerX + 2, ty + 9, towerZ - 2, V.TORCH);
+    setVoxel(world, towerX - 2, ty + towerHeight + 2, towerZ + 2, V.TORCH);
+    setVoxel(world, towerX + 2, ty + towerHeight + 2, towerZ - 2, V.TORCH);
     world.structures.push({
       kind: 'watchtower',
       label: 'Tháp Canh Đá',
@@ -949,7 +1035,25 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
       y: ty + 1,
       z: towerZ,
     });
-
+    // Seed-varied cozy pumpkin garden patch next to village
+    const gx0 = Math.max(5, Math.min(sizeX - 7, villageX + (forgeSideX > 0 ? -6 : 5)));
+    const gz0 = Math.max(5, Math.min(sizeZ - 7, villageZ - 1));
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const px = gx0 + dx;
+        const pz = gz0 + dz;
+        if (Math.hypot(px - lakeX, pz - lakeZ) < 4.5) continue;
+        const sy = findSurfaceY(world, px, pz);
+        if (sy > waterLevel && isNaturalGroundVoxel(getVoxel(world, px, sy, pz))) {
+          setVoxel(world, px, sy, pz, dx === 0 && dz === 0 ? V.WATER : V.DIRT);
+          if ((Math.abs(dx) === 1 && dz === 0) || (dx === 0 && Math.abs(dz) === 1)) {
+            if (getVoxel(world, px, sy + 1, pz) === V.AIR) {
+              setVoxel(world, px, sy + 1, pz, V.PUMPKIN);
+            }
+          }
+        }
+      }
+    }
     // 4c. Ancient Ruin Archway with hidden gold & emerald treasure
     const ry = Math.max(waterLevel + 2, 12);
     fillFoundation(ruinX - 2, ruinX + 2, ruinZ - 2, ruinZ + 2, ry, V.STONE_BRICK);
@@ -1067,23 +1171,46 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
     z: Math.round((villageZ + caveHillZ + lakeZ) / 3),
   };
 
-  // 8. Curated initial living NPCs & mobs (friendly near spawn/village, hostiles further away/in caves!)
-  const trySpawnMob = (id: NpcId, mx: number, mz: number, hostile: boolean) => {
+  rebuildTorchAndChestLists(world);
+
+  // 8. Curated initial living NPCs & mobs
+  // Peaceful animals & villagers ONLY on natural ground (never roofs, planks, bricks or leaves!).
+  // Hostile mobs NEVER spawn on sunlit surface during generation — ONLY deep inside dark caves (lightLevel === 0)!
+  const trySpawnMob = (id: NpcId, mx: number, mz: number) => {
     const baseX = Math.max(4, Math.min(sizeX - 5, Math.round(mx)));
     const baseZ = Math.max(4, Math.min(sizeZ - 5, Math.round(mz)));
     let bestX = baseX;
     let bestZ = baseZ;
     let bestY = -1;
     let bestFlat = -1;
-    for (let r = 0; r <= 2; r++) {
+    for (let r = 0; r <= 4; r++) {
       for (let dz = -r; dz <= r; dz++) {
         for (let dx = -r; dx <= r; dx++) {
           const ix = Math.max(4, Math.min(sizeX - 5, baseX + dx));
           const iz = Math.max(4, Math.min(sizeZ - 5, baseZ + dz));
           const sy = findSurfaceY(world, ix, iz);
-          if (sy <= waterLevel && !hostile) continue;
+          if (sy <= waterLevel) continue;
+          const groundV = getVoxel(world, ix, sy, iz);
+          // Strictly natural terrain (or village cobblestone lane for villagers)
+          const validGround =
+            id === 'villager'
+              ? isNaturalGroundVoxel(groundV) || groundV === V.COBBLE || groundV === V.STONE_BRICK
+              : isNaturalGroundVoxel(groundV);
+          if (!validGround) continue;
           if (getVoxel(world, ix, sy + 1, iz) !== V.AIR) continue;
           if (getVoxel(world, ix, sy + 2, iz) !== V.AIR) continue;
+          // Reject roof tops by ensuring neighbors aren't high brick/plank overhangs
+          let hasRoofNeighbor = false;
+          if (id !== 'villager') {
+            for (const [nx, nz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+              const nv = getVoxel(world, ix + nx, sy, iz + nz);
+              if (nv === V.BRICK || nv === V.OAK_PLANK || nv === V.STONE_BRICK) {
+                hasRoofNeighbor = true;
+                break;
+              }
+            }
+          }
+          if (hasRoofNeighbor) continue;
           let flat = 0;
           for (let nz = -1; nz <= 1; nz++) {
             for (let nx = -1; nx <= 1; nx++) {
@@ -1107,37 +1234,58 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
       y: bestY + 1,
       z: bestZ + 0.5,
       yaw: rng() * Math.PI * 2,
-      hostile,
+      hostile: false,
     });
   };
 
   if (config.structures) {
-    trySpawnMob('villager', villageX + 2, villageZ + 4, false);
-    trySpawnMob('villager', forgeX, forgeZ + 3, false);
+    trySpawnMob('villager', villageX + 2, villageZ + 4);
+    trySpawnMob('villager', forgeX, forgeZ + 3);
   }
-  trySpawnMob('sheep', spawnX - 4, spawnZ - 3, false);
-  trySpawnMob('sheep', cx + 4, cz + 2, false);
-  trySpawnMob('pig', spawnX + 5, spawnZ - 2, false);
-  trySpawnMob('cow', villageX - 5, villageZ + 3, false);
-  trySpawnMob('cow', cx - 2, cz - 8, false);
+  trySpawnMob('sheep', spawnX - 4, spawnZ - 3);
+  trySpawnMob('sheep', cx + 4, cz + 2);
+  trySpawnMob('pig', spawnX + 5, spawnZ - 2);
+  trySpawnMob('cow', villageX - 5, villageZ + 5);
+  trySpawnMob('cow', cx - 2, cz - 8);
 
-  // Hostile mobs kept safely far from spawn (opening 15s are peaceful!)
-  trySpawnMob('zombie', ruinX + 2, ruinZ - 5, true);
-  trySpawnMob('skeleton', towerX + 6, towerZ - 1, true);
-  trySpawnMob('slime', cx + 10, cz - 12, true);
+  // Only spawn initial hostiles deep underground in pitch-dark cave pockets (lightLevel === 0)
   if (config.caves) {
-    // One glowing slime/zombie deep in the main cave
-    world.mobSpawns.push({
-      id: 'zombie',
-      x: Math.max(5, Math.min(sizeX - 6, caveHillX)) + 0.5,
-      y: 6,
-      z: Math.max(5, Math.min(sizeZ - 6, caveHillZ - 5)) + 0.5,
-      yaw: 0,
-      hostile: true,
-    });
+    const caveCandidates: Array<{ x: number; y: number; z: number }> = [];
+    for (let y = 2; y <= 9; y++) {
+      for (let z = 5; z < sizeZ - 5; z += 2) {
+        for (let x = 5; x < sizeX - 5; x += 2) {
+          if (Math.hypot(x - spawnX, z - spawnZ) < 10) continue;
+          if (
+            isSolidVoxel(getVoxel(world, x, y - 1, z)) &&
+            getVoxel(world, x, y, z) === V.AIR &&
+            getVoxel(world, x, y + 1, z) === V.AIR &&
+            computeLightLevel(world, x, y, z, false) === 0
+          ) {
+            caveCandidates.push({ x, y, z });
+          }
+        }
+      }
+    }
+    const hostileIds: NpcId[] = ['zombie', 'skeleton', 'slime'];
+    let placedCaveHostiles = 0;
+    for (let attempt = 0; attempt < 24 && placedCaveHostiles < 3 && caveCandidates.length > 0; attempt++) {
+      const idx = Math.floor(rng() * caveCandidates.length);
+      const spot = caveCandidates.splice(idx, 1)[0];
+      if (world.mobSpawns.some((m) => m.hostile && Math.hypot(m.x - spot.x, m.z - spot.z) < 6)) {
+        continue;
+      }
+      world.mobSpawns.push({
+        id: hostileIds[placedCaveHostiles % hostileIds.length],
+        x: spot.x + 0.5,
+        y: spot.y,
+        z: spot.z + 0.5,
+        yaw: rng() * Math.PI * 2,
+        hostile: true,
+      });
+      placedCaveHostiles++;
+    }
   }
 
-  rebuildTorchAndChestLists(world);
   return world;
 }
 

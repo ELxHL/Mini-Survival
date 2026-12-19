@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
+  computeLightLevel,
   generateWorld,
   getVoxel,
   hashSeedString,
+  isNaturalGroundVoxel,
   moveWithCollisions,
   raycastVoxel,
   setVoxel,
@@ -17,8 +19,10 @@ import {
   CRAFT_RECIPES,
   craftRecipe,
   createStarterInventory,
+  createToolSlot,
   createWorldRecord,
   countItem,
+  damageToolSlot,
   getBlockBreakTime,
 } from './survivalState';
 
@@ -155,3 +159,79 @@ test('furnace smelting progresses with fuel and outputs smelted items', async ()
   assert.equal(r3.completed, false);
   assert.equal(st.outputCount, 1);
 });
+
+test('computeLightLevel enforces day sky, night darkness, and torch glow', () => {
+  const w = generateWorld({ seed: 55123, biome: 'plains', size: 'small', caves: true, structures: true });
+  const sx = Math.floor(w.spawn.x);
+  const sy = Math.floor(w.spawn.y);
+  const sz = Math.floor(w.spawn.z);
+  assert.equal(computeLightLevel(w, sx, sy, sz, false), 15);
+  assert.equal(computeLightLevel(w, sx, sy, sz, true), 0);
+
+  if (w.torches.length > 0) {
+    const t = w.torches[0];
+    assert.ok(computeLightLevel(w, t.x, t.y, t.z, true) >= 12);
+  }
+});
+
+test('generateWorld never spawns hostiles in daylight or animals on roofs', () => {
+  const roofVoxels = new Set([
+    BLOCK_TO_VOXEL.brick,
+    BLOCK_TO_VOXEL.oak_plank,
+    BLOCK_TO_VOXEL.stone_brick,
+  ]);
+  for (const seed of [1001, 2002, 3003]) {
+    const w = generateWorld({ seed, biome: 'plains', size: 'small', caves: true, structures: true });
+    for (const m of w.mobSpawns) {
+      const ix = Math.floor(m.x);
+      const iy = Math.floor(m.y);
+      const iz = Math.floor(m.z);
+      if (m.hostile) {
+        assert.equal(
+          computeLightLevel(w, ix, iy, iz, false),
+          0,
+          `Hostile ${m.id} spawned in lit tile at (${ix},${iy},${iz}) seed=${seed}`,
+        );
+      } else if (m.id === 'pig' || m.id === 'cow' || m.id === 'sheep') {
+        const ground = getVoxel(w, ix, iy - 1, iz);
+        assert.equal(
+          isNaturalGroundVoxel(ground),
+          true,
+          `Animal ${m.id} spawned on non-natural voxel ${ground} seed=${seed}`,
+        );
+        assert.equal(
+          roofVoxels.has(ground),
+          false,
+          `Animal ${m.id} spawned on roof voxel ${ground} seed=${seed}`,
+        );
+      }
+    }
+  }
+});
+
+test('different seeds generate meaningfully distinct terrain heightmaps', () => {
+  const a = generateWorld({ seed: 4242, biome: 'plains', size: 'small', caves: true, structures: true });
+  const b = generateWorld({ seed: 987654, biome: 'plains', size: 'small', caves: true, structures: true });
+  let diffCells = 0;
+  for (let i = 0; i < a.data.length; i++) {
+    if (a.data[i] !== b.data[i]) diffCells++;
+  }
+  assert.ok(diffCells > 2000, `Expected genuinely distinct maps across seeds, got ${diffCells} differing voxels`);
+});
+
+test('tool durability decreases and breaks at zero, and preferred tool speeds up mining', () => {
+  const pick = createToolSlot('pickaxe', 'wood');
+  assert.equal(pick.durability, 60);
+  const hit1 = damageToolSlot(pick, 10);
+  assert.equal(hit1.broken, false);
+  assert.equal(hit1.remaining, 50);
+  const hit2 = damageToolSlot(pick, 50);
+  assert.equal(hit2.broken, true);
+  assert.equal(hit2.remaining, 0);
+
+  const stone = BLOCK_TO_VOXEL.stone;
+  const withPick = getBlockBreakTime(stone, createToolSlot('pickaxe', 'stone'), 'survival');
+  const withShovel = getBlockBreakTime(stone, createToolSlot('shovel', 'stone'), 'survival');
+  assert.ok(withPick < withShovel * 0.4, `Expected pickaxe (${withPick}) far faster than shovel (${withShovel}) on stone`);
+});
+

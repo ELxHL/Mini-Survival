@@ -108,47 +108,47 @@ export function createEntityResources(
       roughness: 0.2,
     }),
 
-    // Hair & fabrics
-    hair: new THREE.MeshStandardMaterial({ color: 0x462b1a, roughness: 0.74, metalness: 0 }),
-    hairLight: new THREE.MeshStandardMaterial({ color: 0x5e3b24, roughness: 0.7, metalness: 0 }),
-    hairZombie: new THREE.MeshStandardMaterial({ color: 0x253021, roughness: 0.88, metalness: 0 }),
-    tunic: new THREE.MeshStandardMaterial({ color: 0x257d94, roughness: 0.68, metalness: 0.04 }),
-    tunicLight: new THREE.MeshStandardMaterial({ color: 0x369cb5, roughness: 0.64, metalness: 0.04 }),
-    tunicZombie: new THREE.MeshStandardMaterial({ color: 0x2e6661, roughness: 0.84, metalness: 0 }),
-    tunicTear: new THREE.MeshStandardMaterial({ color: 0x1d3f3d, roughness: 0.9, metalness: 0 }),
-    scarfRed: new THREE.MeshStandardMaterial({ color: 0xc24034, roughness: 0.76, metalness: 0 }),
-    pants: new THREE.MeshStandardMaterial({ color: 0x344663, roughness: 0.82, metalness: 0 }),
-    pantsDark: new THREE.MeshStandardMaterial({ color: 0x2b323d, roughness: 0.86, metalness: 0 }),
-    shirtCream: new THREE.MeshStandardMaterial({ color: 0xefe6d5, roughness: 0.84, metalness: 0 }),
-    robe: new THREE.MeshStandardMaterial({ color: 0x734a2e, roughness: 0.84, metalness: 0 }),
-    robeDark: new THREE.MeshStandardMaterial({ color: 0x52341f, roughness: 0.86, metalness: 0 }),
-    robeApron: new THREE.MeshStandardMaterial({ color: 0xd9c7a7, roughness: 0.86, metalness: 0 }),
-    bedroll: new THREE.MeshStandardMaterial({ color: 0x527a46, roughness: 0.84, metalness: 0 }),
-    straw: new THREE.MeshStandardMaterial({ color: 0xe6c46e, roughness: 0.82, metalness: 0 }),
-    strawShade: new THREE.MeshStandardMaterial({ color: 0xcfa94e, roughness: 0.86, metalness: 0 }),
-    strawBand: new THREE.MeshStandardMaterial({ color: 0xb03a2e, roughness: 0.74, metalness: 0 }),
-    leather: new THREE.MeshStandardMaterial({ color: 0x52321d, roughness: 0.62, metalness: 0.04 }),
-    leatherLight: new THREE.MeshStandardMaterial({ color: 0x784b2c, roughness: 0.66, metalness: 0.03 }),
-    bootSole: new THREE.MeshStandardMaterial({ color: 0x261a12, roughness: 0.9, metalness: 0 }),
-    rope: new THREE.MeshStandardMaterial({ color: 0xb89b6e, roughness: 0.92, metalness: 0 }),
+    // Hair & fabrics (warm, clear, daylight-friendly palettes)
+    hair: new THREE.MeshStandardMaterial({ color: 0x543420, roughness: 0.7, metalness: 0 }),
+    hairLight: new THREE.MeshStandardMaterial({ color: 0x73492c, roughness: 0.66, metalness: 0 }),
+    hairZombie: new THREE.MeshStandardMaterial({ color: 0x2c3c28, roughness: 0.86, metalness: 0 }),
+    tunic: new THREE.MeshStandardMaterial({ color: 0x2b9bb5, roughness: 0.62, metalness: 0.04 }),
+    tunicLight: new THREE.MeshStandardMaterial({ color: 0x42b6d1, roughness: 0.58, metalness: 0.04 }),
+    tunicZombie: new THREE.MeshStandardMaterial({ color: 0x357d75, roughness: 0.82, metalness: 0 }),
+    tunicTear: new THREE.MeshStandardMaterial({ color: 0x224f4b, roughness: 0.88, metalness: 0 }),
+    scarfRed: new THREE.MeshStandardMaterial({ color: 0xe04a3c, roughness: 0.72, metalness: 0 }),
+    pants: new THREE.MeshStandardMaterial({ color: 0x3e5880, roughness: 0.78, metalness: 0 }),
+    pantsDark: new THREE.MeshStandardMaterial({ color: 0x374152, roughness: 0.82, metalness: 0 }),
+    shirtCream: new THREE.MeshStandardMaterial({ color: 0xf7f1e4, roughness: 0.8, metalness: 0 }),
+    robe: new THREE.MeshStandardMaterial({ color: 0x8d5a34, roughness: 0.8, metalness: 0 }),
+    robeDark: new THREE.MeshStandardMaterial({ color: 0x633e24, roughness: 0.82, metalness: 0 }),
+    robeApron: new THREE.MeshStandardMaterial({ color: 0xe8d9be, roughness: 0.82, metalness: 0 }),
+    bedroll: new THREE.MeshStandardMaterial({ color: 0x629452, roughness: 0.8, metalness: 0 }),
+    straw: new THREE.MeshStandardMaterial({ color: 0xf2d179, roughness: 0.78, metalness: 0 }),
+    strawShade: new THREE.MeshStandardMaterial({ color: 0xdcb456, roughness: 0.82, metalness: 0 }),
+    strawBand: new THREE.MeshStandardMaterial({ color: 0xc94234, roughness: 0.72, metalness: 0 }),
+    leather: new THREE.MeshStandardMaterial({ color: 0x6b4024, roughness: 0.58, metalness: 0.04 }),
+    leatherLight: new THREE.MeshStandardMaterial({ color: 0x945c36, roughness: 0.62, metalness: 0.03 }),
+    bootSole: new THREE.MeshStandardMaterial({ color: 0x2e2016, roughness: 0.88, metalness: 0 }),
+    rope: new THREE.MeshStandardMaterial({ color: 0xccb07c, roughness: 0.88, metalness: 0 }),
 
     // Animals
-    wool: new THREE.MeshStandardMaterial({ color: 0xf6f2e8, roughness: 0.94, metalness: 0 }),
-    woolShade: new THREE.MeshStandardMaterial({ color: 0xe5dfd1, roughness: 0.96, metalness: 0 }),
-    hoof: new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.82, metalness: 0.05 }),
-    pigPink: new THREE.MeshStandardMaterial({ color: 0xf2a0ad, roughness: 0.72, metalness: 0 }),
-    pigBelly: new THREE.MeshStandardMaterial({ color: 0xfac2cb, roughness: 0.76, metalness: 0 }),
-    pigSnout: new THREE.MeshStandardMaterial({ color: 0xe37f91, roughness: 0.64, metalness: 0 }),
-    pigHoof: new THREE.MeshStandardMaterial({ color: 0xa65263, roughness: 0.78, metalness: 0 }),
-    earPink: new THREE.MeshStandardMaterial({ color: 0xd98794, roughness: 0.8, metalness: 0 }),
-    cowCream: new THREE.MeshStandardMaterial({ color: 0xf2ece1, roughness: 0.84, metalness: 0 }),
-    cowSpot: new THREE.MeshStandardMaterial({ color: 0x452f22, roughness: 0.86, metalness: 0 }),
-    cowMuzzle: new THREE.MeshStandardMaterial({ color: 0xe6b5ab, roughness: 0.74, metalness: 0 }),
-    horn: new THREE.MeshStandardMaterial({ color: 0xd9ccb2, roughness: 0.52, metalness: 0.04 }),
+    wool: new THREE.MeshStandardMaterial({ color: 0xfcfaf4, roughness: 0.9, metalness: 0 }),
+    woolShade: new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.92, metalness: 0 }),
+    hoof: new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.8, metalness: 0.05 }),
+    pigPink: new THREE.MeshStandardMaterial({ color: 0xf8b0be, roughness: 0.68, metalness: 0 }),
+    pigBelly: new THREE.MeshStandardMaterial({ color: 0xfcd0d8, roughness: 0.72, metalness: 0 }),
+    pigSnout: new THREE.MeshStandardMaterial({ color: 0xeb8d9f, roughness: 0.6, metalness: 0 }),
+    pigHoof: new THREE.MeshStandardMaterial({ color: 0xb85f72, roughness: 0.76, metalness: 0 }),
+    earPink: new THREE.MeshStandardMaterial({ color: 0xe895a4, roughness: 0.76, metalness: 0 }),
+    cowCream: new THREE.MeshStandardMaterial({ color: 0xf8f3ea, roughness: 0.8, metalness: 0 }),
+    cowSpot: new THREE.MeshStandardMaterial({ color: 0x573b29, roughness: 0.82, metalness: 0 }),
+    cowMuzzle: new THREE.MeshStandardMaterial({ color: 0xf0bfb5, roughness: 0.7, metalness: 0 }),
+    horn: new THREE.MeshStandardMaterial({ color: 0xe8dcc2, roughness: 0.48, metalness: 0.04 }),
 
     // Monsters
-    zombieSkin: new THREE.MeshStandardMaterial({ color: 0x62964f, roughness: 0.76, metalness: 0 }),
-    zombieShade: new THREE.MeshStandardMaterial({ color: 0x487039, roughness: 0.82, metalness: 0 }),
+    zombieSkin: new THREE.MeshStandardMaterial({ color: 0x6ea858, roughness: 0.74, metalness: 0 }),
+    zombieShade: new THREE.MeshStandardMaterial({ color: 0x518040, roughness: 0.8, metalness: 0 }),
     bone: new THREE.MeshStandardMaterial({ color: 0xe6dfd1, roughness: 0.58, metalness: 0.02 }),
     boneShade: new THREE.MeshStandardMaterial({ color: 0xc9c0ae, roughness: 0.66, metalness: 0.02 }),
     socketDark: new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.96, metalness: 0 }),
@@ -1122,109 +1122,114 @@ function animateCharacterRig(
 
   // --- Quadrupeds (sheep, pig, cow) ---
   if (kind === 'sheep' || kind === 'pig' || kind === 'cow') {
-    const walkFreq = kind === 'cow' ? 4.6 : 5.8;
-    const stride = state === 'walk' ? 0.62 : state === 'action' ? 0.32 : 0;
-    const sw = Math.sin(t * walkFreq) * stride;
+    const walkFreq = kind === 'cow' ? 4.2 : 5.2;
+    const stride = state === 'walk' ? 0.5 : state === 'action' ? 0.28 : 0;
+    const phase = t * walkFreq;
+    const sw = Math.sin(phase) * stride;
+    const swCos = Math.cos(phase) * stride;
     const bob =
       state === 'walk'
-        ? Math.abs(Math.cos(t * walkFreq)) * 0.045
+        ? Math.abs(Math.sin(phase)) * 0.032
         : state === 'action'
-          ? Math.max(0, Math.sin(t * 5.2)) * 0.16
-          : Math.sin(t * 2.2) * 0.012;
+          ? Math.max(0, Math.sin(t * 5.0)) * 0.11
+          : Math.sin(t * 2.0) * 0.01;
 
     body.position.set(bodyBase.x, bodyBase.y + bob, bodyBase.z);
     body.rotation.set(
-      state === 'action' ? -Math.sin(t * 5.2) * 0.2 : state === 'walk' ? Math.sin(t * walkFreq * 2) * 0.03 : 0,
-      0,
-      state === 'walk' ? Math.sin(t * walkFreq) * 0.04 : 0,
+      state === 'action' ? -Math.sin(t * 5.0) * 0.14 : state === 'walk' ? Math.cos(phase * 2) * 0.022 : 0,
+      state === 'walk' ? Math.sin(phase) * 0.025 : 0,
+      state === 'walk' ? Math.cos(phase) * 0.03 : 0,
     );
-    if (legFL) legFL.rotation.x = state === 'action' ? -0.45 * Math.max(0, Math.sin(t * 5.2)) : sw;
-    if (legBR) legBR.rotation.x = sw * 0.9;
-    if (legFR) legFR.rotation.x = state === 'action' ? -0.45 * Math.max(0, Math.sin(t * 5.2)) : -sw;
-    if (legBL) legBL.rotation.x = -sw * 0.9;
+    // Natural diagonal gait cycle (FL+BR paired, FR+BL paired, subtle phase lag)
+    if (legFL) legFL.rotation.x = state === 'action' ? -0.35 * Math.max(0, Math.sin(t * 5.0)) : sw;
+    if (legBR) legBR.rotation.x = sw * 0.92 + swCos * 0.08;
+    if (legFR) legFR.rotation.x = state === 'action' ? -0.35 * Math.max(0, Math.sin(t * 5.0)) : -sw;
+    if (legBL) legBL.rotation.x = -sw * 0.92 - swCos * 0.08;
     if (head) {
-      head.rotation.y = state === 'idle' ? Math.sin(t * 1.4) * 0.26 : Math.sin(t * 2.4) * 0.14;
+      head.rotation.y = state === 'idle' ? Math.sin(t * 1.15) * 0.22 : Math.sin(phase * 0.5) * 0.1;
       head.rotation.x =
         state === 'action'
-          ? 0.22 + Math.sin(t * 6.5) * 0.18
+          ? 0.2 + Math.sin(t * 6.0) * 0.14
           : state === 'idle'
-            ? 0.06 + Math.sin(t * 2.2) * 0.08
-            : 0.04 + Math.sin(t * walkFreq * 2) * 0.05;
+            ? 0.08 + Math.sin(t * 1.9) * 0.07
+            : 0.06 - Math.abs(Math.sin(phase)) * 0.05;
+      head.rotation.z = state === 'walk' ? -Math.cos(phase) * 0.035 : 0;
     }
     if (tail) {
-      tail.rotation.y = Math.sin(t * (state === 'action' ? 12 : 5.5)) * (state === 'action' ? 0.55 : 0.28);
-      tail.rotation.x = kind === 'cow' ? Math.sin(t * 3.1) * 0.12 : 0;
+      tail.rotation.y = Math.sin(t * (state === 'action' ? 10 : 4.2)) * (state === 'action' ? 0.48 : 0.24);
+      tail.rotation.x = kind === 'cow' ? Math.sin(t * 2.6) * 0.1 : 0;
     }
-    if (earL) earL.rotation.z = Math.sin(t * 4.2) * 0.09;
-    if (earR) earR.rotation.z = -Math.sin(t * 4.2 + 0.4) * 0.09;
+    if (earL) earL.rotation.z = Math.sin(t * 3.4) * 0.08;
+    if (earR) earR.rotation.z = -Math.sin(t * 3.4 + 0.5) * 0.08;
     return;
   }
 
   // --- Humanoids (player, villager, zombie, skeleton) ---
-  const freq = kind === 'zombie' ? 3.8 : 5.4;
-  const breath = Math.sin(t * 2.3);
+  const freq = kind === 'zombie' ? 3.6 : 4.8;
+  const breath = Math.sin(t * 2.1);
   const sw = Math.sin(t * freq);
+  const sw2 = Math.sin(t * freq * 2);
 
   const bob =
     state === 'walk'
-      ? Math.abs(Math.cos(t * freq)) * (kind === 'zombie' ? 0.06 : 0.05)
+      ? (1 - Math.abs(Math.cos(t * freq))) * (kind === 'zombie' ? 0.045 : 0.038)
       : state === 'action'
-        ? Math.sin(t * 6.2) * 0.03
-        : breath * 0.012;
+        ? Math.sin(t * 5.8) * 0.025
+        : breath * 0.011;
   body.position.set(bodyBase.x, bodyBase.y + bob, bodyBase.z);
 
   if (kind === 'player') {
     if (state === 'idle') {
-      if (torso) torso.rotation.set(0.02 + breath * 0.02, Math.sin(t * 0.9) * 0.05, 0);
-      if (head) head.rotation.set(breath * 0.03, Math.sin(t * 1.25) * 0.24, 0);
-      if (armL) armL.rotation.set(-0.06 + breath * 0.04, 0, 0.1);
-      if (armR) armR.rotation.set(-0.18 - breath * 0.04, 0, -0.12);
+      if (torso) torso.rotation.set(0.015 + breath * 0.018, Math.sin(t * 0.8) * 0.04, 0);
+      if (head) head.rotation.set(breath * 0.025, Math.sin(t * 1.1) * 0.18, 0);
+      if (armL) armL.rotation.set(-0.05 + breath * 0.035, 0, 0.08);
+      if (armR) armR.rotation.set(-0.14 - breath * 0.035, 0, -0.09);
       if (legL) legL.rotation.set(0, 0, 0);
       if (legR) legR.rotation.set(0, 0, 0);
     } else if (state === 'walk') {
-      if (torso) torso.rotation.set(0.12, sw * 0.1, sw * 0.03);
-      if (head) head.rotation.set(-0.08, -sw * 0.08, 0);
-      if (armL) armL.rotation.set(-sw * 0.72, 0, 0.08);
-      if (armR) armR.rotation.set(sw * 0.65 - 0.18, 0, -0.1);
-      if (legL) legL.rotation.set(sw * 0.68, 0, 0);
-      if (legR) legR.rotation.set(-sw * 0.68, 0, 0);
+      if (torso) torso.rotation.set(0.09 + sw2 * 0.02, sw * 0.08, sw * 0.025);
+      if (head) head.rotation.set(-0.06, -sw * 0.07, -sw * 0.018);
+      if (armL) armL.rotation.set(-sw * 0.58, 0, 0.07);
+      if (armR) armR.rotation.set(sw * 0.52 - 0.12, 0, -0.08);
+      if (legL) legL.rotation.set(sw * 0.56, 0, 0);
+      if (legR) legR.rotation.set(-sw * 0.56, 0, 0);
     } else {
       // Heroic forward sword slash
       const slash = Math.sin(t * 6.4);
-      if (torso) torso.rotation.set(0.22, -0.25 + slash * 0.35, 0);
-      if (head) head.rotation.set(-0.12, 0.2 - slash * 0.2, 0);
-      if (armR) armR.rotation.set(-1.35 + slash * 1.05, -0.2, -0.28 - slash * 0.22);
-      if (armL) armL.rotation.set(0.35 - slash * 0.3, 0, 0.38);
-      if (legL) legL.rotation.set(-0.34, 0, 0);
-      if (legR) legR.rotation.set(0.32, 0, 0);
+      if (torso) torso.rotation.set(0.2, -0.22 + slash * 0.32, 0);
+      if (head) head.rotation.set(-0.1, 0.18 - slash * 0.18, 0);
+      if (armR) armR.rotation.set(-1.32 + slash * 0.98, -0.18, -0.24 - slash * 0.2);
+      if (armL) armL.rotation.set(0.32 - slash * 0.26, 0, 0.34);
+      if (legL) legL.rotation.set(-0.28, 0, 0);
+      if (legR) legR.rotation.set(0.28, 0, 0);
     }
     return;
   }
 
   if (kind === 'villager') {
     if (state === 'idle') {
-      if (torso) torso.rotation.set(breath * 0.02, 0, 0);
-      if (head) head.rotation.set(breath * 0.04, Math.sin(t * 1.15) * 0.28, Math.sin(t * 0.8) * 0.04);
-      if (armL) armL.rotation.set(-0.22 + breath * 0.03, 0, 0.1);
-      if (armR) armR.rotation.set(-0.22 + breath * 0.03, 0, -0.1);
+      if (torso) torso.rotation.set(breath * 0.018, 0, 0);
+      if (head) head.rotation.set(breath * 0.03, Math.sin(t * 1.0) * 0.22, Math.sin(t * 0.72) * 0.03);
+      if (armL) armL.rotation.set(-0.18 + breath * 0.028, 0, 0.09);
+      if (armR) armR.rotation.set(-0.18 + breath * 0.028, 0, -0.09);
       if (legL) legL.rotation.set(0, 0, 0);
       if (legR) legR.rotation.set(0, 0, 0);
     } else if (state === 'walk') {
-      if (torso) torso.rotation.set(0.08, sw * 0.08, sw * 0.035);
-      if (head) head.rotation.set(-0.04, -sw * 0.06, 0);
-      if (armL) armL.rotation.set(-sw * 0.56, 0, 0.1);
-      if (armR) armR.rotation.set(sw * 0.56, 0, -0.1);
-      if (legL) legL.rotation.set(sw * 0.58, 0, 0);
-      if (legR) legR.rotation.set(-sw * 0.58, 0, 0);
+      if (torso) torso.rotation.set(0.06, sw * 0.06, sw * 0.028);
+      if (head) head.rotation.set(-0.03, -sw * 0.05, -sw * 0.018);
+      if (armL) armL.rotation.set(-sw * 0.44, 0, 0.09);
+      if (armR) armR.rotation.set(sw * 0.44, 0, -0.09);
+      if (legL) legL.rotation.set(sw * 0.46, 0, 0);
+      if (legR) legR.rotation.set(-sw * 0.46, 0, 0);
     } else {
       // Friendly cheerful wave
-      const wave = Math.sin(t * 9.5);
-      if (torso) torso.rotation.set(-0.06, 0.1, -0.05);
-      if (head) head.rotation.set(-0.08, 0.15, 0.08);
-      if (armR) armR.rotation.set(-2.35, 0, -0.35 + wave * 0.28);
-      if (armL) armL.rotation.set(-0.18, 0, 0.22);
-      if (legL) legL.rotation.set(-0.1, 0, 0);
-      if (legR) legR.rotation.set(0.1, 0, 0);
+      const wave = Math.sin(t * 8.5);
+      if (torso) torso.rotation.set(-0.05, 0.08, -0.04);
+      if (head) head.rotation.set(-0.06, 0.12, 0.07);
+      if (armR) armR.rotation.set(-2.3, 0, -0.32 + wave * 0.24);
+      if (armL) armL.rotation.set(-0.16, 0, 0.2);
+      if (legL) legL.rotation.set(-0.08, 0, 0);
+      if (legR) legR.rotation.set(0.08, 0, 0);
     }
     return;
   }

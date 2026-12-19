@@ -15,7 +15,7 @@ export interface WorldMaterialLibrary {
   torchFlameOuter: THREE.MeshBasicMaterial;
   torchFlameInner: THREE.MeshBasicMaterial;
   ocean: THREE.MeshStandardMaterial;
-  cloud: THREE.MeshStandardMaterial;
+  cloud: THREE.MeshBasicMaterial;
   arrowShaft: THREE.MeshStandardMaterial;
   arrowTip: THREE.MeshBasicMaterial;
   flashMat: THREE.MeshBasicMaterial;
@@ -63,22 +63,22 @@ function paintSoftBevel(
   ctx.fillStyle = leftG;
   ctx.fillRect(0, 0, w * 1.8, size);
 
-  // Bottom shaded crease
-  const botG = ctx.createLinearGradient(0, size - w * 2.6, 0, size);
-  botG.addColorStop(0, 'rgba(8, 12, 10, 0)');
-  botG.addColorStop(1, `rgba(8, 12, 10, ${0.22 * strength})`);
+  // Bottom shaded crease (subtle so sunlit blocks never look grid-heavy or dark)
+  const botG = ctx.createLinearGradient(0, size - w * 2.4, 0, size);
+  botG.addColorStop(0, 'rgba(12, 18, 16, 0)');
+  botG.addColorStop(1, `rgba(12, 18, 16, ${0.12 * strength})`);
   ctx.fillStyle = botG;
-  ctx.fillRect(0, size - w * 2.6, size, w * 2.6);
+  ctx.fillRect(0, size - w * 2.4, size, w * 2.4);
 
   // Right shaded crease
-  const rightG = ctx.createLinearGradient(size - w * 2.2, 0, size, 0);
-  rightG.addColorStop(0, 'rgba(8, 12, 10, 0)');
-  rightG.addColorStop(1, `rgba(8, 12, 10, ${0.16 * strength})`);
+  const rightG = ctx.createLinearGradient(size - w * 2.0, 0, size, 0);
+  rightG.addColorStop(0, 'rgba(12, 18, 16, 0)');
+  rightG.addColorStop(1, `rgba(12, 18, 16, ${0.09 * strength})`);
   ctx.fillStyle = rightG;
-  ctx.fillRect(size - w * 2.2, 0, w * 2.2, size);
+  ctx.fillRect(size - w * 2.0, 0, w * 2.0, size);
 
   // Crisp subtle hairline border
-  ctx.strokeStyle = `rgba(10, 14, 12, ${0.16 * strength})`;
+  ctx.strokeStyle = `rgba(18, 24, 22, ${0.09 * strength})`;
   ctx.lineWidth = Math.max(1, size * 0.008);
   ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
 }
@@ -301,20 +301,23 @@ function paintFurnaceFront(
 
   const s = size / 256;
 
-  // Dressed stone border trim
-  ctx.strokeStyle = '#3a4046';
+  // Dressed sculpted stone border trim
+  ctx.strokeStyle = '#5c646d';
   ctx.lineWidth = 10 * s;
   ctx.strokeRect(5 * s, 5 * s, 246 * s, 246 * s);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 3 * s;
+  ctx.strokeRect(11 * s, 11 * s, 234 * s, 234 * s);
 
-  // Upper oven vent slot
-  ctx.fillStyle = '#1b1d20';
-  ctx.fillRect(46 * s, 44 * s, 164 * s, 42 * s);
-  ctx.strokeStyle = '#5c636b';
+  // Upper cast-iron oven vent slot
+  ctx.fillStyle = '#20242a';
+  ctx.fillRect(46 * s, 42 * s, 164 * s, 44 * s);
+  ctx.strokeStyle = '#8b949e';
   ctx.lineWidth = 6 * s;
-  ctx.strokeRect(46 * s, 44 * s, 164 * s, 42 * s);
-  ctx.fillStyle = '#40464d';
+  ctx.strokeRect(46 * s, 42 * s, 164 * s, 44 * s);
+  ctx.fillStyle = '#5d6670';
   for (const x of [86, 128, 170]) {
-    ctx.fillRect((x - 4) * s, 48 * s, 8 * s, 34 * s);
+    ctx.fillRect((x - 4.5) * s, 46 * s, 9 * s, 36 * s);
   }
 
   // Lower arched firebox cavity
@@ -383,15 +386,17 @@ function paintChestFace(
     ctx.fillRect(0, y * s, size, 3.5 * s);
   }
 
-  // Dark forged iron outer framing bands
-  ctx.fillStyle = '#2d3238';
+  // Brushed forged steel outer framing bands (brighter so chest reads cleanly in daylight & caves!)
+  ctx.fillStyle = '#4a535e';
   ctx.fillRect(0, 0, size, 18 * s);
   ctx.fillRect(0, size - 18 * s, size, 18 * s);
   ctx.fillRect(0, 0, 18 * s, size);
   ctx.fillRect(size - 18 * s, 0, 18 * s, size);
+  ctx.fillStyle = 'rgba(232, 242, 255, 0.28)';
+  ctx.fillRect(0, 0, size, 3.5 * s);
 
-  // Subtle rivets on iron frame
-  ctx.fillStyle = '#606870';
+  // Crisp steel rivets on iron frame
+  ctx.fillStyle = '#9aa6b4';
   for (const [rx, ry] of [
     [9, 9],
     [247, 9],
@@ -401,25 +406,31 @@ function paintChestFace(
     [128, 247],
   ]) {
     ctx.beginPath();
-    ctx.arc(rx * s, ry * s, 3.2 * s, 0, Math.PI * 2);
+    ctx.arc(rx * s, ry * s, 3.8 * s, 0, Math.PI * 2);
     ctx.fill();
   }
 
   if (kind === 'top') {
-    // Two vertical iron cross-straps
-    ctx.fillStyle = '#2d3238';
+    // Two vertical brushed-steel cross-straps
+    ctx.fillStyle = '#4a535e';
     ctx.fillRect(58 * s, 0, 20 * s, size);
     ctx.fillRect(178 * s, 0, 20 * s, size);
+    ctx.fillStyle = 'rgba(232,242,255,0.25)';
+    ctx.fillRect(58 * s, 0, 4 * s, size);
+    ctx.fillRect(178 * s, 0, 4 * s, size);
   } else {
     // Lid seam belt across upper third
-    ctx.fillStyle = '#181a1d';
+    ctx.fillStyle = '#25292e';
     ctx.fillRect(0, 86 * s, size, 14 * s);
-    ctx.fillStyle = '#3c434a';
-    ctx.fillRect(0, 86 * s, size, 3 * s);
-    // Vertical iron reinforcement straps
-    ctx.fillStyle = '#2d3238';
+    ctx.fillStyle = '#6c7785';
+    ctx.fillRect(0, 86 * s, size, 3.5 * s);
+    // Vertical steel reinforcement straps
+    ctx.fillStyle = '#4a535e';
     ctx.fillRect(58 * s, 0, 18 * s, size);
     ctx.fillRect(180 * s, 0, 18 * s, size);
+    ctx.fillStyle = 'rgba(232,242,255,0.22)';
+    ctx.fillRect(58 * s, 0, 3.5 * s, size);
+    ctx.fillRect(180 * s, 0, 3.5 * s, size);
 
     if (kind === 'front') {
       // Gleaming golden lock latch
@@ -892,12 +903,10 @@ export function createWorldMaterials(
     new THREE.MeshBasicMaterial({ color: 0xfff3ad }),
   );
   const cloud = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0xf7f5ef,
-      roughness: 0.96,
-      metalness: 0,
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
     }),
   );

@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   Backpack,
+  Check,
   Eye,
   Feather,
   Flame,
@@ -9,6 +10,7 @@ import {
   Maximize2,
   Minimize2,
   Moon,
+  PackageOpen,
   Pause,
   Pickaxe,
   Play,
@@ -31,9 +33,39 @@ import {
   FUEL_VALUES,
   getSlotDisplayName,
   SMELT_RECIPES,
+  type ActiveChestModalState,
+  type InventorySlot,
 } from '../game/survivalState';
 import { AssetIcon } from './AssetIcons';
 import { useTvSpatialNav } from './MenuScreens';
+
+const DURABILITY_WIDTH_CLASSES = [
+  'w-[8%]',
+  'w-1/6',
+  'w-1/4',
+  'w-1/3',
+  'w-2/5',
+  'w-1/2',
+  'w-3/5',
+  'w-2/3',
+  'w-3/4',
+  'w-5/6',
+  'w-11/12',
+  'w-full',
+] as const;
+
+function getDurabilityBar(slot: InventorySlot | null): { widthClass: string; colorClass: string } | null {
+  if (!slot || !slot.maxDurability || slot.durability === undefined) return null;
+  const ratio = Math.max(0, Math.min(1, slot.durability / slot.maxDurability));
+  if (ratio >= 0.999) return null; // keep fresh tools clean; show bar as soon as worn
+  const bucket = Math.min(
+    DURABILITY_WIDTH_CLASSES.length - 1,
+    Math.max(0, Math.round(ratio * (DURABILITY_WIDTH_CLASSES.length - 1))),
+  );
+  const colorClass =
+    ratio > 0.5 ? 'bg-[#5ad64c]' : ratio > 0.25 ? 'bg-[#f4b938]' : 'bg-[#f05044]';
+  return { widthClass: DURABILITY_WIDTH_CLASSES[bucket], colorClass };
+}
 
 function HeartIcon({ state }: { state: 'full' | 'half' | 'empty' }) {
   return (
@@ -99,6 +131,10 @@ interface SurvivalHudProps {
   onPause: () => void;
   onMoveAxis: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
+  onCanvasTap: (clientX: number, clientY: number) => void;
+  onStartTouchMine: (clientX: number, clientY: number) => void;
+  onMoveTouchMine: (clientX: number, clientY: number) => void;
+  onStopTouchMine: () => void;
   onMineHeld: (held: boolean) => void;
   onUse: () => void;
   onJump: () => void;
@@ -121,19 +157,63 @@ export function SurvivalHud({
   onPause,
   onMoveAxis,
   onLookDelta,
+  onCanvasTap,
+  onStartTouchMine,
+  onMoveTouchMine,
+  onStopTouchMine,
   onMineHeld,
   onUse,
   onJump,
   onToggleFly,
 }: SurvivalHudProps) {
   const [hideRotateHint, setHideRotateHint] = useState(false);
+  const [touchMiningActive, setTouchMiningActive] = useState(false);
 
-  // Virtual joystick DOM ref (updates transform directly, zero 60Hz React state)
+  // Virtual joystick DOM refs (update transform directly, zero 60Hz React state)
   const joyRef = useRef<HTMLDivElement | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
   const joyPointerId = useRef<number | null>(null);
-  const lookPointerId = useRef<number | null>(null);
-  const lookLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Direct touch gesture refs: tap = place/interact/attack, hold = mine at finger, drag = look camera
+  const touchRingRef = useRef<HTMLDivElement | null>(null);
+  const touchPointerId = useRef<number | null>(null);
+  const touchStartPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const touchLastPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const touchMoved = useRef(false);
+  const touchHoldActive = useRef(false);
+  const touchHoldTimer = useRef<number | null>(null);
+
+  const moveTouchRing = (clientX: number, clientY: number) => {
+    const el = touchRingRef.current;
+    if (!el) return;
+    el.style.transform = `translate3d(${(clientX - 28).toFixed(1)}px, ${(clientY - 28).toFixed(1)}px, 0)`;
+  };
+
+  const clearHoldTimer = () => {
+    if (touchHoldTimer.current !== null) {
+      window.clearTimeout(touchHoldTimer.current);
+      touchHoldTimer.current = null;
+    }
+  };
+
+  const endTouchGesture = () => {
+    clearHoldTimer();
+    if (touchHoldActive.current) {
+      touchHoldActive.current = false;
+      setTouchMiningActive(false);
+      onStopTouchMine();
+    }
+    touchPointerId.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (touchHoldTimer.current !== null) {
+        window.clearTimeout(touchHoldTimer.current);
+        touchHoldTimer.current = null;
+      }
+    };
+  }, []);
 
   const updateJoystick = (clientX: number, clientY: number) => {
     const el = joyRef.current;
@@ -159,7 +239,7 @@ export function SurvivalHud({
     onMoveAxis(0, 0);
   };
 
-  const ringCircumference = 88;
+  const ringCircumference = 132;
   const ringOffset = ringCircumference * (1 - Math.max(0, Math.min(1, hud.mineProgress)));
 
   return (
@@ -171,61 +251,138 @@ export function SurvivalHud({
         }`}
       />
 
-      {/* Fullscreen touch-look surface behind HUD buttons (touch mode only) */}
+      {/* Fullscreen direct-touch surface: tap to place/open/attack, hold to mine right under finger, drag to look */}
       {showTouch && (
         <div
+          data-testid="touch-surface"
           className="fixed inset-0 z-10 pointer-events-auto"
           onPointerDown={(e) => {
-            if (lookPointerId.current !== null) return;
-            lookPointerId.current = e.pointerId;
-            lookLast.current = { x: e.clientX, y: e.clientY };
+            if (touchPointerId.current !== null) return;
+            touchPointerId.current = e.pointerId;
+            touchStartPos.current = { x: e.clientX, y: e.clientY };
+            touchLastPos.current = { x: e.clientX, y: e.clientY };
+            touchMoved.current = false;
+            touchHoldActive.current = false;
             e.currentTarget.setPointerCapture(e.pointerId);
+            moveTouchRing(e.clientX, e.clientY);
+            clearHoldTimer();
+            const startX = e.clientX;
+            const startY = e.clientY;
+            touchHoldTimer.current = window.setTimeout(() => {
+              touchHoldTimer.current = null;
+              if (touchPointerId.current !== null && !touchMoved.current) {
+                touchHoldActive.current = true;
+                setTouchMiningActive(true);
+                moveTouchRing(touchLastPos.current.x || startX, touchLastPos.current.y || startY);
+                onStartTouchMine(touchLastPos.current.x || startX, touchLastPos.current.y || startY);
+              }
+            }, 180);
           }}
           onPointerMove={(e) => {
-            if (lookPointerId.current !== e.pointerId) return;
-            const dx = e.clientX - lookLast.current.x;
-            const dy = e.clientY - lookLast.current.y;
-            lookLast.current = { x: e.clientX, y: e.clientY };
-            onLookDelta(dx * 1.65, dy * 1.65);
+            if (touchPointerId.current !== e.pointerId) return;
+            const dx = e.clientX - touchLastPos.current.x;
+            const dy = e.clientY - touchLastPos.current.y;
+            touchLastPos.current = { x: e.clientX, y: e.clientY };
+            if (touchHoldActive.current) {
+              moveTouchRing(e.clientX, e.clientY);
+              onMoveTouchMine(e.clientX, e.clientY);
+              return;
+            }
+            const totalDist = Math.hypot(
+              e.clientX - touchStartPos.current.x,
+              e.clientY - touchStartPos.current.y,
+            );
+            if (totalDist > 12) {
+              touchMoved.current = true;
+              clearHoldTimer();
+            }
+            if (touchMoved.current) {
+              onLookDelta(dx * 1.65, dy * 1.65);
+            }
           }}
           onPointerUp={(e) => {
-            if (lookPointerId.current === e.pointerId) lookPointerId.current = null;
+            if (touchPointerId.current !== e.pointerId) return;
+            const wasHold = touchHoldActive.current;
+            const wasMoved = touchMoved.current;
+            const tapX = e.clientX;
+            const tapY = e.clientY;
+            endTouchGesture();
+            if (!wasHold && !wasMoved) {
+              onCanvasTap(tapX, tapY);
+            }
           }}
           onPointerCancel={(e) => {
-            if (lookPointerId.current === e.pointerId) lookPointerId.current = null;
+            if (touchPointerId.current === e.pointerId) {
+              endTouchGesture();
+            }
           }}
         />
       )}
 
+      {/* Floating circular mining progress ring under finger (direct touch mode) */}
+      <div
+        ref={touchRingRef}
+        aria-hidden="true"
+        className={`fixed top-0 left-0 z-20 w-14 h-14 pointer-events-none transition-opacity duration-100 ${
+          touchMiningActive ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <svg viewBox="0 0 56 56" className="w-14 h-14 -rotate-90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+          <circle cx="28" cy="28" r="21" fill="rgba(14,20,16,0.34)" stroke="rgba(255,248,225,0.45)" strokeWidth="3.5" />
+          <circle
+            cx="28"
+            cy="28"
+            r="21"
+            fill="none"
+            stroke="#f7c948"
+            strokeWidth="4.2"
+            strokeLinecap="round"
+            strokeDasharray={ringCircumference}
+            strokeDashoffset={ringOffset}
+          />
+        </svg>
+      </div>
+
       <div className="fixed inset-0 z-20 pointer-events-none safe-pad flex flex-col justify-between">
         {/* Top Row: minimal shadowed stats left + compact square icon buttons right */}
         <div className="flex items-start justify-between gap-2">
-          <div className="rounded-md bg-[#101613]/68 border border-[#f2e8d2]/18 px-2.5 py-1 text-[#faf5e6] leading-tight">
-            <div className="font-display text-xs md:text-sm font-bold tracking-tight flex items-center gap-1">
-              {hud.isNight ? (
-                <Moon className="w-3.5 h-3.5 text-[#b5cef7] shrink-0" />
-              ) : (
-                <Sun className="w-3.5 h-3.5 text-[#ffd56b] shrink-0" />
-              )}
-              <span>
-                Ngày {hud.dayCount} · {hud.timeLabel}
-              </span>
-            </div>
-            <div className="font-mono text-[10px] md:text-xs text-[#f0e8d4] tabular-nums">
-              {hud.compassLabel} · Y {hud.coords.y}
-              {hud.nearestLandmark && (
-                <span className="text-[#ffd973]">
-                  {' '}· {hud.nearestLandmark.arrow} {hud.nearestLandmark.label} {hud.nearestLandmark.dist}m
+          <div className="flex flex-col items-start gap-1">
+            <div className="mc-panel rounded-md px-2.5 py-1.5 text-[#faf5e6] leading-tight">
+              <div className="font-display text-xs md:text-sm font-bold tracking-tight flex items-center gap-1.5">
+                {hud.isNight ? (
+                  <Moon className="w-3.5 h-3.5 text-[#b5cef7] shrink-0" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5 text-[#ffd56b] shrink-0" />
+                )}
+                <span>
+                  Ngày {hud.dayCount} · {hud.timeLabel}
                 </span>
-              )}
+              </div>
+              <div className="font-mono text-[10px] md:text-xs text-[#ece3cd] tabular-nums">
+                {hud.compassLabel} · Y {hud.coords.y}
+                {hud.nearestLandmark && (
+                  <span className="text-[#ffd973]">
+                    {' '}· {hud.nearestLandmark.arrow} {hud.nearestLandmark.label} {hud.nearestLandmark.dist}m
+                  </span>
+                )}
+              </div>
             </div>
+            {hud.lightLevel === 0 && (
+              <div
+                data-testid="dark-zone-warning"
+                className="rounded-md bg-[#261a38]/92 border border-[#b48eff]/55 px-2 py-0.5 text-[10px] md:text-[11px] font-semibold text-[#e6d6ff] flex items-center gap-1 shadow-md"
+              >
+                <Moon className="w-3 h-3 text-[#d0b3ff] shrink-0" />
+                <span>Tối · Quái có thể xuất hiện</span>
+              </div>
+            )}
           </div>
 
           {/* Ephemeral toast notification */}
           {hud.toast && (
             <div
               key={hud.toast.id}
-              className="mc-panel rounded-md px-3 py-1 text-xs font-semibold text-[#faf5e6] text-center max-w-[46vw] truncate"
+              className="mc-panel rounded-md px-3 py-1.5 text-xs font-semibold text-[#faf5e6] text-center max-w-[46vw] truncate"
             >
               {hud.toast.text}
             </div>
@@ -356,46 +513,45 @@ export function SurvivalHud({
           </div>
         )}
 
-        {/* Center Crosshair & Circular Mining Progress Ring */}
-        <div className="fixed inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <div className="relative w-9 h-9 flex items-center justify-center">
-            {hud.mineProgress > 0.02 && (
-              <svg viewBox="0 0 36 36" className="absolute inset-0 w-9 h-9 -rotate-90" aria-hidden="true">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(10,14,12,0.6)" strokeWidth="3.2" />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="#f4c14b"
-                  strokeWidth="2.8"
-                  strokeLinecap="round"
-                  strokeDasharray={ringCircumference}
-                  strokeDashoffset={ringOffset}
-                />
-              </svg>
+        {/* Subtle desktop-only center dot (center '+' crosshair removed per user request) */}
+        {!showTouch && (
+          <div className="fixed inset-0 flex flex-col items-center justify-center pointer-events-none">
+            <div className="relative w-12 h-12 flex items-center justify-center">
+              {hud.mineProgress > 0.02 && (
+                <svg viewBox="0 0 56 56" className="absolute inset-0 w-12 h-12 -rotate-90" aria-hidden="true">
+                  <circle cx="28" cy="28" r="21" fill="none" stroke="rgba(10,14,12,0.55)" strokeWidth="4" />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="21"
+                    fill="none"
+                    stroke="#f7c948"
+                    strokeWidth="3.6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                  />
+                </svg>
+              )}
+              <div className="w-2 h-2 rounded-full bg-[#faf7ef]/85 border border-[#0d120f]/80 shadow-sm" />
+            </div>
+            {hud.aimLabel && (
+              <span className="mt-1 text-xs font-semibold text-[#faf5e6] hud-text-shadow">
+                {hud.aimLabel}
+              </span>
             )}
-            <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" stroke="#0d120f" strokeWidth="3.2" strokeLinecap="round" />
-              <path d="M12 5v14M5 12h14" stroke="#faf7ef" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
           </div>
-          {hud.aimLabel && (
-            <span className="mt-1 text-[11px] sm:text-xs font-semibold text-[#faf5e6] hud-text-shadow">
-              {hud.aimLabel}
-            </span>
-          )}
-        </div>
+        )}
 
-        {/* Bottom Row: Touch Joystick (left) + Vitals & 9-slot Hotbar (center) + Thumb Actions (right) */}
-        <div className="flex items-end justify-between gap-2 w-full">
-          {/* Left virtual joystick (touch mode) */}
-          <div className={showTouch ? 'w-[90px] md:w-28 shrink-0 flex items-end' : 'hidden'}>
+        {/* Bottom Row: Enlarged Touch Joystick (left) + Vitals & 9-slot Hotbar (center) + Large Thumb Actions (right) */}
+        <div className="flex items-end justify-between gap-2 w-full pb-0.5">
+          {/* Left virtual joystick (touch mode — comfortable >= 112px size on landscape phones) */}
+          <div className={showTouch ? 'w-[108px] min-[740px]:w-[120px] lg:w-[132px] shrink-0 flex items-end' : 'hidden'}>
             <div
               ref={joyRef}
               data-testid="touch-joystick"
               aria-label="Cần điều khiển di chuyển"
-              className="pointer-events-auto relative w-[84px] h-[84px] md:w-26 md:h-26 rounded-full bg-[#121814]/56 border-2 border-[#f6f0e2]/40 flex items-center justify-center"
+              className="pointer-events-auto relative w-[104px] h-[104px] min-[740px]:w-[116px] min-[740px]:h-[116px] lg:w-[128px] lg:h-[128px] rounded-full bg-[#121814]/62 border-[2.5px] border-[#f6f0e2]/48 shadow-[0_6px_18px_rgba(0,0,0,0.45)] flex items-center justify-center"
               onPointerDown={(e) => {
                 e.stopPropagation();
                 joyPointerId.current = e.pointerId;
@@ -415,14 +571,20 @@ export function SurvivalHud({
             >
               <div
                 ref={knobRef}
-                className="w-8 h-8 md:w-11 md:h-11 rounded-full bg-[#f4f0e4]/85 border-2 border-[#181e19] shadow-md pointer-events-none"
+                className="w-11 h-11 min-[740px]:w-12 min-[740px]:h-12 rounded-full bg-[#faf4e4]/90 border-2 border-[#181e19] shadow-lg pointer-events-none"
               />
             </div>
           </div>
 
           {/* Center Vitals + 9-Slot Hotbar */}
-          <div className="flex-1 flex flex-col items-center gap-0.5 md:gap-1 min-w-0">
-            <div className="flex items-center justify-between w-full max-w-[340px] md:max-w-[448px] px-0.5">
+          <div className="flex-1 flex flex-col items-center gap-1 min-w-0">
+            {showTouch && hud.aimLabel && (
+              <div className="text-[10px] sm:text-xs font-semibold text-[#ffe89e] hud-text-shadow leading-none">
+                {hud.aimLabel}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between w-full max-w-[332px] min-[740px]:max-w-[388px] md:max-w-[448px] px-0.5">
               {hud.mode === 'survival' ? (
                 <>
                   <div className="flex items-center gap-0 md:gap-0.5" aria-label={`Máu ${hud.hp} trên ${hud.maxHp}`}>
@@ -456,14 +618,15 @@ export function SurvivalHud({
             </div>
 
             {hud.activeItemName && (
-              <div className="text-[10px] md:text-[11px] font-semibold text-[#faf5e6] hud-text-shadow leading-none mb-0.5">
+              <div className="text-[10px] md:text-[11px] font-semibold text-[#faf5e6] hud-text-shadow leading-none">
                 {hud.activeItemName}
               </div>
             )}
 
-            <div data-testid="hotbar" className="pointer-events-auto flex items-center gap-0.5 md:gap-1">
+            <div data-testid="hotbar" className="pointer-events-auto flex items-center gap-0.5 md:gap-1 bg-[#101613]/58 p-0.5 md:p-1 rounded-md border border-[#f2e8d2]/18">
               {hud.hotbar.map((slot, idx) => {
                 const active = idx === hud.selectedSlot;
+                const dur = getDurabilityBar(slot);
                 return (
                   <button
                     key={idx}
@@ -474,7 +637,7 @@ export function SurvivalHud({
                       e.currentTarget.blur();
                       onSelectSlot(idx);
                     }}
-                    className={`relative w-8 h-8 min-[620px]:w-9 min-[620px]:h-9 md:w-11 md:h-11 lg:w-12 lg:h-12 rounded-sm flex items-center justify-center shrink-0 ${
+                    className={`relative w-8 h-8 min-[640px]:w-9 min-[640px]:h-9 md:w-11 md:h-11 lg:w-12 lg:h-12 rounded-sm flex items-center justify-center shrink-0 overflow-hidden ${
                       active ? 'mc-slot-active z-10' : 'mc-slot'
                     }`}
                   >
@@ -486,12 +649,20 @@ export function SurvivalHud({
                         <AssetIcon
                           id={slot.id}
                           toolTier={slot.tier}
-                          className="w-5 h-5 min-[620px]:w-6 min-[620px]:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8"
+                          className="w-5 h-5 min-[640px]:w-6 min-[640px]:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8"
                         />
                         {slot.count > 1 && hud.mode === 'survival' && (
-                          <span className="absolute bottom-0 right-0.5 font-mono text-[9px] md:text-[11px] font-bold text-[#faf7ef] hud-text-shadow tabular-nums leading-none">
+                          <span className="absolute bottom-0.5 right-0.5 font-mono text-[9px] md:text-[11px] font-bold text-[#faf7ef] hud-text-shadow tabular-nums leading-none">
                             {slot.count}
                           </span>
+                        )}
+                        {dur && (
+                          <div
+                            data-testid="tool-durability-bar"
+                            className="absolute left-0.5 right-0.5 bottom-0.5 h-[3px] rounded-full bg-[#121614]/88 overflow-hidden pointer-events-none"
+                          >
+                            <div className={`h-full rounded-full ${dur.widthClass} ${dur.colorClass}`} />
+                          </div>
                         )}
                       </>
                     )}
@@ -501,12 +672,12 @@ export function SurvivalHud({
             </div>
           </div>
 
-          {/* Right thumb action cluster (touch mode) */}
+          {/* Right thumb action cluster (enlarged >= 52px hit targets for comfortable mobile play) */}
           <div
             data-testid="touch-actions"
-            className={showTouch ? 'w-[96px] md:w-28 shrink-0 flex flex-col items-end gap-1.5 pointer-events-auto' : 'hidden'}
+            className={showTouch ? 'w-[116px] min-[740px]:w-[126px] lg:w-[136px] shrink-0 flex flex-col items-end gap-2 pointer-events-auto' : 'hidden'}
           >
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {hud.mode === 'creative' && (
                 <button
                   type="button"
@@ -516,11 +687,11 @@ export function SurvivalHud({
                     e.stopPropagation();
                     onToggleFly();
                   }}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  className={`w-[52px] h-[52px] min-[740px]:w-14 min-[740px]:h-14 rounded-full flex items-center justify-center ${
                     hud.flying ? 'mc-btn-amber' : 'mc-btn'
                   }`}
                 >
-                  <Feather className="w-4 h-4" />
+                  <Feather className="w-5 h-5" />
                 </button>
               )}
               <button
@@ -531,12 +702,12 @@ export function SurvivalHud({
                   e.stopPropagation();
                   onJump();
                 }}
-                className="mc-btn w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center"
+                className="mc-btn w-[52px] h-[52px] min-[740px]:w-14 min-[740px]:h-14 rounded-full flex items-center justify-center"
               >
-                <ArrowUp className="w-4 h-4 md:w-5 md:h-5" />
+                <ArrowUp className="w-6 h-6" />
               </button>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 tabIndex={-1}
@@ -545,9 +716,9 @@ export function SurvivalHud({
                   e.stopPropagation();
                   onUse();
                 }}
-                className="mc-btn-amber w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center"
+                className="mc-btn-amber w-[52px] h-[52px] min-[740px]:w-14 min-[740px]:h-14 rounded-full flex items-center justify-center"
               >
-                <Hammer className="w-4 h-4 md:w-5 md:h-5" />
+                <Hammer className="w-5 h-5" />
               </button>
               <button
                 type="button"
@@ -560,9 +731,9 @@ export function SurvivalHud({
                 }}
                 onPointerUp={() => onMineHeld(false)}
                 onPointerCancel={() => onMineHeld(false)}
-                className="mc-btn-primary w-11 h-11 md:w-12 md:h-12 rounded-full flex items-center justify-center"
+                className="mc-btn-primary w-[56px] h-[56px] min-[740px]:w-[60px] min-[740px]:h-[60px] rounded-full flex items-center justify-center"
               >
-                <Pickaxe className="w-4 h-4 md:w-5 md:h-5" />
+                <Pickaxe className="w-6 h-6" />
               </button>
             </div>
           </div>
@@ -773,23 +944,31 @@ export function BagCraftingModal({
                   Túi phụ đang trống. Đào thêm khối hoặc mở rương kho báu.
                 </div>
               ) : (
-                hud.bag.map((slot, idx) => (
-                  <button
-                    key={`${slot.id}_${idx}`}
-                    type="button"
-                    title={getSlotDisplayName(slot)}
-                    aria-label={`Trang bị ${getSlotDisplayName(slot)}`}
-                    onClick={() => onEquipBagItem(idx)}
-                    className="mc-slot relative aspect-square rounded-sm flex items-center justify-center hover:border-[#f4c14b]"
-                  >
-                    <AssetIcon id={slot.id} toolTier={slot.tier} className="w-7 h-7" />
-                    {slot.count > 1 && (
-                      <span className="absolute bottom-0 right-0.5 font-mono text-[10px] font-bold text-[#faf7ef] hud-text-shadow">
-                        {slot.count}
-                      </span>
-                    )}
-                  </button>
-                ))
+                hud.bag.map((slot, idx) => {
+                  const dur = getDurabilityBar(slot);
+                  return (
+                    <button
+                      key={`${slot.id}_${idx}`}
+                      type="button"
+                      title={getSlotDisplayName(slot)}
+                      aria-label={`Trang bị ${getSlotDisplayName(slot)}`}
+                      onClick={() => onEquipBagItem(idx)}
+                      className="mc-slot relative aspect-square rounded-sm flex items-center justify-center hover:border-[#f4c14b] overflow-hidden"
+                    >
+                      <AssetIcon id={slot.id} toolTier={slot.tier} className="w-7 h-7" />
+                      {slot.count > 1 && (
+                        <span className="absolute bottom-0 right-0.5 font-mono text-[10px] font-bold text-[#faf7ef] hud-text-shadow">
+                          {slot.count}
+                        </span>
+                      )}
+                      {dur && (
+                        <div className="absolute left-0.5 right-0.5 bottom-0.5 h-[3px] rounded-full bg-[#121614]/88 overflow-hidden pointer-events-none">
+                          <div className={`h-full rounded-full ${dur.widthClass} ${dur.colorClass}`} />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
               )}
             </div>
 
@@ -1155,3 +1334,77 @@ export function GameOverModal({ stats, onRespawn, onExitMenu }: GameOverModalPro
     </div>
   );
 }
+
+interface ChestLootModalProps {
+  chest: ActiveChestModalState;
+  onClose: () => void;
+}
+
+export function ChestLootModal({ chest, onClose }: ChestLootModalProps) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useTvSpatialNav(ref, true, onClose);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad bg-[#081016]/68">
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="chest-loot-heading"
+        data-testid="chest-loot-modal"
+        className="mc-panel rounded-lg w-full max-w-sm p-4 flex flex-col gap-3 border-[#d9a441]/70"
+      >
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2e8d2]/14">
+          <div className="flex items-center gap-2 min-w-0">
+            <PackageOpen className="w-5 h-5 text-[#f7c948] shrink-0" />
+            <h2 id="chest-loot-heading" className="font-display text-lg font-bold text-[#faf5e6] truncate">
+              Rương Kho Báu
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng rương"
+            onClick={onClose}
+            className="mc-btn w-8 h-8 rounded-md flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="rounded-md bg-[#1f3b22] border border-[#5ad64c]/45 px-3 py-1.5 flex items-center gap-2 text-xs font-semibold text-[#c9f7bf]">
+          <Check className="w-4 h-4 text-[#6be35d] shrink-0" />
+          <span>{chest.autoCollected ? 'Đã tự động thu vào túi đồ' : 'Vật phẩm trong rương'}</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {chest.items.map((item, idx) => (
+            <div
+              key={`${item.id}_${idx}`}
+              className="mc-slot rounded-md px-2.5 py-2 flex items-center gap-2.5"
+            >
+              <AssetIcon id={item.id} className="w-9 h-9 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#faf5e6] truncate">
+                  {ASSET_MAP[item.id]?.shortName ?? item.id}
+                </div>
+                <div className="font-mono text-xs font-bold text-[#f7c948] tabular-nums">
+                  ×{item.count}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          data-tv-autofocus="true"
+          onClick={onClose}
+          className="mc-btn-primary h-10 rounded-md font-bold text-sm mt-1"
+        >
+          Đóng
+        </button>
+      </div>
+    </div>
+  );
+}
+
