@@ -940,6 +940,23 @@ export function createEntityGroup(
       }
       break;
     }
+
+    case 'bed': {
+      g.userData.animRole = 'float';
+      // Warm oak frame + 4 corner legs
+      makePart(g, box(0.86, 0.14, 0.96, 0.025), mats.woodHandle, [0, 0.2, 0], [0, -0.1, 0]);
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.41, 0.41]) {
+          makePart(g, box(0.1, 0.14, 0.1, 0.02), mats.woodHandle, [lx, 0.08, lz], [lx * 0.3, -0.25, lz * 0.3]);
+        }
+      }
+      // Cozy red wool blanket & white mattress base
+      makePart(g, box(0.82, 0.2, 0.92, 0.04), mats.appleRed, [0, 0.36, 0.08], [0, 0.12, 0.1]);
+      makePart(g, box(0.82, 0.19, 0.28, 0.04), mats.ivory, [0, 0.36, -0.32], [0, 0.14, -0.2]);
+      // Soft pillow
+      makePart(g, box(0.62, 0.14, 0.26, 0.06), mats.ivory, [0, 0.5, -0.31], [0, 0.34, -0.24]);
+      break;
+    }
   }
 
   return g;

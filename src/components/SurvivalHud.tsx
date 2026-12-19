@@ -354,12 +354,13 @@ export function SurvivalHud({
                 ) : (
                   <Sun className="w-3.5 h-3.5 text-[#ffd56b] shrink-0" />
                 )}
-                <span>
-                  Ngày {hud.dayCount} · {hud.timeLabel}
+                <span className="truncate">
+                  Ngày {hud.dayCount} · {hud.timeLabel} ·{' '}
+                  <span className="text-[#b8e6a8]">{hud.biomeName}</span>
                 </span>
               </div>
               <div className="font-mono text-[10px] md:text-xs text-[#ece3cd] tabular-nums">
-                {hud.compassLabel} · Y {hud.coords.y}
+                {hud.compassLabel} · X {hud.coords.x} Y {hud.coords.y} Z {hud.coords.z}
                 {hud.nearestLandmark && (
                   <span className="text-[#ffd973]">
                     {' '}· {hud.nearestLandmark.arrow} {hud.nearestLandmark.label} {hud.nearestLandmark.dist}m
@@ -389,7 +390,7 @@ export function SurvivalHud({
           )}
 
           <div className="pointer-events-auto flex items-center gap-1.5">
-            {hud.isNight && (
+            {hud.isNight && hud.mode === 'creative' && (
               <button
                 type="button"
                 tabIndex={-1}
@@ -1298,6 +1299,10 @@ export function GameOverModal({ stats, onRespawn, onExitMenu }: GameOverModalPro
         <h2 id="gameover-title" className="font-display text-2xl font-extrabold text-[#f2786d]">
           Bạn đã gục ngã
         </h2>
+        <div className="rounded-md bg-[#1f3b22] border border-[#5ad64c]/45 px-3 py-1.5 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#c9f7bf]">
+          <Check className="w-4 h-4 text-[#6be35d] shrink-0" />
+          <span>Giữ nguyên toàn bộ đồ trong túi</span>
+        </div>
         <div className="grid grid-cols-3 gap-2 border-y border-[#f2e8d2]/12 py-2.5">
           <div>
             <div className="text-[10px] text-[#afa794]">Ngày</div>

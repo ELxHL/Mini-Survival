@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   BIOME_LABELS,
+  makeRandomSeedText,
   SIZE_LABELS,
   type GameSettings,
   type GraphicsQuality,
@@ -162,7 +163,7 @@ export function MainMenu({
           </h1>
         </div>
         <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#f6e4b8] hud-text-shadow">
-          Sinh tồn 3D mượt · Hang động · Quặng · Công trình
+          Sinh tồn 3D · 7 quần xã sinh vật · Map 3.000m ngẫu nhiên
         </p>
       </header>
 
@@ -310,7 +311,7 @@ export function WorldsScreen({
                     </span>
                   </div>
                   <p className="text-xs text-[#bfb7a4] mt-0.5 truncate">
-                    {BIOME_LABELS[w.biome].name} · {w.size === 'medium' ? 'Vừa' : 'Nhỏ'} · Ngày{' '}
+                    {BIOME_LABELS[w.biome].name} · {w.size === 'medium' ? '3.000m' : '1.500m'} · Ngày{' '}
                     {w.dayCount} · Seed {w.seedText}
                   </p>
                 </div>
@@ -388,10 +389,10 @@ export function CreateWorldScreen({
 }: CreateWorldScreenProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [name, setName] = useState(`Thế Giới ${defaultIndex}`);
-  const [seedText, setSeedText] = useState(() => String(Math.floor(10000 + Math.random() * 89999)));
+  const [seedText, setSeedText] = useState(() => makeRandomSeedText());
   const [mode, setMode] = useState<SurvivalMode>('survival');
-  const [biome, setBiome] = useState<BiomePreset>('plains');
-  const [size, setSize] = useState<WorldSize>('small');
+  const [biome, setBiome] = useState<BiomePreset>('random');
+  const [size, setSize] = useState<WorldSize>('medium');
   const [caves, setCaves] = useState(true);
   const [structures, setStructures] = useState(true);
   const [error, setError] = useState('');
@@ -471,7 +472,7 @@ export function CreateWorldScreen({
                   <button
                     type="button"
                     aria-label="Tạo seed ngẫu nhiên"
-                    onClick={() => setSeedText(String(Math.floor(10000 + Math.random() * 89999)))}
+                    onClick={() => setSeedText(makeRandomSeedText())}
                     className="mc-btn w-9 h-9 sm:w-10 sm:h-10 rounded-md flex items-center justify-center shrink-0"
                   >
                     <Dices className="w-4 h-4" />
@@ -498,7 +499,7 @@ export function CreateWorldScreen({
                 </div>
                 <p className="text-[11px] text-[#b4ac99] mt-1">
                   {mode === 'survival'
-                    ? 'Máu, đói, khai thác quặng, chế tạo & chiến đấu quái.'
+                    ? 'Bắt đầu tay trắng tự cày, chết không mất đồ, sáng 5 phút / tối 5 phút.'
                     : 'Đủ mọi khối không giới hạn, đào nhanh & bay tự do.'}
                 </p>
               </div>
@@ -507,20 +508,31 @@ export function CreateWorldScreen({
             {/* Right column */}
             <div className="flex flex-col gap-3">
               <div>
-                <span className="block text-xs font-semibold text-[#e6decb] mb-1">Địa hình</span>
-                <div className="flex flex-col gap-1.5">
-                  {(['plains', 'forest', 'mountains'] as const).map((b) => (
+                <span className="block text-xs font-semibold text-[#e6decb] mb-1">Quần xã bắt đầu</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      'random',
+                      'plains',
+                      'forest',
+                      'birch_forest',
+                      'desert',
+                      'mountains',
+                      'tundra',
+                      'highlands',
+                    ] as const
+                  ).map((b) => (
                     <button
                       key={b}
                       type="button"
                       aria-pressed={biome === b}
                       onClick={() => setBiome(b)}
-                      className={`px-3 py-1.5 sm:py-2 rounded-md text-left flex items-center justify-between gap-2 ${
+                      className={`px-2 py-1.5 rounded-md text-left flex items-center justify-between gap-1 ${
                         biome === b ? 'mc-btn-amber' : 'mc-btn'
                       }`}
                     >
-                      <span className="text-xs sm:text-sm font-bold">{BIOME_LABELS[b].name}</span>
-                      {biome === b && <Check className="w-4 h-4 shrink-0" />}
+                      <span className="text-[11px] sm:text-xs font-bold truncate">{BIOME_LABELS[b].name}</span>
+                      {biome === b && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   ))}
                 </div>

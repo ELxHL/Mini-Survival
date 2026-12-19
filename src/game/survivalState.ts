@@ -9,6 +9,7 @@ import {
 } from './catalog';
 import {
   hashSeedString,
+  VOXEL_BED,
   VOXEL_TORCH,
   VOXEL_TO_BLOCK,
   type BiomePreset,
@@ -82,6 +83,7 @@ export interface SavedWorldRecord {
   blocksMined: number;
   mobsDefeated: number;
   player: { x: number; y: number; z: number; yaw: number; pitch: number; hp: number; hunger: number };
+  bedSpawn?: { x: number; y: number; z: number } | null;
   hotbar: Array<InventorySlot | null>;
   bag: InventorySlot[];
   edits: Record<string, number>;
@@ -113,14 +115,19 @@ export const DEFAULT_SETTINGS: GameSettings = {
 };
 
 export const BIOME_LABELS: Record<BiomePreset, { name: string; desc: string }> = {
-  plains: { name: 'Đồng bằng', desc: 'Đồi cỏ xanh, hồ nước & làng dễ sinh tồn' },
-  forest: { name: 'Rừng & Hang sâu', desc: 'Nhiều gỗ sồi, bạch dương & hang động rộng' },
-  mountains: { name: 'Núi tuyết', desc: 'Đỉnh núi cao phủ tuyết & mỏ quặng hiểm trở' },
+  random: { name: 'Ngẫu nhiên', desc: 'Mỗi hạt giống tự chọn vùng đất khác nhau' },
+  plains: { name: 'Đồng bằng', desc: 'Đồi cỏ xanh, sông uốn & làng dân làng' },
+  forest: { name: 'Rừng sồi', desc: 'Rừng gỗ sồi rậm, bí ngô & hang sâu' },
+  birch_forest: { name: 'Rừng bạch dương', desc: 'Gỗ bạch dương trắng sáng & thung lũng thoáng' },
+  desert: { name: 'Sa mạc', desc: 'Cồn cát vàng rộng & đền kim tự tháp cổ' },
+  mountains: { name: 'Núi tuyết', desc: 'Đỉnh núi cao phủ tuyết & mỏ ngọc lục bảo' },
+  tundra: { name: 'Băng nguyên', desc: 'Đồng tuyết trải dài & hồ băng trong suốt' },
+  highlands: { name: 'Cao nguyên đỏ', desc: 'Vách gạch đỏ bậc thang & giàu quặng vàng' },
 };
 
 export const SIZE_LABELS: Record<WorldSize, { name: string; desc: string }> = {
-  small: { name: 'Nhỏ (iPhone 6s)', desc: '44×44 · tải nhanh, mượt nhẹ' },
-  medium: { name: 'Vừa (TV / PC)', desc: '56×56 · rộng hơn, nhiều hang' },
+  small: { name: '1.500 × 1.500m', desc: 'Rộng lớn · nhiều biome, mượt nhẹ' },
+  medium: { name: '3.000 × 3.000m', desc: 'Khổng lồ · khám phá không lặp lại' },
 };
 
 export interface CraftIngredient {
@@ -143,6 +150,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   { key: 'crafting_table', out: { id: 'crafting_table', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'basic' },
   { key: 'furnace', out: { id: 'furnace', count: 1 }, inputs: [{ id: 'cobblestone', count: 6 }], group: 'basic' },
   { key: 'chest', out: { id: 'chest', count: 1 }, inputs: [{ id: 'oak_plank', count: 6 }], group: 'basic' },
+  { key: 'bed', out: { id: 'bed', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }, { id: 'leaves', count: 3 }], group: 'basic' },
   { key: 'bread', out: { id: 'bread', count: 2 }, inputs: [{ id: 'leaves', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'basic' },
 
   // Tools across all 5 tiers
@@ -265,13 +273,12 @@ export function stepFurnace(
 }
 
 export function makeRandomSeedText(): string {
-  const n = Math.floor(100000 + Math.random() * 899999);
-  return String(n);
+  const n = Math.floor(1000000 + Math.random() * 8999999) ^ (Date.now() & 0xffff);
+  return String(Math.abs(n) + 100000);
 }
 
 export function pickRandomBiome(): BiomePreset {
-  const biomes: BiomePreset[] = ['plains', 'forest', 'mountains'];
-  return biomes[Math.floor(Math.random() * biomes.length)];
+  return 'random';
 }
 
 export const HOTBAR_SIZE = 9;
@@ -303,6 +310,7 @@ export function createStarterInventory(mode: SurvivalMode): {
     const bag: InventorySlot[] = [
       ...BLOCK_LIST.map((b) => ({ id: b.id as AssetId, count: 64 })),
       { id: 'torch', count: 64 },
+      { id: 'bed', count: 16 },
       { id: 'apple', count: 16 },
       { id: 'bread', count: 16 },
       { id: 'potion', count: 8 },
@@ -322,19 +330,8 @@ export function createStarterInventory(mode: SurvivalMode): {
     return { hotbar, bag };
   }
 
-  // Survival starter kit: ready to explore caves, chop trees, mine stone & fight!
-  const hotbar: Array<InventorySlot | null> = [
-    createToolSlot('pickaxe', 'stone'),
-    createToolSlot('axe', 'wood'),
-    createToolSlot('sword', 'wood'),
-    createToolSlot('shovel', 'wood'),
-    { id: 'torch', count: 8 },
-    { id: 'oak_plank', count: 12 },
-    { id: 'cobblestone', count: 8 },
-    { id: 'apple', count: 4 },
-    { id: 'bread', count: 2 },
-  ];
-  return { hotbar, bag: [] };
+  // True survival: start empty-handed and gather wood/stone to craft your own gear!
+  return { hotbar: new Array<InventorySlot | null>(HOTBAR_SIZE).fill(null), bag: [] };
 }
 
 export function countItem(
@@ -437,6 +434,7 @@ export function craftRecipe(
 
 export function voxelDropItem(voxel: number): AssetId | null {
   if (voxel === VOXEL_TORCH) return 'torch';
+  if (voxel === VOXEL_BED) return 'bed';
   const b = VOXEL_TO_BLOCK[voxel];
   if (!b) return null;
   if (b === 'grass') return 'dirt';
@@ -467,6 +465,7 @@ export function getAttackDamage(held: InventorySlot | null): number {
 }
 
 export function getPreferredTool(voxel: number): ToolId | null {
+  if (voxel === VOXEL_BED) return 'axe';
   const id = VOXEL_TO_BLOCK[voxel];
   if (!id) return null;
   const stoneLike: BlockId[] = [
@@ -490,6 +489,7 @@ export function getBlockBreakTime(
 ): number {
   if (mode === 'creative') return 0.06;
   if (voxel === VOXEL_TORCH) return 0.08;
+  if (voxel === VOXEL_BED) return 0.28;
   const id = VOXEL_TO_BLOCK[voxel];
   if (!id) return 999;
 
@@ -533,7 +533,7 @@ export function getFoodRestore(id: AssetId): { hp: number; hunger: number } | nu
 }
 
 export function isPlaceableItem(id: AssetId): boolean {
-  return id === 'torch' || isBlockId(id);
+  return id === 'torch' || id === 'bed' || isBlockId(id);
 }
 
 export function generateChestLoot(seed: number): Array<{ id: AssetId; count: number }> {
@@ -604,10 +604,11 @@ export function createWorldRecord(params: {
     createdAt: now,
     updatedAt: now,
     dayCount: 1,
-    timeOfDay: 0.36,
+    timeOfDay: 0.27, // Bright morning at start of the 5-minute daylight half
     blocksMined: 0,
     mobsDefeated: 0,
     player: { x: 0, y: -1, z: 0, yaw: 0.14, pitch: -0.06, hp: 20, hunger: 20 },
+    bedSpawn: null,
     hotbar: inv.hotbar,
     bag: inv.bag,
     edits: {},
@@ -627,6 +628,8 @@ export function listSavedWorlds(): SavedWorldRecord[] {
     return (parsed as SavedWorldRecord[])
       .map((w) => ({
         ...w,
+        biome: w.biome in BIOME_LABELS ? w.biome : 'random',
+        bedSpawn: w.bedSpawn ?? null,
         hotbar: Array.isArray(w.hotbar)
           ? w.hotbar.map((s) => (s ? normalizeSlotDurability(s) : null))
           : [],

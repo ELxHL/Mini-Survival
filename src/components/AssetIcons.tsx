@@ -439,6 +439,21 @@ export function AssetIcon({
         </svg>
       );
 
+    case 'bed':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M4.5 20.5 18 13l13.5 7.5v5.8L18 33.2 4.5 26.3Z" fill="#141814" stroke="#141814" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M5.4 20.8 18 27.6v4.6L5.4 25.6Z" fill="#9c6638" />
+          <path d="M30.6 20.8 18 27.6v4.6l12.6-6.6Z" fill="#754925" />
+          <path d="M5.4 17.6 18 24.4v3.4L5.4 21Z" fill="#d9423a" />
+          <path d="M30.6 17.6 18 24.4v3.4l12.6-6.8Z" fill="#b33029" />
+          <path d="M18 11 30.6 17.6 18 24.4 5.4 17.6Z" fill="#e65149" />
+          <path d="M18 11 26.2 15.3 20.4 18.4 12.2 14.1Z" fill="#f7f4ec" stroke="#d4cec0" strokeWidth="0.9" />
+          <rect x="6" y="25.8" width="2.8" height="4.8" fill="#5e3a1c" />
+          <rect x="27.2" y="25.8" width="2.8" height="4.8" fill="#4a2c14" />
+        </svg>
+      );
+
     default:
       return isBlockId(id) ? <BlockIcon id={id} className={className} /> : null;
   }

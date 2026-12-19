@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PbrTexturePair, TextureLibrary } from './textures';
 import {
   BLOCK_TO_VOXEL,
+  VOXEL_BED,
   VOXEL_BEDROCK,
   VOXEL_COUNT,
   VOXEL_WATER,
@@ -612,6 +613,67 @@ function paintBedrock(size: number): HTMLCanvasElement {
   return c;
 }
 
+function paintBedTop(size: number): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  const s = size / 256;
+  // Crisp white sheet base (head area)
+  ctx.fillStyle = '#f5f2ea';
+  ctx.fillRect(0, 0, size, size);
+  // Warm oak thin outer frame
+  ctx.fillStyle = '#8b5830';
+  ctx.fillRect(0, 0, size, 12 * s);
+  ctx.fillRect(0, size - 10 * s, size, 10 * s);
+  ctx.fillRect(0, 0, 10 * s, size);
+  ctx.fillRect(size - 10 * s, 0, 10 * s, size);
+  // Cozy quilted red blanket covering lower 64%
+  ctx.fillStyle = '#d43c35';
+  ctx.fillRect(10 * s, 94 * s, size - 20 * s, size - 104 * s);
+  // Folded cream sheet lip at blanket edge
+  ctx.fillStyle = '#ebe5d8';
+  ctx.fillRect(10 * s, 86 * s, size - 20 * s, 14 * s);
+  // Subtle quilted diamond/stripe shading on blanket
+  ctx.fillStyle = 'rgba(255, 185, 175, 0.14)';
+  for (let y = 112 * s; y < size - 16 * s; y += 28 * s) {
+    ctx.fillRect(14 * s, y, size - 28 * s, 10 * s);
+  }
+  // Soft white pillow near head edge
+  ctx.fillStyle = '#dcd5c7';
+  ctx.fillRect(32 * s, 22 * s, size - 64 * s, 54 * s);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(36 * s, 25 * s, size - 72 * s, 46 * s);
+  ctx.fillStyle = 'rgba(180, 172, 158, 0.25)';
+  ctx.fillRect(36 * s, 62 * s, size - 72 * s, 9 * s);
+  paintSoftBevel(ctx, size, 0.7);
+  return c;
+}
+
+function paintBedSide(size: number, isHead: boolean): HTMLCanvasElement {
+  const c = makeCanvas(size);
+  const ctx = c.getContext('2d')!;
+  const s = size / 256;
+  // Upper mattress/blanket band
+  ctx.fillStyle = isHead ? '#f2eee4' : '#cc3730';
+  ctx.fillRect(0, 0, size, 128 * s);
+  if (!isHead) {
+    ctx.fillStyle = '#b02b25';
+    ctx.fillRect(0, 102 * s, size, 26 * s);
+  } else {
+    ctx.fillStyle = '#ded8ca';
+    ctx.fillRect(0, 102 * s, size, 26 * s);
+  }
+  // Lower oak wooden frame
+  ctx.fillStyle = '#966136';
+  ctx.fillRect(0, 128 * s, size, 78 * s);
+  ctx.fillStyle = '#734724';
+  ctx.fillRect(0, 206 * s, size, 50 * s);
+  // Corner wooden legs with slight darker recessed center
+  ctx.fillStyle = '#472a13';
+  ctx.fillRect(42 * s, 206 * s, size - 84 * s, 50 * s);
+  paintSoftBevel(ctx, size, 0.7);
+  return c;
+}
+
 export function createWorldMaterials(
   textures: TextureLibrary,
   maxAnisotropy: number,
@@ -889,6 +951,29 @@ export function createWorldMaterials(
   ];
   materials[VOXEL_WATER] = water;
   materials[VOXEL_BEDROCK] = bedrock;
+
+  const bedTop = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintBedTop(size), true, aniso, ownedTextures),
+      roughness: 0.86,
+      metalness: 0.0,
+    }),
+  );
+  const bedSide = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintBedSide(size, false), true, aniso, ownedTextures),
+      roughness: 0.84,
+      metalness: 0.0,
+    }),
+  );
+  const bedHead = reg(
+    new THREE.MeshStandardMaterial({
+      map: makeTex(paintBedSide(size, true), true, aniso, ownedTextures),
+      roughness: 0.84,
+      metalness: 0.0,
+    }),
+  );
+  materials[VOXEL_BED] = [bedSide, bedSide, bedTop, oakPlank, bedSide, bedHead];
 
   const torchWood = reg(
     new THREE.MeshStandardMaterial({ color: 0x7c4e2a, roughness: 0.78 }),

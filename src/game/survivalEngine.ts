@@ -19,6 +19,7 @@ import {
 } from './entityMeshes';
 import {
   addItemToInventory,
+  BIOME_LABELS,
   cloneFurnaceState,
   consumeItemFromInventory,
   CRAFT_RECIPES,
@@ -46,31 +47,40 @@ import { createTextureLibrary, type TextureLibrary } from './textures';
 import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
+  CHUNK_SIZE,
   collidesAt,
   computeLightLevel,
   editKey,
+  ensureChunksAround,
+  evictFarChunks,
+  findNearestStructure,
   findSurfaceY,
   generateWorld,
+  getBiomeAtWorld,
   getVoxel,
   inWorldBounds,
   isBreakableVoxel,
   isNaturalGroundVoxel,
   isSolidVoxel,
   isVoxelExposed,
+  localIndex,
   moveWithCollisions,
   raycastVoxel,
   rebuildTorchAndChestLists,
   setVoxel,
   VOXEL_AIR,
+  VOXEL_BED,
   VOXEL_BEDROCK,
   VOXEL_COUNT,
   VOXEL_TO_BLOCK,
   VOXEL_TORCH,
   VOXEL_WATER,
-  voxelIndex,
+  worldToChunk,
   type SurvivalMode,
   type VoxelRayHit,
   type VoxelWorld,
+  type WorldChunk,
+  type WorldMobSpawn,
 } from './worldGen';
 import { createWorldMaterials, type WorldMaterialLibrary } from './worldMaterials';
 
@@ -92,6 +102,7 @@ export interface HudSnapshot {
   lightLevel: number;
   hostilesNearby: number;
   nearestLandmark: { label: string; dist: number; arrow: string } | null;
+  biomeName: string;
   compassLabel: string;
   coords: { x: number; y: number; z: number };
   selectedSlot: number;
@@ -194,10 +205,11 @@ const PLAYER_HEIGHT = 1.72;
 const EYE_HEIGHT = 1.54;
 const GRAVITY = 22.5;
 const JUMP_VEL = 8.4;
-const DAY_DURATION_SEC = 300;
+const DAY_DURATION_SEC = 600; // Exact 5-minute day + 5-minute night cycle
 const MAX_PARTICLES = 140;
 const MAX_ARROWS = 8;
 const MAX_TORCH_LIGHTS = 3;
+const MAX_ACTIVE_MOBS = 28;
 
 const SKY_NIGHT = new THREE.Color(0x162742);
 const SKY_DAWN = new THREE.Color(0xffd09c);
@@ -305,14 +317,14 @@ function formatCompass(yaw: number): string {
 }
 
 function formatTimeLabel(t: number): string {
-  if (t >= 0.2 && t < 0.4) return 'Sáng';
-  if (t >= 0.4 && t < 0.66) return 'Trưa';
-  if (t >= 0.66 && t < 0.82) return 'Chiều';
+  if (t >= 0.25 && t < 0.4) return 'Sáng';
+  if (t >= 0.4 && t < 0.6) return 'Trưa';
+  if (t >= 0.6 && t < 0.75) return 'Chiều';
   return 'Đêm';
 }
 
 function isNightTime(t: number): boolean {
-  return t < 0.22 || t > 0.78;
+  return t < 0.25 || t >= 0.75;
 }
 
 function relativeDirectionArrow(playerYaw: number, dx: number, dz: number): string {
@@ -382,7 +394,11 @@ export class SurvivalEngine {
   private unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private voxelMeshes: Array<THREE.InstancedMesh | null> = new Array(VOXEL_COUNT).fill(null);
   private voxelCapacities: Int32Array = new Int32Array(VOXEL_COUNT);
-  private exposedSets: Array<Set<number>> = Array.from({ length: VOXEL_COUNT }, () => new Set<number>());
+  private streamRadius = 2;
+  private lastChunkX = Number.NaN;
+  private lastChunkZ = Number.NaN;
+  private chunkRingComplete = false;
+  private mobSeq = 0;
 
   private torchStickGeo = new THREE.BoxGeometry(0.14, 0.56, 0.14);
   private torchCoalGeo = new THREE.BoxGeometry(0.16, 0.1, 0.16);
@@ -455,12 +471,14 @@ export class SurvivalEngine {
   private hudAccum = 0;
 
   // Player physics
-  private px = 22.5;
+  private px = 0.5;
   private py = 14;
-  private pz = 32.5;
+  private pz = 0.5;
   private vy = 0;
   private yaw = 0.08;
   private pitch = -0.05;
+  private stepSmoothY = 0;
+  private bedSpawn: { x: number; y: number; z: number } | null = null;
   private hp = 20;
   private hunger = 20;
   private grounded = false;
@@ -732,7 +750,7 @@ export class SurvivalEngine {
     this.scheduleNextFrame();
   }
 
-  public loadWorld(record: SavedWorldRecord): void {
+  public loadWorld(record: SavedWorldRecord, renderNow = true): void {
     this.record = record;
     this.edits = { ...record.edits };
     this.openedChests = new Set(record.openedChests);
@@ -741,11 +759,13 @@ export class SurvivalEngine {
     this.bag = cloneBag(record.bag);
     this.selectedSlot = 0;
     this.dayCount = Math.max(1, record.dayCount || 1);
-    this.timeOfDay = typeof record.timeOfDay === 'number' ? record.timeOfDay : 0.36;
+    this.timeOfDay = typeof record.timeOfDay === 'number' ? record.timeOfDay : 0.27;
     this.lastIsNight = isNightTime(this.timeOfDay);
     this.hostileSpawnTimer = 10;
     this.dawnBurnTimer = 1.6;
     this.furnace = record.furnace ? cloneFurnaceState(record.furnace) : createInitialFurnaceState();
+    this.bedSpawn = record.bedSpawn ? { ...record.bedSpawn } : null;
+    this.stepSmoothY = 0;
     this.blocksMined = record.blocksMined || 0;
     this.mobsDefeated = record.mobsDefeated || 0;
     this.flying = false;
@@ -756,24 +776,33 @@ export class SurvivalEngine {
     this.mineTargetKey = '';
     this.mineProgress = 0;
     this.cameraView = 'first';
+    this.streamRadius = this.isCompact || this.isSoftwareGl ? 2 : 3;
+    this.lastChunkX = Number.NaN;
+    this.lastChunkZ = Number.NaN;
+    this.chunkRingComplete = false;
 
-    this.world = generateWorld({
-      seed: record.seed,
-      biome: record.biome,
-      size: record.size,
-      caves: record.caves,
-      structures: record.structures,
-    });
+    this.world = generateWorld(
+      {
+        seed: record.seed,
+        biome: record.biome,
+        size: record.size,
+        caves: record.caves,
+        structures: record.structures,
+      },
+      this.streamRadius,
+    );
     applyWorldEdits(this.world, this.edits);
 
-    // Restore saved player position or place safely at spawn
+    // Restore saved player position (supports negative world coords) or place safely at spawn
     if (
       record.player &&
       record.player.y >= 1 &&
-      record.player.x >= 1 &&
-      record.player.x < this.world.sizeX - 1 &&
-      record.player.z >= 1 &&
-      record.player.z < this.world.sizeZ - 1
+      inWorldBounds(
+        this.world,
+        Math.floor(record.player.x),
+        Math.min(this.world.sizeY - 1, Math.floor(record.player.y)),
+        Math.floor(record.player.z),
+      )
     ) {
       this.px = record.player.x;
       this.py = record.player.y;
@@ -782,9 +811,16 @@ export class SurvivalEngine {
       this.pitch = clamp(record.player.pitch ?? -0.05, -1.42, 1.42);
       this.hp = clamp(record.player.hp ?? 20, 1, 20);
       this.hunger = clamp(record.player.hunger ?? 20, 0, 20);
+      ensureChunksAround(this.world, this.px, this.pz, this.streamRadius);
+      evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1);
       if (collidesAt(this.world, this.px, this.py, this.pz, PLAYER_HALF_W, PLAYER_HEIGHT)) {
         this.py = findSurfaceY(this.world, this.px, this.pz) + 1.05;
       }
+      this.world.panoramaCenter = {
+        x: this.px,
+        y: Math.max(11, this.py + 0.5),
+        z: this.pz,
+      };
     } else {
       this.px = this.world.spawn.x;
       this.py = this.world.spawn.y;
@@ -794,15 +830,19 @@ export class SurvivalEngine {
       this.hp = 20;
       this.hunger = 20;
     }
+    this.lastChunkX = worldToChunk(this.px);
+    this.lastChunkZ = worldToChunk(this.pz);
+    this.chunkRingComplete = true;
     this.vy = 0;
     this.fallPeakY = this.py;
 
     if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.near = this.world.sizeX * 0.95;
-      this.scene.fog.far = this.world.sizeX * 2.7;
+      const horizon = this.streamRadius * CHUNK_SIZE;
+      this.scene.fog.near = Math.max(16, horizon * 0.5);
+      this.scene.fog.far = horizon * 1.02;
     }
 
-    this.rebuildAllVoxels();
+    this.syncAllVoxelMeshes();
     this.rebuildTorches();
     this.rebuildOceanBorder();
     this.rebuildClouds();
@@ -810,6 +850,9 @@ export class SurvivalEngine {
     this.syncViewmodel();
     this.updateSkyAndLights(0);
     this.updateCamera(0);
+    if (renderNow) {
+      this.renderer?.render(this.scene, this.camera);
+    }
     this.hudDirty = true;
     this.emitHud();
   }
@@ -826,6 +869,11 @@ export class SurvivalEngine {
     }
     this.aimOutline.visible = false;
     this.crackMesh.visible = false;
+    if (this.world && this.renderer) {
+      this.updateSkyAndLights(0);
+      this.updateCamera(0);
+      this.renderer.render(this.scene, this.camera);
+    }
     this.hudDirty = true;
     this.emitHud();
   }
@@ -872,14 +920,34 @@ export class SurvivalEngine {
       edits: { ...this.edits },
       openedChests: Array.from(this.openedChests),
       furnace: cloneFurnaceState(this.furnace),
+      bedSpawn: this.bedSpawn ? { ...this.bedSpawn } : null,
     };
   }
 
   public respawn(): void {
-    this.px = this.world.spawn.x;
-    this.py = findSurfaceY(this.world, this.world.spawn.x, this.world.spawn.z) + 1.05;
-    this.pz = this.world.spawn.z;
+    const useBed =
+      this.bedSpawn !== null &&
+      inWorldBounds(
+        this.world,
+        Math.floor(this.bedSpawn.x),
+        Math.min(this.world.sizeY - 1, Math.max(1, Math.floor(this.bedSpawn.y))),
+        Math.floor(this.bedSpawn.z),
+      );
+    const targetX = useBed ? this.bedSpawn!.x : this.world.spawn.x;
+    const targetZ = useBed ? this.bedSpawn!.z : this.world.spawn.z;
+    this.px = targetX;
+    this.pz = targetZ;
+
+    // Ensure destination chunks are loaded even if player died far across the 3000m world
+    this.syncStreamedChunks(true);
+
+    if (useBed && !collidesAt(this.world, targetX, this.bedSpawn!.y, targetZ, PLAYER_HALF_W, PLAYER_HEIGHT)) {
+      this.py = this.bedSpawn!.y;
+    } else {
+      this.py = findSurfaceY(this.world, targetX, targetZ) + 1.05;
+    }
     this.vy = 0;
+    this.stepSmoothY = 0;
     this.yaw = this.world.spawn.yaw;
     this.pitch = -0.04;
     this.hp = 20;
@@ -888,17 +956,22 @@ export class SurvivalEngine {
     this.invulnTimer = 2.0;
     this.playGraceTimer = 10;
     this.fallPeakY = this.py;
-    // Push any too-close hostiles away
+
+    // Keep inventory completely intact on death; push nearby hostiles away safely
     for (const m of this.mobs) {
       if (m.alive && m.hostile && Math.hypot(m.x - this.px, m.z - this.pz) < 10) {
         m.aggro = false;
-        m.x = clamp(m.x + (m.x >= this.px ? 8 : -8), 4, this.world.sizeX - 5);
-        m.z = clamp(m.z + (m.z >= this.pz ? 8 : -8), 4, this.world.sizeZ - 5);
+        m.x = clamp(m.x + (m.x >= this.px ? 9 : -9), this.world.minX + 4, this.world.maxX - 4);
+        m.z = clamp(m.z + (m.z >= this.pz ? 9 : -9), this.world.minZ + 4, this.world.maxZ - 4);
         m.y = findSurfaceY(this.world, m.x, m.z) + 1;
       }
     }
     this.setPhase('playing');
-    this.pushToast('Đã hồi sinh tại điểm xuất phát');
+    this.pushToast(
+      useBed
+        ? 'Đã hồi sinh tại giường · Giữ nguyên toàn bộ đồ'
+        : 'Đã hồi sinh · Giữ nguyên toàn bộ đồ',
+    );
   }
 
   public selectSlot(index: number): void {
@@ -1011,19 +1084,19 @@ export class SurvivalEngine {
     return true;
   }
 
-  public restUntilMorning(): void {
+  public restUntilMorning(fromBed = false): void {
     if (!isNightTime(this.timeOfDay)) return;
-    this.timeOfDay = 0.30;
+    this.timeOfDay = 0.26;
     this.lastIsNight = false;
     this.dayCount += 1;
     if (this.record.mode === 'survival') {
-      this.hp = Math.min(20, this.hp + 4);
+      this.hp = fromBed ? 20 : Math.min(20, this.hp + 6);
     }
     // Clear surface night hostiles near player on morning rest
     for (const m of this.mobs) {
       if (!m.alive || !m.hostile) continue;
       const surf = findSurfaceY(this.world, m.x, m.z);
-      if (m.y >= surf - 0.5 && Math.hypot(m.x - this.px, m.z - this.pz) < 22) {
+      if (m.y >= surf - 0.5 && Math.hypot(m.x - this.px, m.z - this.pz) < 28) {
         m.alive = false;
         m.koTimer = 0.1;
         m.mesh.visible = false;
@@ -1031,7 +1104,11 @@ export class SurvivalEngine {
       }
     }
     this.audio.playCraft();
-    this.pushToast(`Ngủ qua đêm · Ngày ${this.dayCount}`);
+    this.pushToast(
+      fromBed
+        ? `Ngủ ngon qua đêm · Ngày ${this.dayCount} (đầy máu)`
+        : `Đã chuyển sang sáng · Ngày ${this.dayCount}`,
+    );
     this.hudDirty = true;
     this.emitHud();
   }
@@ -1077,7 +1154,7 @@ export class SurvivalEngine {
 
   private getRaycastOrigin(): { x: number; y: number; z: number } {
     if (this.cameraView === 'first') {
-      return { x: this.px, y: this.py + EYE_HEIGHT, z: this.pz };
+      return { x: this.px, y: this.py + this.stepSmoothY + EYE_HEIGHT, z: this.pz };
     }
     return {
       x: this.camera.position.x,
@@ -1175,9 +1252,11 @@ export class SurvivalEngine {
     this.mineHeld = true;
     const hit = this.raycastFromScreen(clientX, clientY);
     if (hit) {
+      const isBed = hit.voxel === VOXEL_BED;
       this.aimHit = hit;
       this.aimOutline.visible = true;
-      this.aimOutline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      this.aimOutline.position.set(hit.x + 0.5, isBed ? hit.y + 0.28 : hit.y + 0.5, hit.z + 0.5);
+      this.aimOutline.scale.set(isBed ? 0.98 : 1, isBed ? 0.58 : 1, 1);
     }
   }
 
@@ -1248,7 +1327,9 @@ export class SurvivalEngine {
     let aimLabel = '';
     if (this.aimHit) {
       if (this.aimHit.voxel === VOXEL_TORCH) aimLabel = 'Đuốc Sáng';
-      else if (this.aimHit.voxel === VOXEL_BEDROCK) aimLabel = 'Đá Nền';
+      else if (this.aimHit.voxel === VOXEL_BED) {
+        aimLabel = isNightTime(this.timeOfDay) ? 'Giường Ngủ (Ngủ)' : 'Giường Ngủ (Lưu hồi sinh)';
+      } else if (this.aimHit.voxel === VOXEL_BEDROCK) aimLabel = 'Đá Nền';
       else {
         const bid = VOXEL_TO_BLOCK[this.aimHit.voxel];
         if (bid) {
@@ -1269,26 +1350,24 @@ export class SurvivalEngine {
     }
 
     let nearestLandmark: HudSnapshot['nearestLandmark'] = null;
-    if (this.world.structures.length > 0) {
-      let bestDist = Infinity;
-      let bestS = this.world.structures[0];
-      for (const s of this.world.structures) {
-        const d = Math.hypot(s.x - this.px, s.z - this.pz);
-        if (d < bestDist) {
-          bestDist = d;
-          bestS = s;
-        }
-      }
-      if (bestDist > 4.5) {
+    const nearestStruct = findNearestStructure(this.world, this.px, this.pz, 260);
+    if (nearestStruct) {
+      const dist = Math.hypot(nearestStruct.x - this.px, nearestStruct.z - this.pz);
+      if (dist > 5) {
         nearestLandmark = {
-          label: bestS.label.replace('Làng Dân Làng', 'Làng').replace('Cửa Hầm Mỏ', 'Hầm Mỏ').replace('Tháp Canh Đá', 'Tháp Canh').replace('Tàn Tích Cổ', 'Tàn Tích'),
-          dist: Math.round(bestDist),
-          arrow: relativeDirectionArrow(this.yaw, bestS.x - this.px, bestS.z - this.pz),
+          label: nearestStruct.label
+            .replace('Làng Dân Làng', 'Làng')
+            .replace('Cửa Hầm Mỏ', 'Hầm Mỏ')
+            .replace('Tháp Canh Đá', 'Tháp Canh')
+            .replace('Tàn Tích Cổ', 'Tàn Tích'),
+          dist: Math.round(dist),
+          arrow: relativeDirectionArrow(this.yaw, nearestStruct.x - this.px, nearestStruct.z - this.pz),
         };
       }
     }
 
     const playerLightLevel = computeLightLevel(this.world, this.px, this.py + 1, this.pz, isNightTime(this.timeOfDay));
+    const biomeId = getBiomeAtWorld(this.world, this.px, this.pz);
 
     return {
       worldName: this.record.name,
@@ -1305,6 +1384,7 @@ export class SurvivalEngine {
       lightLevel: playerLightLevel,
       hostilesNearby,
       nearestLandmark,
+      biomeName: BIOME_LABELS[biomeId].name,
       compassLabel: formatCompass(this.yaw),
       coords: { x: Math.floor(this.px), y: Math.floor(this.py), z: Math.floor(this.pz) },
       selectedSlot: this.selectedSlot,
@@ -1336,22 +1416,44 @@ export class SurvivalEngine {
   }
 
   // ===========================================================================
-  // Voxel InstancedMesh Construction (O(1) exposed-set diff on edit)
+  // Chunk-Streamed Voxel InstancedMesh Construction (Shared Per-Material Pools)
   // ===========================================================================
-  private rebuildAllVoxels(): void {
-    for (let v = 0; v < VOXEL_COUNT; v++) {
-      this.exposedSets[v].clear();
-    }
-    const { sizeX, sizeY, sizeZ } = this.world;
+  private rebuildChunkExposed(chunk: WorldChunk): void {
+    const buckets: number[][] = Array.from({ length: VOXEL_COUNT }, () => []);
+    const baseWx = chunk.cx * CHUNK_SIZE;
+    const baseWz = chunk.cz * CHUNK_SIZE;
+    const { sizeY } = this.world;
+    const data = chunk.data;
+
     for (let y = 0; y < sizeY; y++) {
-      for (let z = 0; z < sizeZ; z++) {
-        for (let x = 0; x < sizeX; x++) {
-          const v = this.world.data[voxelIndex(this.world, x, y, z)];
-          if (v !== VOXEL_AIR && v !== VOXEL_TORCH && isVoxelExposed(this.world, x, y, z)) {
-            this.exposedSets[v].add(voxelIndex(this.world, x, y, z));
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+        const wz = baseWz + lz;
+        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+          const idx = localIndex(lx, y, lz);
+          const v = data[idx];
+          if (v !== VOXEL_AIR && v !== VOXEL_TORCH && isVoxelExposed(this.world, baseWx + lx, y, wz)) {
+            buckets[v].push(idx);
           }
         }
       }
+    }
+    chunk.exposedByVoxel = buckets;
+    chunk.dirtyExposed = false;
+  }
+
+  private syncAllVoxelMeshes(onlyIds?: Set<number>): void {
+    for (const chunk of this.world.chunks.values()) {
+      if (chunk.dirtyExposed) {
+        this.rebuildChunkExposed(chunk);
+      }
+    }
+    if (onlyIds) {
+      for (const v of onlyIds) {
+        if (v >= 1 && v < VOXEL_COUNT && v !== VOXEL_TORCH) {
+          this.rebuildVoxelMesh(v);
+        }
+      }
+      return;
     }
     for (let v = 1; v < VOXEL_COUNT; v++) {
       if (v === VOXEL_TORCH) continue;
@@ -1363,8 +1465,13 @@ export class SurvivalEngine {
     if (!this.worldMats) return;
     const mat = this.worldMats.materials[v];
     if (!mat) return;
-    const set = this.exposedSets[v];
-    const count = set.size;
+
+    let count = 0;
+    for (const chunk of this.world.chunks.values()) {
+      const arr = chunk.exposedByVoxel[v];
+      if (arr) count += arr.length;
+    }
+
     let mesh = this.voxelMeshes[v];
     const cap = this.voxelCapacities[v];
 
@@ -1381,7 +1488,7 @@ export class SurvivalEngine {
         this.worldGroup.remove(mesh);
         mesh.dispose();
       }
-      const nextCap = Math.max(count + 64, Math.ceil(cap * 1.5), 64);
+      const nextCap = Math.max(count + 128, Math.ceil(cap * 1.5), 64);
       mesh = new THREE.InstancedMesh(this.unitBoxGeo, mat, nextCap);
       mesh.frustumCulled = false;
       const isTransparent = v === VOXEL_WATER || v === BLOCK_TO_VOXEL.glass;
@@ -1393,66 +1500,102 @@ export class SurvivalEngine {
       this.voxelCapacities[v] = nextCap;
     }
 
-    const { sizeX, sizeZ } = this.world;
-    const slice = sizeX * sizeZ;
+    const slice = CHUNK_SIZE * CHUNK_SIZE;
     const isWater = v === VOXEL_WATER;
+    const isBed = v === VOXEL_BED;
+    const scaleX = isBed ? 0.96 : 1;
+    const scaleY = isWater ? 0.84 : isBed ? 0.56 : 1;
+    const scaleZ = isBed ? 0.98 : 1;
+    const offsetY = isWater ? 0.42 : isBed ? 0.28 : 0.5;
     let i = 0;
-    for (const idx of set) {
-      const y = Math.floor(idx / slice);
-      const rem = idx - y * slice;
-      const z = Math.floor(rem / sizeX);
-      const x = rem - z * sizeX;
-      this.dummy.position.set(x + 0.5, isWater ? y + 0.42 : y + 0.5, z + 0.5);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(1, isWater ? 0.84 : 1, 1);
-      this.dummy.updateMatrix();
-      mesh.setMatrixAt(i++, this.dummy.matrix);
+
+    for (const chunk of this.world.chunks.values()) {
+      const arr = chunk.exposedByVoxel[v];
+      if (!arr || arr.length === 0) continue;
+      const baseWx = chunk.cx * CHUNK_SIZE;
+      const baseWz = chunk.cz * CHUNK_SIZE;
+      for (let k = 0; k < arr.length; k++) {
+        const idx = arr[k];
+        const y = Math.floor(idx / slice);
+        const rem = idx - y * slice;
+        const lz = Math.floor(rem / CHUNK_SIZE);
+        const lx = rem - lz * CHUNK_SIZE;
+        this.dummy.position.set(baseWx + lx + 0.5, y + offsetY, baseWz + lz + 0.5);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(scaleX, scaleY, scaleZ);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i++, this.dummy.matrix);
+      }
     }
     mesh.count = count;
     mesh.visible = true;
     mesh.instanceMatrix.needsUpdate = true;
   }
 
+  private syncStreamedChunks(immediate = false): void {
+    const pcx = worldToChunk(this.px);
+    const pcz = worldToChunk(this.pz);
+    const movedChunk = pcx !== this.lastChunkX || pcz !== this.lastChunkZ;
+    if (!immediate && !movedChunk && this.chunkRingComplete) return;
+
+    if (movedChunk || immediate) {
+      this.chunkRingComplete = false;
+      this.lastChunkX = pcx;
+      this.lastChunkZ = pcz;
+    }
+
+    const maxNew = immediate ? Number.POSITIVE_INFINITY : this.isCompact || this.isSoftwareGl ? 1 : 2;
+    const created = ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, maxNew);
+    if (created.length === 0 || immediate) {
+      this.chunkRingComplete = true;
+    }
+
+    const removed =
+      movedChunk || immediate ? evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1) : false;
+
+    if (created.length > 0 || removed) {
+      this.syncAllVoxelMeshes();
+      this.rebuildTorches();
+      this.spawnMobsForLoadedChunks();
+    }
+  }
+
   private mutateVoxel(x: number, y: number, z: number, nextV: number, recordEdit = true): boolean {
     if (!inWorldBounds(this.world, x, y, z) || y <= 0) return false;
     const prevV = getVoxel(this.world, x, y, z);
     if (prevV === nextV) return false;
-    setVoxel(this.world, x, y, z, nextV);
-    if (recordEdit) {
-      this.edits[editKey(x, y, z)] = nextV;
-    }
 
     const dirtyIds = new Set<number>();
-    const refreshCell = (cx: number, cy: number, cz: number, oldId?: number) => {
-      if (!inWorldBounds(this.world, cx, cy, cz)) return;
-      const idx = voxelIndex(this.world, cx, cy, cz);
-      const cur = this.world.data[idx];
-      if (oldId !== undefined && oldId !== VOXEL_AIR && oldId !== VOXEL_TORCH) {
-        if (this.exposedSets[oldId].delete(idx)) dirtyIds.add(oldId);
-      }
-      if (cur !== VOXEL_AIR && cur !== VOXEL_TORCH) {
-        const exp = isVoxelExposed(this.world, cx, cy, cz);
-        if (exp) {
-          if (!this.exposedSets[cur].has(idx)) {
-            this.exposedSets[cur].add(idx);
-            dirtyIds.add(cur);
-          }
-        } else if (this.exposedSets[cur].delete(idx)) {
-          dirtyIds.add(cur);
-        }
-      }
-    };
-
-    refreshCell(x, y, z, prevV);
+    if (prevV !== VOXEL_AIR && prevV !== VOXEL_TORCH) dirtyIds.add(prevV);
+    if (nextV !== VOXEL_AIR && nextV !== VOXEL_TORCH) dirtyIds.add(nextV);
     for (const [dx, dy, dz] of NEIGHBOR_DIRS) {
-      refreshCell(x + dx, y + dy, z + dz);
+      const nv = getVoxel(this.world, x + dx, y + dy, z + dz);
+      if (nv !== VOXEL_AIR && nv !== VOXEL_TORCH) dirtyIds.add(nv);
     }
-    for (const id of dirtyIds) {
-      this.rebuildVoxelMesh(id);
+
+    setVoxel(this.world, x, y, z, nextV);
+    if (recordEdit) {
+      const ek = editKey(x, y, z);
+      this.edits[ek] = nextV;
+      this.world.edits.set(ek, nextV);
     }
-    if (prevV === VOXEL_TORCH || nextV === VOXEL_TORCH) {
+
+    if (prevV === VOXEL_BED && this.bedSpawn) {
+      if (
+        Math.floor(this.bedSpawn.x) === x &&
+        Math.floor(this.bedSpawn.z) === z &&
+        Math.abs(this.bedSpawn.y - (y + 1)) <= 1.2
+      ) {
+        this.bedSpawn = null;
+      }
+    }
+
+    this.syncAllVoxelMeshes(dirtyIds);
+    if (prevV === VOXEL_TORCH || nextV === VOXEL_TORCH || prevV === BLOCK_TO_VOXEL.chest || nextV === BLOCK_TO_VOXEL.chest) {
       rebuildTorchAndChestLists(this.world);
-      this.rebuildTorches();
+      if (prevV === VOXEL_TORCH || nextV === VOXEL_TORCH) {
+        this.rebuildTorches();
+      }
     }
     return true;
   }
@@ -1543,29 +1686,11 @@ export class SurvivalEngine {
   }
 
   private rebuildOceanBorder(): void {
-    if (!this.worldMats) return;
+    // Smooth horizon fog wraps the chunk-streaming boundary across the 1536-3072m world
     while (this.oceanGroup.children.length > 0) {
       const c = this.oceanGroup.children.pop() as THREE.Mesh;
       c.geometry.dispose();
     }
-    const { sizeX, sizeZ, waterLevel } = this.world;
-    const wy = waterLevel + 0.84;
-    const pad = 170;
-    const totalX = sizeX + pad * 2;
-
-    const addStrip = (w: number, d: number, x: number, z: number) => {
-      const g = new THREE.PlaneGeometry(w, d);
-      g.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, this.worldMats!.ocean);
-      m.position.set(x, wy, z);
-      this.oceanGroup.add(m);
-    };
-
-    // 4 outer strips leaving the island interior open so underground caves stay dry!
-    addStrip(totalX, pad, sizeX / 2, -pad / 2);
-    addStrip(totalX, pad, sizeX / 2, sizeZ + pad / 2);
-    addStrip(pad, sizeZ, -pad / 2, sizeZ / 2);
-    addStrip(pad, sizeZ, sizeX + pad / 2, sizeZ / 2);
   }
 
   private rebuildClouds(): void {
@@ -1578,11 +1703,11 @@ export class SurvivalEngine {
     this.clouds = [];
     for (let i = 0; i < count; i++) {
       const a = (i * 1.6180339) % 1;
-      const b = ((i * 2.71828 + 0.37) % 1);
+      const b = (i * 2.71828 + 0.37) % 1;
       this.clouds.push({
-        x: (a - 0.5) * 140 + this.world.sizeX / 2,
-        y: this.world.sizeY + 7 + (i % 3) * 1.8,
-        z: (b - 0.5) * 140 + this.world.sizeZ / 2,
+        x: (a - 0.5) * 140,
+        y: this.world.sizeY + 6 + (i % 3) * 1.8,
+        z: (b - 0.5) * 140,
         sx: 7 + (i % 4) * 3.2,
         sy: 1.3 + (i % 2) * 0.5,
         sz: 4.5 + ((i * 3) % 4) * 1.8,
@@ -1597,13 +1722,16 @@ export class SurvivalEngine {
 
   private updateClouds(dt: number): void {
     if (!this.cloudMesh) return;
-    const minX = this.world.sizeX / 2 - 75;
-    const maxX = this.world.sizeX / 2 + 75;
+    const anchorX = this.phase === 'menu' ? this.world.panoramaCenter.x : this.px;
+    const anchorZ = this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz;
+    const span = 150;
+    const half = span * 0.5;
     for (let i = 0; i < this.clouds.length; i++) {
       const c = this.clouds[i];
       c.x += c.speed * dt;
-      if (c.x > maxX) c.x = minX;
-      this.dummy.position.set(c.x, c.y, c.z);
+      const rx = ((((c.x - anchorX + half) % span) + span) % span) - half + anchorX;
+      const rz = ((((c.z - anchorZ + half) % span) + span) % span) - half + anchorZ;
+      this.dummy.position.set(rx, c.y, rz);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(c.sx, c.sy, c.sz);
       this.dummy.updateMatrix();
@@ -1615,13 +1743,8 @@ export class SurvivalEngine {
   // ===========================================================================
   // Mobs & Held Viewmodel
   // ===========================================================================
-  private spawnInitialMobs(): void {
-    while (this.mobGroup.children.length > 0) {
-      this.mobGroup.remove(this.mobGroup.children[0]);
-    }
-    this.mobs = [];
+  private spawnMobFromDef(sp: WorldMobSpawn): void {
     if (!this.entityRes) return;
-
     const specs: Record<NpcId, { scale: number; hp: number; halfW: number; h: number }> = {
       player: { scale: 1.28, hp: 20, halfW: 0.3, h: 1.7 },
       villager: { scale: 1.22, hp: 16, halfW: 0.3, h: 1.7 },
@@ -1632,82 +1755,108 @@ export class SurvivalEngine {
       skeleton: { scale: 1.26, hp: 12, halfW: 0.3, h: 1.72 },
       slime: { scale: 1.05, hp: 10, halfW: 0.42, h: 0.92 },
     };
+    const spec = specs[sp.id];
+    const ix = Math.floor(sp.x);
+    const iz = Math.floor(sp.z);
+    let sy = sp.y;
 
-    for (let i = 0; i < this.world.mobSpawns.length; i++) {
-      const sp = this.world.mobSpawns[i];
-      const spec = specs[sp.id];
-      const ix = Math.floor(sp.x);
-      const iz = Math.floor(sp.z);
-      let sy = sp.y;
-
-      // Ensure cave/surface mob actually stands in open air on top of solid ground
-      if (
-        isSolidVoxel(getVoxel(this.world, ix, Math.floor(sy), iz)) ||
-        isSolidVoxel(getVoxel(this.world, ix, Math.floor(sy + 1), iz))
-      ) {
-        let found = -1;
-        for (let y = 2; y < this.world.sizeY - 3; y++) {
-          if (
-            isSolidVoxel(getVoxel(this.world, ix, y - 1, iz)) &&
-            !isSolidVoxel(getVoxel(this.world, ix, y, iz)) &&
-            !isSolidVoxel(getVoxel(this.world, ix, y + 1, iz))
-          ) {
-            found = y;
-            break;
-          }
+    // Ensure cave/surface mob actually stands in open air on top of solid ground
+    if (
+      isSolidVoxel(getVoxel(this.world, ix, Math.floor(sy), iz)) ||
+      isSolidVoxel(getVoxel(this.world, ix, Math.floor(sy + 1), iz))
+    ) {
+      let found = -1;
+      for (let y = 2; y < this.world.sizeY - 3; y++) {
+        if (
+          isSolidVoxel(getVoxel(this.world, ix, y - 1, iz)) &&
+          !isSolidVoxel(getVoxel(this.world, ix, y, iz)) &&
+          !isSolidVoxel(getVoxel(this.world, ix, y + 1, iz))
+        ) {
+          found = y;
+          break;
         }
-        if (found === -1) continue;
-        sy = found;
       }
-
-      const mesh = createEntityGroup(sp.id, this.entityRes, 'diamond');
-      mesh.scale.setScalar(spec.scale);
-      mesh.position.set(sp.x, sy, sp.z);
-      mesh.rotation.y = sp.yaw + Math.PI;
-      this.mobGroup.add(mesh);
-
-      const shadow = new THREE.Mesh(
-        this.contactShadowGeo,
-        this.contactShadowMat ?? new THREE.MeshBasicMaterial({ visible: false }),
-      );
-      shadow.scale.setScalar(spec.halfW * 2.55);
-      shadow.position.set(sp.x, sy + 0.018, sp.z);
-      shadow.renderOrder = 1;
-      this.mobGroup.add(shadow);
-
-      this.mobs.push({
-        id: sp.id,
-        hostile: sp.hostile,
-        mesh,
-        shadow,
-        x: sp.x,
-        y: sy,
-        z: sp.z,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        yaw: sp.yaw,
-        hp: spec.hp,
-        maxHp: spec.hp,
-        halfW: spec.halfW,
-        height: spec.h,
-        baseScale: spec.scale,
-        grounded: true,
-        stateTimer: 1 + (i % 4) * 0.9,
-        wanderYaw: sp.yaw,
-        moving: false,
-        attackCooldown: 0.6,
-        windupTimer: 0,
-        windupKind: 'none',
-        aggro: false,
-        hitFlash: 0,
-        flashed: false,
-        koTimer: 0,
-        alive: true,
-        animOffset: i * 1.37,
-        strafeDir: i % 2 === 0 ? 1 : -1,
-      });
+      if (found === -1) return;
+      sy = found;
     }
+
+    const i = this.mobSeq++;
+    const mesh = createEntityGroup(sp.id, this.entityRes, 'diamond');
+    mesh.scale.setScalar(spec.scale);
+    mesh.position.set(sp.x, sy, sp.z);
+    mesh.rotation.y = sp.yaw + Math.PI;
+    this.mobGroup.add(mesh);
+
+    const shadow = new THREE.Mesh(
+      this.contactShadowGeo,
+      this.contactShadowMat ?? new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    shadow.scale.setScalar(spec.halfW * 2.55);
+    shadow.position.set(sp.x, sy + 0.018, sp.z);
+    shadow.renderOrder = 1;
+    this.mobGroup.add(shadow);
+
+    this.mobs.push({
+      id: sp.id,
+      hostile: sp.hostile,
+      mesh,
+      shadow,
+      x: sp.x,
+      y: sy,
+      z: sp.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: sp.yaw,
+      hp: spec.hp,
+      maxHp: spec.hp,
+      halfW: spec.halfW,
+      height: spec.h,
+      baseScale: spec.scale,
+      grounded: true,
+      stateTimer: 1 + (i % 4) * 0.9,
+      wanderYaw: sp.yaw,
+      moving: false,
+      attackCooldown: 0.6,
+      windupTimer: 0,
+      windupKind: 'none',
+      aggro: false,
+      hitFlash: 0,
+      flashed: false,
+      koTimer: 0,
+      alive: true,
+      animOffset: i * 1.37,
+      strafeDir: i % 2 === 0 ? 1 : -1,
+    });
+  }
+
+  private spawnMobsForLoadedChunks(): void {
+    if (!this.entityRes) return;
+    let aliveCount = 0;
+    for (const m of this.mobs) {
+      if (m.alive) aliveCount++;
+    }
+    for (const chunk of this.world.chunks.values()) {
+      if (chunk.mobsSpawned) continue;
+      chunk.mobsSpawned = true;
+      for (const sp of chunk.mobSpawns) {
+        if (aliveCount >= MAX_ACTIVE_MOBS) return;
+        this.spawnMobFromDef(sp);
+        aliveCount++;
+      }
+    }
+  }
+
+  private spawnInitialMobs(): void {
+    while (this.mobGroup.children.length > 0) {
+      this.mobGroup.remove(this.mobGroup.children[0]);
+    }
+    this.mobs = [];
+    this.mobSeq = 0;
+    for (const chunk of this.world.chunks.values()) {
+      chunk.mobsSpawned = false;
+    }
+    this.spawnMobsForLoadedChunks();
   }
 
   private spawnNightHostile(): void {
@@ -1718,10 +1867,17 @@ export class SurvivalEngine {
 
     for (let attempt = 0; attempt < 22; attempt++) {
       const a = Math.random() * Math.PI * 2;
-      const dist = 10 + Math.random() * 11;
+      const dist = 10 + Math.random() * 12;
       const ix = Math.round(this.px + Math.cos(a) * dist);
       const iz = Math.round(this.pz + Math.sin(a) * dist);
-      if (ix < 4 || ix >= this.world.sizeX - 4 || iz < 4 || iz >= this.world.sizeZ - 4) continue;
+      if (
+        ix < this.world.minX + 4 ||
+        ix > this.world.maxX - 4 ||
+        iz < this.world.minZ + 4 ||
+        iz > this.world.maxZ - 4
+      ) {
+        continue;
+      }
       const sy = findSurfaceY(this.world, ix, iz);
       if (sy <= this.world.waterLevel) continue;
       if (!isNaturalGroundVoxel(getVoxel(this.world, ix, sy, iz))) continue;
@@ -2062,8 +2218,10 @@ export class SurvivalEngine {
     }
 
     const { x, y, z, voxel } = this.aimHit;
+    const isBed = voxel === VOXEL_BED;
     this.aimOutline.visible = true;
-    this.aimOutline.position.set(x + 0.5, y + 0.5, z + 0.5);
+    this.aimOutline.position.set(x + 0.5, isBed ? y + 0.28 : y + 0.5, z + 0.5);
+    this.aimOutline.scale.set(isBed ? 0.98 : 1, isBed ? 0.58 : 1, 1);
 
     const active = (this.mineHeld || this.mouseMineHeld) && isBreakableVoxel(voxel);
     if (!active) {
@@ -2091,9 +2249,9 @@ export class SurvivalEngine {
     this.mineProgress += dt / breakTime;
 
     this.crackMesh.visible = true;
-    this.crackMesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+    this.crackMesh.position.set(x + 0.5, isBed ? y + 0.28 : y + 0.5, z + 0.5);
     const pulse = 1 + Math.sin(this.mineProgress * Math.PI * 6) * 0.014;
-    this.crackMesh.scale.setScalar(pulse);
+    this.crackMesh.scale.set(pulse * (isBed ? 0.98 : 1), pulse * (isBed ? 0.58 : 1), pulse);
     this.crackMat.opacity = clamp(this.mineProgress * 0.85, 0.12, 0.9);
 
     if (this.mineProgress >= 1) {
@@ -2109,7 +2267,7 @@ export class SurvivalEngine {
 
       const bid = VOXEL_TO_BLOCK[voxel];
       const soundFam = bid ? BLOCK_MAP[bid].sound : 'wood';
-      const pHex = bid ? BLOCK_MAP[bid].particleHex : 0xff9d3b;
+      const pHex = voxel === VOXEL_BED ? 0xd9423a : bid ? BLOCK_MAP[bid].particleHex : 0xff9d3b;
       this.mutateVoxel(x, y, z, VOXEL_AIR);
       this.audio.playBlock(soundFam, 'break');
       this.spawnParticles(x + 0.5, y + 0.5, z + 0.5, pHex, 11, 3.8);
@@ -2118,6 +2276,11 @@ export class SurvivalEngine {
       if (this.record.mode === 'survival') {
         const drop = voxelDropItem(voxel);
         if (drop) addItemToInventory(this.hotbar, this.bag, drop, 1);
+        // Leaves occasionally drop apples so bare-handed survivalists can forage food
+        if (voxel === BLOCK_TO_VOXEL.leaves && Math.random() < 0.22) {
+          addItemToInventory(this.hotbar, this.bag, 'apple', 1);
+          this.pushToast('+1 Táo Đỏ');
+        }
         this.consumeToolDurability(1);
         this.minedHungerAccum++;
         if (this.minedHungerAccum >= 18) {
@@ -2169,6 +2332,19 @@ export class SurvivalEngine {
         this.callbacks.onOpenFurnace();
         return;
       }
+      if (voxel === VOXEL_BED) {
+        this.bedSpawn = { x: x + 0.5, y: y + 1.05, z: z + 0.5 };
+        if (isNightTime(this.timeOfDay)) {
+          this.restUntilMorning(true);
+        } else {
+          this.audio.playUiTick();
+          this.spawnParticles(x + 0.5, y + 0.7, z + 0.5, 0xf7e3a8, 10, 2.4);
+          this.pushToast('Đã lưu điểm hồi sinh · Chỉ ngủ được khi trời tối');
+          this.hudDirty = true;
+          this.emitHud();
+        }
+        return;
+      }
       if (voxel === BLOCK_TO_VOXEL.tnt) {
         this.mutateVoxel(x, y, z, VOXEL_AIR);
         this.explodeAt(x, y, z);
@@ -2195,10 +2371,11 @@ export class SurvivalEngine {
       return;
     }
 
-    // 3. Place block or torch on adjacent outward face
+    // 3. Place block, torch, or bed on adjacent outward face
     const heldId = held.id;
     const isTorch = heldId === 'torch';
-    if (!hit || !isPlaceableItem(heldId) || (!isTorch && !isBlockId(heldId))) return;
+    const isBed = heldId === 'bed';
+    if (!hit || !isPlaceableItem(heldId) || (!isTorch && !isBed && !isBlockId(heldId))) return;
     const tx = hit.x + hit.nx;
     const ty = hit.y + hit.ny;
     const tz = hit.z + hit.nz;
@@ -2207,7 +2384,7 @@ export class SurvivalEngine {
     const existing = getVoxel(this.world, tx, ty, tz);
     if (existing !== VOXEL_AIR && existing !== VOXEL_WATER) return;
 
-    const placeV = isTorch ? VOXEL_TORCH : BLOCK_TO_VOXEL[heldId];
+    const placeV = isTorch ? VOXEL_TORCH : isBed ? VOXEL_BED : BLOCK_TO_VOXEL[heldId];
     if (!isTorch) {
       // Prevent trapping player inside their own placed solid block
       const overlapX = tx + 1 > this.px - PLAYER_HALF_W && tx < this.px + PLAYER_HALF_W;
@@ -2221,11 +2398,14 @@ export class SurvivalEngine {
         held.count -= 1;
         if (held.count <= 0) this.hotbar[this.selectedSlot] = null;
       }
-      const soundFam = isTorch ? 'wood' : BLOCK_MAP[heldId].sound;
-      const pHex = isTorch ? 0xffa03b : BLOCK_MAP[heldId].particleHex;
+      const soundFam = isTorch || isBed ? 'wood' : BLOCK_MAP[heldId].sound;
+      const pHex = isTorch ? 0xffa03b : isBed ? 0xd9423a : BLOCK_MAP[heldId].particleHex;
       this.swingTimer = 0.22;
       this.audio.playBlock(soundFam, 'place');
       this.spawnParticles(tx + 0.5, ty + 0.5, tz + 0.5, pHex, 6, 2.2);
+      if (isBed) {
+        this.pushToast('Đã đặt giường · Chạm vào giường khi tối để ngủ');
+      }
       this.syncViewmodel();
       this.hudDirty = true;
     }
@@ -2289,6 +2469,8 @@ export class SurvivalEngine {
 
   private updateMobs(dt: number): void {
     const canHostileAttack = this.phase === 'playing' && this.record.mode === 'survival' && this.playGraceTimer <= 0;
+    const despawnDist = this.streamRadius * CHUNK_SIZE + 14;
+    let needsPrune = false;
 
     for (const m of this.mobs) {
       if (!m.alive) {
@@ -2298,8 +2480,22 @@ export class SurvivalEngine {
           const p = 1 - m.koTimer / 0.55;
           m.mesh.rotation.z = p * (Math.PI * 0.48);
           m.mesh.scale.setScalar(m.baseScale * (1 - p * 0.35));
-          if (m.koTimer <= 0) m.mesh.visible = false;
+          if (m.koTimer <= 0) {
+            m.mesh.visible = false;
+            needsPrune = true;
+          }
+        } else {
+          needsPrune = true;
         }
+        continue;
+      }
+
+      if (Math.hypot(m.x - this.px, m.z - this.pz) > despawnDist) {
+        m.alive = false;
+        m.koTimer = 0;
+        m.mesh.visible = false;
+        m.shadow.visible = false;
+        needsPrune = true;
         continue;
       }
 
@@ -2447,6 +2643,19 @@ export class SurvivalEngine {
       if (m.grounded) m.shadow.position.set(m.x, m.y + 0.018, m.z);
       animateEntity(m.mesh, this.elapsed, m.animOffset, false, anim);
     }
+
+    if (needsPrune) {
+      const kept: MobActor[] = [];
+      for (const m of this.mobs) {
+        if (m.alive || m.koTimer > 0) {
+          kept.push(m);
+        } else {
+          this.mobGroup.remove(m.mesh);
+          this.mobGroup.remove(m.shadow);
+        }
+      }
+      this.mobs = kept;
+    }
   }
 
   // ===========================================================================
@@ -2563,6 +2772,7 @@ export class SurvivalEngine {
       this.vy -= (this.inWater ? GRAVITY * 0.42 : GRAVITY) * dt;
       if (this.inWater) this.vy = Math.max(this.vy, -3.5);
 
+      const prevPy = this.py;
       const res = moveWithCollisions(
         this.world,
         this.px,
@@ -2580,6 +2790,11 @@ export class SurvivalEngine {
       this.py = res.y;
       this.pz = res.z;
       this.vy = res.vy;
+      if (res.steppedUp && this.py - prevPy > 0.2) {
+        // Smooth vertical glide when stepping up 1 block instead of snapping
+        this.stepSmoothY = clamp(this.stepSmoothY - (this.py - prevPy), -1.25, 0);
+        this.audio.playStep(this.inWater);
+      }
       this.wasGrounded = this.grounded;
       this.grounded = res.grounded;
       this.inWater = res.inWater;
@@ -2638,7 +2853,7 @@ export class SurvivalEngine {
     if (this.playerMesh) {
       this.playerMesh.visible = this.cameraView === 'third';
       if (this.playerMesh.visible) {
-        this.playerMesh.position.set(this.px, this.py, this.pz);
+        this.playerMesh.position.set(this.px, this.py + this.stepSmoothY, this.pz);
         this.playerMesh.rotation.y = this.yaw + Math.PI;
         const pAnim: AnimState =
           this.swingTimer > 0 || this.mineHeld || this.mouseMineHeld
@@ -2663,18 +2878,16 @@ export class SurvivalEngine {
       this.timeOfDay += dt / DAY_DURATION_SEC;
       if (this.timeOfDay >= 1) {
         this.timeOfDay -= 1;
-        this.dayCount += 1;
-        this.pushToast(`Ngày ${this.dayCount}`);
-        this.hudDirty = true;
       }
       const nightNow = isNightTime(this.timeOfDay);
       if (nightNow !== this.lastIsNight) {
         this.lastIsNight = nightNow;
-        this.pushToast(
-          nightNow
-            ? 'Đêm xuống — quái xuất hiện! Cắm đuốc để an toàn'
-            : 'Trời sáng rồi — quái ngoài trời suy yếu',
-        );
+        if (!nightNow) {
+          this.dayCount += 1;
+          this.pushToast(`Bình minh · Ngày ${this.dayCount}`);
+        } else {
+          this.pushToast('Đêm xuống — quái xuất hiện! Chạm giường để ngủ đến sáng');
+        }
         this.hudDirty = true;
       }
       if (nightNow && this.record.mode === 'survival' && this.playGraceTimer <= 0) {
@@ -2683,7 +2896,7 @@ export class SurvivalEngine {
           this.hostileSpawnTimer = 11.5;
           this.spawnNightHostile();
         }
-      } else if (!nightNow && this.timeOfDay >= 0.22 && this.timeOfDay <= 0.72) {
+      } else if (!nightNow && this.timeOfDay >= 0.25 && this.timeOfDay <= 0.72) {
         // Zombies & skeletons exposed to sunlight burn quickly so daytime stays peaceful & bright!
         this.dawnBurnTimer -= dt;
         if (this.dawnBurnTimer <= 0) {
@@ -2706,19 +2919,21 @@ export class SurvivalEngine {
 
     const t = this.timeOfDay;
     const angle = (t - 0.25) * Math.PI * 2;
-    const dayFactor = clamp(Math.sin(angle) * 1.55 + 0.22, 0, 1);
-    const twilight = clamp(1 - Math.abs(Math.sin(angle)) * 3.8, 0, 1);
+    const sinA = Math.sin(angle);
+    const dayFactor = clamp(sinA * 2.4 + 0.52, 0, 1);
+    const twilight = clamp(1 - Math.abs(sinA) * 4.2, 0, 1);
 
-    if (t < 0.2 || t > 0.84) {
+    // Symmetric 5-minute day (0.25..0.75) / 5-minute night (0.75..0.25) sky ramp
+    if (t < 0.21 || t > 0.79) {
       FOG_TMP.copy(SKY_NIGHT);
-    } else if (t < 0.28) {
-      FOG_TMP.copy(SKY_DAWN).lerp(SKY_MORNING, (t - 0.2) / 0.08);
-    } else if (t < 0.68) {
-      FOG_TMP.copy(SKY_MORNING).lerp(SKY_NOON, 1 - Math.abs((t - 0.5) / 0.22));
-    } else if (t < 0.78) {
-      FOG_TMP.copy(SKY_MORNING).lerp(SKY_DUSK, (t - 0.68) / 0.1);
+    } else if (t < 0.26) {
+      FOG_TMP.copy(SKY_DAWN).lerp(SKY_MORNING, (t - 0.21) / 0.05);
+    } else if (t < 0.71) {
+      FOG_TMP.copy(SKY_MORNING).lerp(SKY_NOON, clamp(1 - Math.abs((t - 0.5) / 0.24), 0, 1));
+    } else if (t < 0.75) {
+      FOG_TMP.copy(SKY_MORNING).lerp(SKY_DUSK, (t - 0.71) / 0.04);
     } else {
-      FOG_TMP.copy(SKY_DUSK).lerp(SKY_NIGHT, (t - 0.78) / 0.06);
+      FOG_TMP.copy(SKY_DUSK).lerp(SKY_NIGHT, (t - 0.75) / 0.04);
     }
 
     (this.scene.background as THREE.Color).copy(FOG_TMP);
@@ -2731,44 +2946,48 @@ export class SurvivalEngine {
       this.worldMats.cloud.color
         .copy(CLOUD_NIGHT)
         .lerp(CLOUD_DAY, dayFactor)
-        .lerp(CLOUD_TWILIGHT, dayFactor > 0.15 ? twilight * 0.65 : 0);
+        .lerp(CLOUD_TWILIGHT, dayFactor > 0.15 ? twilight * 0.5 : 0);
     }
 
-    const cx = this.world.sizeX * 0.5;
-    const cz = this.world.sizeZ * 0.5;
+    const cx = this.phase === 'menu' ? this.world.panoramaCenter.x : this.px;
+    const cz = this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz;
     const orbitR = 115;
     const sx = cx + Math.cos(angle) * orbitR;
-    const sy = 14 + Math.sin(angle) * orbitR;
+    const sy = 18 + sinA * orbitR;
     const sz = cz - 26;
     this.sunMesh.position.set(sx, sy, sz);
-    this.moonMesh.position.set(cx - Math.cos(angle) * orbitR, 14 - Math.sin(angle) * orbitR, cz - 26);
+    this.moonMesh.position.set(cx - Math.cos(angle) * orbitR, 18 - sinA * orbitR, cz - 26);
 
-    const isDay = Math.sin(angle) >= 0;
-    const lx = isDay ? cx + Math.cos(angle) * 44 : cx - Math.cos(angle) * 44;
-    const ly = 14 + Math.abs(Math.sin(angle)) * 44;
-    this.sunLight.position.set(lx, Math.max(20, ly), cz - 14);
+    const isDay = sinA >= 0;
+    const lx = isDay ? cx + Math.cos(angle) * 38 : cx - Math.cos(angle) * 38;
+    const ly = 26 + Math.abs(sinA) * 42;
+    this.sunLight.position.set(lx, Math.max(28, ly), cz - 14);
     this.sunLight.target.position.set(cx, 12, cz);
+    this.sunLight.target.updateMatrixWorld();
     this.sunLight.color
       .copy(isDay ? SUN_DAY : SUN_MOON)
-      .lerp(SUN_DAWN, isDay ? twilight * 0.45 : 0);
-    this.sunLight.intensity = isDay ? 1.15 + dayFactor * 1.4 : 0.72;
+      .lerp(SUN_DAWN, isDay ? twilight * 0.3 : 0);
+    this.sunLight.intensity = isDay ? 1.45 + dayFactor * 1.15 : 0.72;
 
-    this.ambientFill.intensity = 0.08 + dayFactor * 0.22;
+    this.ambientFill.intensity = 0.12 + dayFactor * 0.24;
 
     this.hemiLight.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayFactor);
     this.hemiLight.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayFactor);
-    this.hemiLight.intensity = 0.56 + dayFactor * 1.12;
+    this.hemiLight.intensity = 0.58 + dayFactor * 1.18;
 
-    // Player cave/torch lantern light
+    // Player cave/torch lantern light (disabled in menu panorama so no invisible glow orb appears)
     const surf = findSurfaceY(this.world, this.px, this.pz);
     const underground = this.py < surf - 1.5;
     const holdingTorch = this.hotbar[this.selectedSlot]?.id === 'torch';
     this.playerLight.position.set(this.px, this.py + 1.35, this.pz);
-    this.playerLight.intensity = holdingTorch
-      ? 2.4
-      : underground
-        ? 2.05
-        : (1 - dayFactor) * 1.35 + 0.22;
+    this.playerLight.intensity =
+      this.phase === 'menu'
+        ? 0
+        : holdingTorch
+          ? 2.4
+          : underground
+            ? 2.05
+            : (1 - dayFactor) * 1.35 + 0.18;
 
     // Place up to 3 nearest torch point lights around camera
     const refX = this.camera.position.x;
@@ -2799,10 +3018,10 @@ export class SurvivalEngine {
 
   private updateCamera(dt: number): void {
     if (this.phase === 'menu') {
-      // Smooth panoramic Minecraft-style orbit over village, lake, watchtower & mine entrance
+      // Smooth panoramic orbit over the current spawn biome & nearby terrain
       const pc = this.world.panoramaCenter;
       const a = 0.42 + this.elapsed * 0.11;
-      const r = this.world.sizeX * 0.56;
+      const r = this.streamRadius >= 3 ? 20 : 14.5;
       const camX = pc.x + Math.sin(a) * r;
       const camZ = pc.z + Math.cos(a) * r;
       let highestNearby = pc.y;
@@ -2812,7 +3031,7 @@ export class SurvivalEngine {
         for (let dx = -2; dx <= 2; dx++) {
           const sx = cx0 + dx;
           const sz = cz0 + dz;
-          if (sx < 0 || sx >= this.world.sizeX || sz < 0 || sz >= this.world.sizeZ) continue;
+          if (!inWorldBounds(this.world, sx, 1, sz)) continue;
           for (let sy = this.world.sizeY - 1; sy > highestNearby; sy--) {
             if (isSolidVoxel(getVoxel(this.world, sx, sy, sz))) {
               highestNearby = sy;
@@ -2821,14 +3040,20 @@ export class SurvivalEngine {
           }
         }
       }
-      const camY = Math.max(pc.y + 10.5, highestNearby + 4.2) + Math.sin(this.elapsed * 0.22) * 0.6;
+      const camY = Math.max(pc.y + 9.5, highestNearby + 4.2) + Math.sin(this.elapsed * 0.22) * 0.6;
       this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(pc.x, pc.y + 1.6, pc.z);
+      this.camera.lookAt(pc.x, pc.y + 1.4, pc.z);
       this.viewmodelRoot.visible = false;
       if (this.playerMesh) this.playerMesh.visible = false;
       if (this.playerShadow) this.playerShadow.visible = false;
       return;
     }
+
+    if (this.stepSmoothY !== 0) {
+      this.stepSmoothY *= Math.exp(-13.5 * dt);
+      if (Math.abs(this.stepSmoothY) < 0.002) this.stepSmoothY = 0;
+    }
+    const visualPy = this.py + this.stepSmoothY;
 
     this.trauma = Math.max(0, this.trauma - dt * 1.8);
     const shake = this.trauma * this.trauma;
@@ -2839,7 +3064,7 @@ export class SurvivalEngine {
     const bobY = this.grounded ? Math.abs(Math.sin(this.bobPhase)) * 0.042 : 0;
 
     if (this.cameraView === 'first') {
-      this.camera.position.set(this.px + sx, this.py + EYE_HEIGHT + bobY + sy, this.pz);
+      this.camera.position.set(this.px + sx, visualPy + EYE_HEIGHT + bobY + sy, this.pz);
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
       this.viewmodelRoot.visible = true;
       if (this.playerShadow) this.playerShadow.visible = false;
@@ -2854,12 +3079,15 @@ export class SurvivalEngine {
       this.viewmodelRoot.rotation.set(-sw * 0.85, sw * 0.24, -sw * 0.25);
     } else {
       this.viewmodelRoot.visible = false;
+      if (this.playerMesh) {
+        this.playerMesh.position.y = visualPy;
+      }
       if (this.playerShadow) {
         this.playerShadow.visible = this.grounded;
-        if (this.grounded) this.playerShadow.position.set(this.px, this.py + 0.018, this.pz);
+        if (this.grounded) this.playerShadow.position.set(this.px, visualPy + 0.018, this.pz);
       }
       const targetX = this.px;
-      const targetY = this.py + 1.68;
+      const targetY = visualPy + 1.68;
       const targetZ = this.pz;
       const dir = this.getLookDir();
       const maxDist = 4.4;
@@ -2885,20 +3113,24 @@ export class SurvivalEngine {
       const gl2 = gl as WebGL2RenderingContext;
       const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl2.flush();
+      if (!sync) {
+        this.timerId = window.setTimeout(cb, pauseMs);
+        return;
+      }
       const poll = () => {
         if (this.disposed) {
-          if (sync) gl2.deleteSync(sync);
+          gl2.deleteSync(sync);
           return;
         }
-        const status = sync && gl2.getSyncParameter(sync, gl2.SYNC_STATUS);
+        const status = gl2.getSyncParameter(sync, gl2.SYNC_STATUS);
         if (status === gl2.UNSIGNALED) {
-          this.timerId = window.setTimeout(poll, 6);
+          this.timerId = window.setTimeout(poll, 8);
         } else {
-          if (sync) gl2.deleteSync(sync);
+          gl2.deleteSync(sync);
           this.timerId = window.setTimeout(cb, pauseMs);
         }
       };
-      this.timerId = window.setTimeout(poll, 6);
+      this.timerId = window.setTimeout(poll, 8);
     } else {
       this.timerId = window.setTimeout(cb, pauseMs);
     }
@@ -2919,7 +3151,7 @@ export class SurvivalEngine {
     const now = performance.now();
     const rawDt = (now - this.lastFrameMs) / 1000;
     this.lastFrameMs = now;
-    const dt = this.isSoftwareGl ? Math.min(0.05, Math.max(0.025, rawDt)) : Math.min(0.05, Math.max(0.001, rawDt));
+    const dt = this.isSoftwareGl ? Math.min(0.08, Math.max(0.025, rawDt)) : Math.min(0.05, Math.max(0.001, rawDt));
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
@@ -2941,6 +3173,7 @@ export class SurvivalEngine {
       if (this.phase === 'playing') {
         if (this.playGraceTimer > 0) this.playGraceTimer = Math.max(0, this.playGraceTimer - dt);
         this.updatePlayer(dt);
+        this.syncStreamedChunks(false);
         this.updateMining(dt);
         this.updateMobs(dt);
         this.updateArrows(dt);
@@ -2992,9 +3225,15 @@ export class SurvivalEngine {
     if (!this.renderer || this.disposed) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
+    const cur = new THREE.Vector2();
+    this.renderer.getSize(cur);
+    if (cur.x === w && cur.y === h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.world) {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {

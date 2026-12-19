@@ -52,7 +52,7 @@ function makeDefaultPreviewWorld(): SavedWorldRecord {
     seedText: makeRandomSeedText(),
     mode: 'survival',
     biome: pickRandomBiome(),
-    size: 'small',
+    size: 'medium',
     caves: true,
     structures: true,
   });
@@ -272,7 +272,7 @@ export default function App() {
     setGameOverStats(null);
     if (engineRef.current && (reloadIfDifferent || !isSame)) {
       if (!isSame || reloadIfDifferent) {
-        engineRef.current.loadWorld(record);
+        engineRef.current.loadWorld(record, false);
       }
     }
     document.body.dataset.state = 'playing';
@@ -294,7 +294,7 @@ export default function App() {
       seedText: makeRandomSeedText(),
       mode: 'survival',
       biome: pickRandomBiome(),
-      size: 'small',
+      size: 'medium',
       caves: true,
       structures: true,
     });

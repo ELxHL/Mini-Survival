@@ -17,7 +17,7 @@ export type AnimState = 'idle' | 'walk' | 'action';
 export type ToolId = 'pickaxe' | 'axe' | 'sword' | 'shovel';
 export type ToolTier = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond';
 
-export type ItemId = 'torch' | 'apple' | 'potion' | 'compass' | 'bread';
+export type ItemId = 'torch' | 'apple' | 'potion' | 'compass' | 'bread' | 'bed';
 export type EntityId = NpcId | ToolId | ItemId;
 export type AssetId = BlockId | EntityId;
 
@@ -347,6 +347,16 @@ export const ITEM_LIST: readonly AssetDef[] = [
     layersNote: 'Thân bánh nướng · Ba đường khía rắc bột · Đế bánh',
     accentHex: '#d99a4a',
   },
+  {
+    id: 'bed',
+    category: 'item',
+    key: 6,
+    name: 'Giường Ngủ',
+    shortName: 'Giường',
+    materialNote: 'Khung gỗ sồi ấm, chăn len đỏ êm & gối bông trắng — nhấn ban đêm để ngủ sang sáng',
+    layersNote: 'Khung gỗ sồi · Nệm & chăn len đỏ · Gối bông trắng',
+    accentHex: '#d9423a',
+  },
 ];
 
 export const ALL_ASSETS: readonly AssetDef[] = [
@@ -419,6 +429,7 @@ export function isEntityId(id: string): id is EntityId {
     id === 'apple' ||
     id === 'potion' ||
     id === 'compass' ||
-    id === 'bread'
+    id === 'bread' ||
+    id === 'bed'
   );
 }

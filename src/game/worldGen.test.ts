@@ -3,100 +3,242 @@ import assert from 'node:assert/strict';
 import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
+  CHUNK_SIZE,
   computeLightLevel,
+  ensureChunksAround,
+  evictFarChunks,
+  findNearestStructure,
   generateWorld,
+  getBiomeAt,
   getVoxel,
   hashSeedString,
   isNaturalGroundVoxel,
   moveWithCollisions,
   raycastVoxel,
+  sampleTerrainColumn,
   setVoxel,
   VOXEL_AIR,
+  VOXEL_BED,
   VOXEL_BEDROCK,
   VOXEL_TORCH,
 } from './worldGen';
 import {
   CRAFT_RECIPES,
   craftRecipe,
+  createInitialFurnaceState,
   createStarterInventory,
   createToolSlot,
   createWorldRecord,
   countItem,
   damageToolSlot,
   getBlockBreakTime,
+  isPlaceableItem,
+  stepFurnace,
+  voxelDropItem,
 } from './survivalState';
 
-test('hashSeedString is deterministic for text and numbers', () => {
+test('hashSeedString is deterministic and avalanches nearby inputs', () => {
   assert.equal(hashSeedString('Mini-Survival'), hashSeedString('Mini-Survival'));
-  assert.equal(hashSeedString('12345'), 12346);
+  assert.ok(hashSeedString('') > 0);
+  assert.notEqual(hashSeedString('12345'), hashSeedString('12346'));
   assert.notEqual(hashSeedString('alpha'), hashSeedString('beta'));
+  assert.ok(Math.abs(hashSeedString('12345') - hashSeedString('12346')) > 1000);
 });
 
-test('generateWorld is deterministic, has solid bedrock floor, and safe spawn', () => {
-  const cfg = { seed: 42071, biome: 'plains' as const, size: 'small' as const, caves: true, structures: true };
-  const w1 = generateWorld(cfg);
-  const w2 = generateWorld(cfg);
-  assert.equal(w1.sizeX, 44);
-  assert.equal(w1.sizeZ, 44);
-  assert.deepEqual(w1.data, w2.data);
+test('generateWorld supports 1536m and 3072m bounds, is deterministic, and has safe spawn', () => {
+  const cfgSmall = { seed: 42071, biome: 'random' as const, size: 'small' as const, caves: true, structures: true };
+  const w1 = generateWorld(cfgSmall, 2);
+  const w2 = generateWorld(cfgSmall, 2);
+  assert.equal(w1.sizeX, 1536);
+  assert.equal(w1.sizeZ, 1536);
+  assert.equal(w1.minX, -768);
+  assert.equal(w1.maxX, 767);
+  assert.deepEqual(w1.spawn, w2.spawn);
+  assert.equal(w1.climateOffsetX, w2.climateOffsetX);
+  assert.equal(w1.climateOffsetZ, w2.climateOffsetZ);
 
-  for (let z = 0; z < w1.sizeZ; z++) {
-    for (let x = 0; x < w1.sizeX; x++) {
-      assert.equal(getVoxel(w1, x, 0, z), VOXEL_BEDROCK);
+  const c1 = w1.chunks.get('0,0')!;
+  const c2 = w2.chunks.get('0,0')!;
+  assert.deepEqual(c1.data, c2.data);
+
+  for (const chunk of w1.chunks.values()) {
+    const bx = chunk.cx * CHUNK_SIZE;
+    const bz = chunk.cz * CHUNK_SIZE;
+    for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+        assert.equal(getVoxel(w1, bx + lx, 0, bz + lz), VOXEL_BEDROCK);
+      }
     }
   }
+
   const sx = Math.floor(w1.spawn.x);
   const sy = Math.floor(w1.spawn.y);
   const sz = Math.floor(w1.spawn.z);
   assert.equal(getVoxel(w1, sx, sy, sz), VOXEL_AIR);
   assert.equal(getVoxel(w1, sx, sy + 1, sz), VOXEL_AIR);
   assert.notEqual(getVoxel(w1, sx, sy - 1, sz), VOXEL_AIR);
+
+  const wMed = generateWorld({ ...cfgSmall, size: 'medium' }, 1);
+  assert.equal(wMed.sizeX, 3072);
+  assert.equal(wMed.sizeZ, 3072);
+  assert.equal(wMed.minX, -1536);
+  assert.equal(wMed.maxZ, 1535);
 });
 
-test('generateWorld includes caves, all 5 ores, all 4 structures, chests, and torches', () => {
-  const w = generateWorld({ seed: 777, biome: 'forest', size: 'small', caves: true, structures: true });
+test('climate noise produces rich multi-biome diversity across 3000m worlds', () => {
+  const seen = new Set<string>();
+  for (let z = -1500; z <= 1500; z += 48) {
+    for (let x = -1500; x <= 1500; x += 48) {
+      seen.add(getBiomeAt(99123, x, z));
+    }
+  }
+  assert.ok(seen.size >= 5, `Expected at least 5 distinct biomes across 3000m, got ${[...seen].join(', ')}`);
+});
+
+test('different seeds yield genuinely distinct climates and terrain heightmaps', () => {
+  const a = generateWorld({ seed: 4242, biome: 'random', size: 'medium', caves: true, structures: true }, 1);
+  const b = generateWorld({ seed: 4243, biome: 'random', size: 'medium', caves: true, structures: true }, 1);
+  assert.ok(
+    a.climateOffsetX !== b.climateOffsetX || a.climateOffsetZ !== b.climateOffsetZ,
+    'Nearby seeds should map to distinct climate regions',
+  );
+  let diffHeights = 0;
+  for (let z = -40; z <= 40; z += 4) {
+    for (let x = -40; x <= 40; x += 4) {
+      const ha = sampleTerrainColumn(a.config.seed, x, z, a.climateOffsetX, a.climateOffsetZ).height;
+      const hb = sampleTerrainColumn(b.config.seed, x, z, b.climateOffsetX, b.climateOffsetZ).height;
+      if (ha !== hb) diffHeights++;
+    }
+  }
+  assert.ok(diffHeights > 200, `Expected distinct heightmaps across seeds, got ${diffHeights} differing samples`);
+});
+
+test('streamed region includes caves, all 5 ores, and discoverable structures', () => {
+  const w = generateWorld({ seed: 777, biome: 'random', size: 'medium', caves: true, structures: true }, 4);
   const counts = new Map<number, number>();
   let undergroundAir = 0;
-  for (let y = 1; y < w.sizeY; y++) {
-    for (let z = 0; z < w.sizeZ; z++) {
-      for (let x = 0; x < w.sizeX; x++) {
-        const v = getVoxel(w, x, y, z);
-        counts.set(v, (counts.get(v) ?? 0) + 1);
-        if (v === VOXEL_AIR && y >= 2 && y <= 8 && x > 6 && x < w.sizeX - 6 && z > 6 && z < w.sizeZ - 6) {
-          undergroundAir++;
+  for (const chunk of w.chunks.values()) {
+    const bx = chunk.cx * CHUNK_SIZE;
+    const bz = chunk.cz * CHUNK_SIZE;
+    for (let y = 1; y < w.sizeY; y++) {
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+          const v = getVoxel(w, bx + lx, y, bz + lz);
+          counts.set(v, (counts.get(v) ?? 0) + 1);
+          if (v === VOXEL_AIR && y >= 2 && y <= 8) {
+            undergroundAir++;
+          }
         }
       }
     }
   }
-  assert.ok(undergroundAir > 80, `Expected real caves underground, got ${undergroundAir} air cells`);
-  for (const ore of ['coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'emerald_ore'] as const) {
+  assert.ok(undergroundAir > 100, `Expected real caves underground, got ${undergroundAir} air cells`);
+  for (const ore of ['coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore'] as const) {
     assert.ok((counts.get(BLOCK_TO_VOXEL[ore]) ?? 0) >= 6, `Missing ore ${ore}`);
   }
-  const kinds = new Set(w.structures.map((s) => s.kind));
-  assert.deepEqual([...kinds].sort(), ['mine', 'ruin', 'village', 'watchtower']);
-  assert.ok(w.chests.length >= 4);
-  assert.ok(w.torches.length >= 8);
+  const mtn = generateWorld({ seed: 777, biome: 'mountains', size: 'medium', caves: true, structures: true }, 3);
+  let emeralds = 0;
+  for (const chunk of mtn.chunks.values()) {
+    for (let i = 0; i < chunk.data.length; i++) {
+      if (chunk.data[i] === BLOCK_TO_VOXEL.emerald_ore) emeralds++;
+    }
+  }
+  assert.ok(emeralds >= 4, `Expected emerald_ore in mountains biome, got ${emeralds}`);
+  const landmark = findNearestStructure(w, w.spawn.x, w.spawn.z, 320);
+  assert.ok(landmark, 'Expected at least one structure within 320m');
+});
+
+test('chunk eviction and reload preserve player edits including negative coordinates and beds', () => {
+  const w = generateWorld({ seed: 303, biome: 'plains', size: 'medium', caves: false, structures: false }, 2);
+  ensureChunksAround(w, -20, -20, 1);
+  applyWorldEdits(w, {
+    '-20,18,-20': VOXEL_BED,
+    '-19,18,-20': VOXEL_TORCH,
+    '-20,0,-20': VOXEL_AIR, // bedrock must stay protected
+  });
+  assert.equal(getVoxel(w, -20, 18, -20), VOXEL_BED);
+  assert.equal(getVoxel(w, -19, 18, -20), VOXEL_TORCH);
+  assert.equal(getVoxel(w, -20, 0, -20), VOXEL_BEDROCK);
+
+  // Move far away to evict (-2, -2), then return
+  const evicted = evictFarChunks(w, 400, 400, 2);
+  assert.equal(evicted, true);
+  assert.equal(w.chunks.size, 0);
+
+  ensureChunksAround(w, -20, -20, 1);
+  assert.equal(getVoxel(w, -20, 18, -20), VOXEL_BED);
+  assert.equal(getVoxel(w, -19, 18, -20), VOXEL_TORCH);
+  assert.equal(getVoxel(w, -20, 0, -20), VOXEL_BEDROCK);
 });
 
 test('raycastVoxel hits ground directly beneath spawn with +Y normal', () => {
-  const w = generateWorld({ seed: 101, biome: 'plains', size: 'small', caves: true, structures: true });
+  const w = generateWorld({ seed: 101, biome: 'plains', size: 'small', caves: true, structures: true }, 2);
   const hit = raycastVoxel(w, w.spawn.x, w.spawn.y + 1.5, w.spawn.z, 0, -1, 0, 5);
   assert.ok(hit);
   assert.equal(hit.ny, 1);
   assert.equal(hit.y, Math.floor(w.spawn.y) - 1);
 });
 
-test('moveWithCollisions stops player falling through solid ground and keeps bedrock on edits', () => {
-  const w = generateWorld({ seed: 202, biome: 'mountains', size: 'small', caves: false, structures: false });
-  const res = moveWithCollisions(w, w.spawn.x, w.spawn.y, w.spawn.z, 0, -1.2, 0, -8, 0.3, 1.75, true);
+test('moveWithCollisions grounds player and steps up 1 block only when headroom is clear', () => {
+  const w = generateWorld({ seed: 202, biome: 'plains', size: 'small', caves: false, structures: false }, 2);
+  const res = moveWithCollisions(w, w.spawn.x, w.spawn.y, w.spawn.z, 0, -1.2, 0, -8, 0.3, 1.72, true);
   assert.equal(res.grounded, true);
   assert.equal(res.vy, 0);
   assert.ok(res.y >= Math.floor(w.spawn.y) - 0.01);
 
-  setVoxel(w, 10, 10, 10, VOXEL_AIR);
-  applyWorldEdits(w, { '10,10,10': VOXEL_TORCH, '10,0,10': VOXEL_AIR });
-  assert.equal(getVoxel(w, 10, 10, 10), VOXEL_TORCH);
-  assert.equal(getVoxel(w, 10, 0, 10), VOXEL_BEDROCK);
+  // Build isolated flat test platform at y = 22 with a 1-block step at x = 4
+  for (let y = 22; y <= 27; y++) {
+    for (let z = 2; z <= 6; z++) {
+      for (let x = 2; x <= 6; x++) {
+        setVoxel(w, x, y, z, y === 22 ? BLOCK_TO_VOXEL.stone : VOXEL_AIR);
+      }
+    }
+  }
+  setVoxel(w, 4, 23, 4, BLOCK_TO_VOXEL.stone);
+
+  const stepOk = moveWithCollisions(w, 3.55, 23.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
+  assert.equal(stepOk.steppedUp, true);
+  assert.ok(stepOk.y >= 24.0);
+
+  // Add low ceiling blocking headroom above step
+  setVoxel(w, 3, 25, 4, BLOCK_TO_VOXEL.stone);
+  setVoxel(w, 4, 25, 4, BLOCK_TO_VOXEL.stone);
+  const stepBlocked = moveWithCollisions(w, 3.55, 23.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
+  assert.equal(stepBlocked.steppedUp, false);
+  assert.equal(stepBlocked.hitWall, true);
+});
+
+test('survival starts empty-handed, while bed is craftable, placeable, and drops itself', () => {
+  const surv = createStarterInventory('survival');
+  assert.equal(surv.hotbar.length, 9);
+  assert.ok(surv.hotbar.every((s) => s === null), 'Survival hotbar should start completely empty');
+  assert.equal(surv.bag.length, 0, 'Survival bag should start completely empty');
+
+  const creative = createStarterInventory('creative');
+  assert.ok(countItem(creative.hotbar, creative.bag, 'bed') > 0, 'Creative kit should include bed');
+
+  const bedRecipe = CRAFT_RECIPES.find((r) => r.out.id === 'bed');
+  assert.ok(bedRecipe, 'Bed crafting recipe must exist');
+  assert.equal(craftRecipe(bedRecipe, surv.hotbar, surv.bag, 'survival'), false);
+  surv.bag.push({ id: 'oak_plank', count: 3 }, { id: 'leaves', count: 3 });
+  assert.equal(craftRecipe(bedRecipe, surv.hotbar, surv.bag, 'survival'), true);
+  assert.equal(countItem(surv.hotbar, surv.bag, 'bed'), 1);
+  assert.equal(voxelDropItem(VOXEL_BED), 'bed');
+  assert.equal(isPlaceableItem('bed'), true);
+  assert.ok(getBlockBreakTime(VOXEL_BED, null, 'survival') > 0);
+
+  const rec = createWorldRecord({
+    name: 'Hang Rồng',
+    seedText: 'rong-99',
+    mode: 'survival',
+    biome: 'random',
+    size: 'medium',
+    caves: true,
+    structures: true,
+  });
+  assert.equal(rec.name, 'Hang Rồng');
+  assert.equal(rec.bedSpawn, null);
+  assert.ok(rec.hotbar.every((s) => s === null));
 });
 
 test('crafting consumes ingredients in survival and tool tiers speed up mining', () => {
@@ -104,40 +246,16 @@ test('crafting consumes ingredients in survival and tool tiers speed up mining',
   const plankRecipe = CRAFT_RECIPES.find((r) => r.key === 'plank_oak')!;
   assert.equal(craftRecipe(plankRecipe, inv.hotbar, inv.bag, 'survival'), false);
   inv.bag.push({ id: 'oak_log', count: 2 });
-  const before = countItem(inv.hotbar, inv.bag, 'oak_plank');
   assert.equal(craftRecipe(plankRecipe, inv.hotbar, inv.bag, 'survival'), true);
-  assert.equal(countItem(inv.hotbar, inv.bag, 'oak_plank'), before + 4);
+  assert.equal(countItem(inv.hotbar, inv.bag, 'oak_plank'), 4);
   assert.equal(countItem(inv.hotbar, inv.bag, 'oak_log'), 1);
 
   const handTime = getBlockBreakTime(BLOCK_TO_VOXEL.stone, null, 'survival');
   const diamondTime = getBlockBreakTime(BLOCK_TO_VOXEL.stone, { id: 'pickaxe', tier: 'diamond', count: 1 }, 'survival');
   assert.ok(diamondTime < handTime * 0.3);
-
-  const rec = createWorldRecord({
-    name: 'Hang Rồng',
-    seedText: 'rong-99',
-    mode: 'survival',
-    biome: 'forest',
-    size: 'small',
-    caves: true,
-    structures: true,
-  });
-  assert.equal(rec.name, 'Hang Rồng');
-  assert.equal(rec.hotbar.length, 9);
 });
 
-test('different seeds produce different spawn and landmark coordinates', () => {
-  const a = generateWorld({ seed: 11111, biome: 'plains', size: 'small', caves: true, structures: true });
-  const b = generateWorld({ seed: 98765, biome: 'plains', size: 'small', caves: true, structures: true });
-  const spawnDist = Math.hypot(a.spawn.x - b.spawn.x, a.spawn.z - b.spawn.z);
-  const vilA = a.structures.find((s) => s.kind === 'village')!;
-  const vilB = b.structures.find((s) => s.kind === 'village')!;
-  const vilDist = Math.hypot(vilA.x - vilB.x, vilA.z - vilB.z);
-  assert.ok(spawnDist > 2 || vilDist > 2, `Expected different layouts across seeds, got spawn=${spawnDist}, vil=${vilDist}`);
-});
-
-test('furnace smelting progresses with fuel and outputs smelted items', async () => {
-  const { createInitialFurnaceState, stepFurnace } = await import('./survivalState');
+test('furnace smelting progresses with fuel and outputs smelted items', () => {
   const st = createInitialFurnaceState();
   st.recipeKey = 'cobble_stone';
   st.queuedCount = 2;
@@ -154,24 +272,22 @@ test('furnace smelting progresses with fuel and outputs smelted items', async ()
   assert.equal(st.queuedCount, 1);
   assert.equal(st.fuelUnits, 0);
 
-  // Without remaining fuel, smelting pauses safely
   const r3 = stepFurnace(st, 5);
   assert.equal(r3.completed, false);
   assert.equal(st.outputCount, 1);
 });
 
 test('computeLightLevel enforces day sky, night darkness, and torch glow', () => {
-  const w = generateWorld({ seed: 55123, biome: 'plains', size: 'small', caves: true, structures: true });
+  const w = generateWorld({ seed: 55123, biome: 'plains', size: 'small', caves: true, structures: true }, 2);
   const sx = Math.floor(w.spawn.x);
   const sy = Math.floor(w.spawn.y);
   const sz = Math.floor(w.spawn.z);
   assert.equal(computeLightLevel(w, sx, sy, sz, false), 15);
   assert.equal(computeLightLevel(w, sx, sy, sz, true), 0);
 
-  if (w.torches.length > 0) {
-    const t = w.torches[0];
-    assert.ok(computeLightLevel(w, t.x, t.y, t.z, true) >= 12);
-  }
+  setVoxel(w, sx + 1, sy, sz, VOXEL_TORCH);
+  w.torches.push({ x: sx + 1, y: sy, z: sz });
+  assert.ok(computeLightLevel(w, sx, sy, sz, true) >= 12);
 });
 
 test('generateWorld never spawns hostiles in daylight or animals on roofs', () => {
@@ -181,7 +297,7 @@ test('generateWorld never spawns hostiles in daylight or animals on roofs', () =
     BLOCK_TO_VOXEL.stone_brick,
   ]);
   for (const seed of [1001, 2002, 3003]) {
-    const w = generateWorld({ seed, biome: 'plains', size: 'small', caves: true, structures: true });
+    const w = generateWorld({ seed, biome: 'random', size: 'medium', caves: true, structures: true }, 3);
     for (const m of w.mobSpawns) {
       const ix = Math.floor(m.x);
       const iy = Math.floor(m.y);
@@ -209,16 +325,6 @@ test('generateWorld never spawns hostiles in daylight or animals on roofs', () =
   }
 });
 
-test('different seeds generate meaningfully distinct terrain heightmaps', () => {
-  const a = generateWorld({ seed: 4242, biome: 'plains', size: 'small', caves: true, structures: true });
-  const b = generateWorld({ seed: 987654, biome: 'plains', size: 'small', caves: true, structures: true });
-  let diffCells = 0;
-  for (let i = 0; i < a.data.length; i++) {
-    if (a.data[i] !== b.data[i]) diffCells++;
-  }
-  assert.ok(diffCells > 2000, `Expected genuinely distinct maps across seeds, got ${diffCells} differing voxels`);
-});
-
 test('tool durability decreases and breaks at zero, and preferred tool speeds up mining', () => {
   const pick = createToolSlot('pickaxe', 'wood');
   assert.equal(pick.durability, 60);
@@ -234,4 +340,3 @@ test('tool durability decreases and breaks at zero, and preferred tool speeds up
   const withShovel = getBlockBreakTime(stone, createToolSlot('shovel', 'stone'), 'survival');
   assert.ok(withPick < withShovel * 0.4, `Expected pickaxe (${withPick}) far faster than shovel (${withShovel}) on stone`);
 });
-

@@ -49,9 +49,9 @@ test('block & unified catalog contain 24 blocks, 8 NPCs, 4 tools (5 tiers), 5 it
   assert.equal(NPC_LIST.length, 8);
   assert.equal(TOOL_LIST.length, 4);
   assert.equal(TOOL_TIERS.length, 5);
-  assert.equal(ITEM_LIST.length, 5);
-  assert.equal(ALL_ASSETS.length, 41);
-  assert.equal(new Set(ALL_ASSETS.map((a) => a.id)).size, 41);
+  assert.equal(ITEM_LIST.length, 6);
+  assert.equal(ALL_ASSETS.length, 42);
+  assert.equal(new Set(ALL_ASSETS.map((a) => a.id)).size, 42);
   assert.equal(getToolDisplayName('pickaxe', 'stone'), 'Cúp Đá');
   assert.equal(getToolDisplayName('axe', 'wood'), 'Rìu Gỗ');
   assert.equal(getToolDisplayName('sword', 'gold'), 'Kiếm Vàng');
