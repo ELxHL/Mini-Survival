@@ -357,19 +357,40 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
   const cz = Math.floor(sizeZ / 2);
   const heightMap = new Int16Array(sizeX * sizeZ);
 
-  // Key landmark anchor coordinates (relative to world center) so spawn ALWAYS frames a rich vista!
-  const spawnX = cx;
-  const spawnZ = Math.min(sizeZ - 8, cz + 11);
-  const villageX = cx - 8;
-  const villageZ = cz - 2;
-  const caveHillX = cx + 7;
-  const caveHillZ = cz - 7;
-  const towerX = cx - 10;
-  const towerZ = Math.max(8, cz - 14);
-  const ruinX = Math.min(sizeX - 8, cx + 11);
-  const ruinZ = cz + 5;
-  const lakeX = cx - 1;
-  const lakeZ = cz + 4;
+  // Seed-rotated landmark placement so every seed produces a genuinely different map layout & spawn!
+  const rot = rng() * Math.PI * 2;
+  const pickPolar = (
+    offsetAngle: number,
+    minR: number,
+    maxR: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+  ): [number, number] => {
+    const a = rot + offsetAngle + (rng() - 0.5) * 0.42;
+    const r = minR + rng() * (maxR - minR);
+    return [
+      Math.max(minX, Math.min(maxX, Math.round(cx + Math.cos(a) * r))),
+      Math.max(minZ, Math.min(maxZ, Math.round(cz + Math.sin(a) * r))),
+    ];
+  };
+
+  const scaleR = sizeX / 44;
+  const [spawnX, spawnZ] = pickPolar(Math.PI * 0.5, 9 * scaleR, 12.5 * scaleR, 8, sizeX - 9, 8, sizeZ - 9);
+  const [villageX, villageZ] = pickPolar(-Math.PI * 0.72, 6 * scaleR, 10 * scaleR, 8, sizeX - 9, 8, sizeZ - 9);
+  const [caveHillX, caveHillZ] = pickPolar(-Math.PI * 0.25, 6 * scaleR, 10 * scaleR, 8, sizeX - 9, 17, sizeZ - 11);
+  const [towerX, towerZ] = pickPolar(-Math.PI * 0.98, 10 * scaleR, 14 * scaleR, 7, sizeX - 8, 7, sizeZ - 8);
+  const [ruinX, ruinZ] = pickPolar(Math.PI * 0.12, 9 * scaleR, 13 * scaleR, 7, sizeX - 8, 7, sizeZ - 8);
+  const [lakeX, lakeZ] = [
+    Math.max(9, Math.min(sizeX - 10, Math.round(cx + (rng() - 0.5) * 5))),
+    Math.max(9, Math.min(sizeZ - 10, Math.round(cz + (rng() - 0.5) * 5))),
+  ];
+
+  // Blacksmith / smelter shed offset cleanly beside main village cottage
+  const forgeSideX = villageX <= cx ? 7 : -7;
+  const forgeX = Math.max(7, Math.min(sizeX - 8, villageX + forgeSideX));
+  const forgeZ = Math.max(7, Math.min(sizeZ - 8, villageZ + (rng() < 0.5 ? 2 : -1)));
 
   const baseH = config.biome === 'mountains' ? 12.2 : config.biome === 'forest' ? 11.4 : 11.0;
   const ampH = config.biome === 'mountains' ? 11.0 : config.biome === 'forest' ? 5.6 : 4.2;
@@ -384,11 +405,26 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
           : 0;
       let h = baseH + (n - 0.45) * ampH + ridge;
 
-      // Gently shape a welcoming meadow at spawn
+      // Gently shape an elevated scenic meadow at spawn facing out across the world
       const dSpawn = Math.hypot(x - spawnX, z - spawnZ);
-      if (dSpawn < 7) {
-        const t = smooth(1 - dSpawn / 7);
-        h = h * (1 - t) + 11.8 * t;
+      const spawnBaseY = config.biome === 'mountains' ? 13.6 : 12.2;
+      if (dSpawn < 7.5) {
+        const t = smooth(1 - dSpawn / 7.5);
+        h = h * (1 - t) + spawnBaseY * t;
+      }
+
+      // Gently lower any tall ridge directly between spawn and the vista center so spawn never stares at a dirt wall
+      const vx0 = (villageX + lakeX) * 0.5;
+      const vz0 = (villageZ + lakeZ) * 0.5;
+      const segDx = vx0 - spawnX;
+      const segDz = vz0 - spawnZ;
+      const segLen2 = Math.max(1, segDx * segDx + segDz * segDz);
+      const proj = Math.max(0, Math.min(1, ((x - spawnX) * segDx + (z - spawnZ) * segDz) / segLen2));
+      const perp = Math.hypot(x - (spawnX + segDx * proj), z - (spawnZ + segDz * proj));
+      if (perp < 4.5 && proj > 0.05 && proj < 0.95) {
+        const ct = smooth(1 - perp / 4.5) * 0.82;
+        const maxCorridorH = spawnBaseY - 0.6;
+        if (h > maxCorridorH) h = h * (1 - ct) + maxCorridorH * ct;
       }
 
       // Gently carve a scenic crystal lake between spawn and village/mine
@@ -398,11 +434,16 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
         h = h * (1 - t) + (waterLevel - 2.3) * t;
       }
 
-      // Level pad for village cabin
+      // Level pad for village cluster (main cottage + blacksmith shed)
       if (config.structures) {
         const dVil = Math.hypot(x - villageX, z - villageZ);
         if (dVil < 6.8) {
           const t = smooth(1 - dVil / 6.8);
+          h = h * (1 - t) + 12.0 * t;
+        }
+        const dForge = Math.hypot(x - forgeX, z - forgeZ);
+        if (dForge < 5.2) {
+          const t = smooth(1 - dForge / 5.2);
           h = h * (1 - t) + 12.0 * t;
         }
         const dTow = Math.hypot(x - towerX, z - towerZ);
@@ -688,6 +729,58 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
         z: mouthZ + 1,
       });
     }
+
+    // 3b. Two extra randomized surface cave entrances sloping underground with wall torches & ores
+    for (let ci = 0; ci < 2; ci++) {
+      let ex = 0;
+      let ez = 0;
+      let found = false;
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const tx = 7 + Math.floor(rng() * (sizeX - 14));
+        const tz = 7 + Math.floor(rng() * (sizeZ - 14));
+        if (Math.hypot(tx - spawnX, tz - spawnZ) < 8) continue;
+        if (Math.hypot(tx - villageX, tz - villageZ) < 9) continue;
+        if (Math.hypot(tx - lakeX, tz - lakeZ) < 6.5) continue;
+        if (Math.hypot(tx - caveHillX, tz - caveHillZ) < 10) continue;
+        const sy = heightMap[tz * sizeX + tx];
+        if (sy >= waterLevel + 2) {
+          ex = tx;
+          ez = tz;
+          found = true;
+          break;
+        }
+      }
+      if (!found) continue;
+      const dirA = rng() * Math.PI * 2;
+      const cdx = Math.cos(dirA);
+      const cdz = Math.sin(dirA);
+      const startY = Math.max(waterLevel + 2, heightMap[ez * sizeX + ex]);
+      for (let s = 0; s < 10; s++) {
+        const px = ex + cdx * s * 1.15;
+        const pz = ez + cdz * s * 1.15;
+        const py = startY - s * 0.72;
+        if (py < 3 || px < 4 || px > sizeX - 5 || pz < 4 || pz > sizeZ - 5) break;
+        carveSphere(px, py, pz, s < 2 ? 1.8 : 2.15);
+        if (s === 2 || s === 7) {
+          const tx = Math.round(px);
+          const ty = Math.max(2, Math.round(py) - 1);
+          const tz = Math.round(pz);
+          if (inWorldBounds(world, tx, ty, tz) && getVoxel(world, tx, ty, tz) === V.AIR) {
+            setVoxel(world, tx, ty, tz, V.TORCH);
+          }
+        }
+      }
+      // Sprinkle visible coal/iron veins near cave wall
+      const opx = Math.max(3, Math.min(sizeX - 4, Math.round(ex + cdx * 6 + cdz * 2)));
+      const opz = Math.max(3, Math.min(sizeZ - 4, Math.round(ez + cdz * 6 - cdx * 2)));
+      const opy = Math.max(3, Math.min(startY - 3, sizeY - 5));
+      if (inWorldBounds(world, opx, opy, opz)) {
+        setVoxel(world, opx, opy, opz, ci === 0 ? V.IRON_ORE : V.COAL_ORE);
+        if (inWorldBounds(world, opx, opy + 1, opz)) {
+          setVoxel(world, opx, opy + 1, opz, ci === 0 ? V.COAL_ORE : V.GOLD_ORE);
+        }
+      }
+    }
   }
 
   // 4. Surface Structures (Village Cabin, Stone Watchtower, Ancient Ruin)
@@ -748,11 +841,66 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
     setVoxel(world, villageX + 1, vy + 1, villageZ + 3, V.PUMPKIN);
     world.structures.push({
       kind: 'village',
-      label: 'Nhà Dân Làng',
+      label: 'Làng Dân Làng',
       x: villageX,
       y: vy + 1,
       z: villageZ + 3,
     });
+
+    // 4a-ii. Village Blacksmith / Smelter Shed with forge furnace, chest & glowing torch path
+    fillFoundation(forgeX - 2, forgeX + 2, forgeZ - 2, forgeZ + 2, vy, V.COBBLE);
+    for (let y = 1; y <= 3; y++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          const isBack = dz === -2;
+          const isSide = Math.abs(dx) === 2 && dz <= 0;
+          const isPost = Math.abs(dx) === 2 && dz === 2;
+          if (!isBack && !isSide && !isPost) continue;
+          if (isPost || (isBack && Math.abs(dx) === 2)) {
+            setVoxel(world, forgeX + dx, vy + y, forgeZ + dz, V.OAK_LOG);
+          } else {
+            setVoxel(world, forgeX + dx, vy + y, forgeZ + dz, V.COBBLE);
+          }
+        }
+      }
+    }
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        setVoxel(world, forgeX + dx, vy + 4, forgeZ + dz, Math.abs(dx) === 2 || Math.abs(dz) === 2 ? V.OAK_PLANK : V.STONE_BRICK);
+      }
+    }
+    setVoxel(world, forgeX - 1, vy + 1, forgeZ - 1, V.FURNACE);
+    setVoxel(world, forgeX, vy + 1, forgeZ - 1, V.FURNACE);
+    setVoxel(world, forgeX + 1, vy + 1, forgeZ - 1, V.CRAFTING);
+    setVoxel(world, forgeX + 1, vy + 1, forgeZ + 1, V.CHEST);
+    setVoxel(world, forgeX - 1, vy + 1, forgeZ, V.IRON_ORE);
+    setVoxel(world, forgeX - 2, vy + 2, forgeZ + 2, V.TORCH);
+    setVoxel(world, forgeX + 2, vy + 2, forgeZ + 2, V.TORCH);
+
+    // Cobblestone lane & wooden torch lamp posts linking the cottage and blacksmith
+    const laneSteps = 8;
+    for (let i = 0; i <= laneSteps; i++) {
+      const lx = Math.round(villageX + (forgeX - villageX) * (i / laneSteps));
+      const lz = Math.round(villageZ + 3 + (forgeZ + 3 - (villageZ + 3)) * (i / laneSteps));
+      if (inWorldBounds(world, lx, vy, lz)) {
+        setVoxel(world, lx, vy, lz, i % 2 === 0 ? V.COBBLE : V.STONE_BRICK);
+        if (i === 4 && inWorldBounds(world, lx, vy + 3, lz + 1)) {
+          setVoxel(world, lx, vy, lz + 1, V.COBBLE);
+          setVoxel(world, lx, vy + 1, lz + 1, V.OAK_LOG);
+          setVoxel(world, lx, vy + 2, lz + 1, V.OAK_LOG);
+          setVoxel(world, lx, vy + 3, lz + 1, V.TORCH);
+        }
+      }
+    }
+    // Village front yard lamp post
+    const lampX = Math.max(4, Math.min(sizeX - 5, villageX - 3));
+    const lampZ = Math.max(4, Math.min(sizeZ - 5, villageZ + 4));
+    const lampY = findSurfaceY(world, lampX, lampZ);
+    if (lampY > waterLevel && lampY + 3 < sizeY - 2) {
+      setVoxel(world, lampX, lampY + 1, lampZ, V.OAK_LOG);
+      setVoxel(world, lampX, lampY + 2, lampZ, V.OAK_LOG);
+      setVoxel(world, lampX, lampY + 3, lampZ, V.TORCH);
+    }
 
     // 4b. Tall Stone Watchtower (5x5, 9 blocks tall — unmistakable skyline landmark!)
     const ty = Math.max(waterLevel + 3, 14);
@@ -899,21 +1047,24 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
     }
   }
 
-  // 7. Safe scenic spawn facing slightly north toward the lake, village, watchtower & mine entrance!
+  // 7. Safe scenic spawn oriented directly toward the village/lake vista for this seed
   const spawnSurf = findSurfaceY(world, spawnX, spawnZ);
   for (let y = spawnSurf + 1; y <= spawnSurf + 4; y++) {
     setVoxel(world, spawnX, y, spawnZ, V.AIR);
   }
+  const vistaX = (villageX + lakeX) * 0.5;
+  const vistaZ = (villageZ + lakeZ) * 0.5;
+  const spawnYaw = Math.atan2(-(vistaX - spawnX), -(vistaZ - spawnZ));
   world.spawn = {
     x: spawnX + 0.5,
     y: spawnSurf + 1.05,
     z: spawnZ + 0.5,
-    yaw: 0.14, // Slightly looking toward the village + cave mouth vista (-Z forward)
+    yaw: spawnYaw,
   };
   world.panoramaCenter = {
-    x: cx - 1,
+    x: Math.round((villageX + caveHillX + lakeX) / 3),
     y: Math.max(13, spawnSurf + 2),
-    z: cz - 2,
+    z: Math.round((villageZ + caveHillZ + lakeZ) / 3),
   };
 
   // 8. Curated initial living NPCs & mobs (friendly near spawn/village, hostiles further away/in caves!)
@@ -962,6 +1113,7 @@ export function generateWorld(config: WorldConfig): VoxelWorld {
 
   if (config.structures) {
     trySpawnMob('villager', villageX + 2, villageZ + 4, false);
+    trySpawnMob('villager', forgeX, forgeZ + 3, false);
   }
   trySpawnMob('sheep', spawnX - 4, spawnZ - 3, false);
   trySpawnMob('sheep', cx + 4, cz + 2, false);

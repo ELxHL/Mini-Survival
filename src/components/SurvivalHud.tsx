@@ -4,14 +4,18 @@ import {
   Backpack,
   Eye,
   Feather,
+  Flame,
   Hammer,
   Maximize2,
   Minimize2,
+  Moon,
   Pause,
   Pickaxe,
   Play,
   RotateCcw,
   Settings,
+  Sun,
+  Sunrise,
   User,
   Volume2,
   VolumeX,
@@ -24,7 +28,9 @@ import {
   canCraftRecipe,
   countItem,
   CRAFT_RECIPES,
+  FUEL_VALUES,
   getSlotDisplayName,
+  SMELT_RECIPES,
 } from '../game/survivalState';
 import { AssetIcon } from './AssetIcons';
 import { useTvSpatialNav } from './MenuScreens';
@@ -86,6 +92,8 @@ interface SurvivalHudProps {
   onSelectSlot: (idx: number) => void;
   onToggleCamera: () => void;
   onOpenBag: () => void;
+  onOpenFurnace: () => void;
+  onRestMorning: () => void;
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -106,6 +114,8 @@ export function SurvivalHud({
   onSelectSlot,
   onToggleCamera,
   onOpenBag,
+  onOpenFurnace,
+  onRestMorning,
   onToggleFullscreen,
   onToggleMute,
   onPause,
@@ -190,12 +200,24 @@ export function SurvivalHud({
       <div className="fixed inset-0 z-20 pointer-events-none safe-pad flex flex-col justify-between">
         {/* Top Row: minimal shadowed stats left + compact square icon buttons right */}
         <div className="flex items-start justify-between gap-2">
-          <div className="text-[#faf5e6] hud-text-shadow leading-tight">
-            <div className="font-display text-xs md:text-sm font-bold tracking-tight">
-              Ngày {hud.dayCount} · {hud.timeLabel}
+          <div className="rounded-md bg-[#101613]/68 border border-[#f2e8d2]/18 px-2.5 py-1 text-[#faf5e6] leading-tight">
+            <div className="font-display text-xs md:text-sm font-bold tracking-tight flex items-center gap-1">
+              {hud.isNight ? (
+                <Moon className="w-3.5 h-3.5 text-[#b5cef7] shrink-0" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-[#ffd56b] shrink-0" />
+              )}
+              <span>
+                Ngày {hud.dayCount} · {hud.timeLabel}
+              </span>
             </div>
             <div className="font-mono text-[10px] md:text-xs text-[#f0e8d4] tabular-nums">
               {hud.compassLabel} · Y {hud.coords.y}
+              {hud.nearestLandmark && (
+                <span className="text-[#ffd973]">
+                  {' '}· {hud.nearestLandmark.arrow} {hud.nearestLandmark.label} {hud.nearestLandmark.dist}m
+                </span>
+              )}
             </div>
           </div>
 
@@ -210,6 +232,21 @@ export function SurvivalHud({
           )}
 
           <div className="pointer-events-auto flex items-center gap-1.5">
+            {hud.isNight && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Ngủ qua đêm đến sáng"
+                title="Ngủ qua đêm"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onRestMorning();
+                }}
+                className="mc-btn-amber w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center"
+              >
+                <Sunrise className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               tabIndex={-1}
@@ -226,6 +263,21 @@ export function SurvivalHud({
               ) : (
                 <Eye className="w-4 h-4" />
               )}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Mở lò nung"
+              title="Lò nung"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenFurnace();
+              }}
+              className={`relative w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center ${
+                hud.furnace.queuedCount > 0 || hud.furnace.outputCount > 0 ? 'mc-btn-amber' : 'mc-btn'
+              }`}
+            >
+              <Flame className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -522,23 +574,27 @@ export function SurvivalHud({
 
 interface BagCraftingModalProps {
   hud: HudSnapshot;
+  modalMode?: 'bag' | 'crafting';
   onSelectSlot: (idx: number) => void;
   onEquipBagItem: (bagIndex: number) => void;
   onEquipCreativeAsset: (id: AssetId, tier?: ToolTier) => void;
   onCraft: (recipeKey: string) => void;
+  onOpenFurnace: () => void;
   onClose: () => void;
 }
 
 export function BagCraftingModal({
   hud,
+  modalMode = 'bag',
   onSelectSlot,
   onEquipBagItem,
   onEquipCreativeAsset,
   onCraft,
+  onOpenFurnace,
   onClose,
 }: BagCraftingModalProps) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [group, setGroup] = useState<'basic' | 'tool' | 'build'>('basic');
+  const [group, setGroup] = useState<'basic' | 'tool' | 'build'>(modalMode === 'crafting' ? 'tool' : 'basic');
   const [creativeTab, setCreativeTab] = useState<'block' | 'gear'>('block');
   useTvSpatialNav(ref, true, onClose);
 
@@ -560,18 +616,32 @@ export function BagCraftingModal({
         aria-labelledby="bag-heading"
         className="mc-panel rounded-lg w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
       >
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#f2e8d2]/14">
-          <h2 id="bag-heading" className="font-display text-base sm:text-lg font-bold text-[#faf5e6]">
-            {hud.mode === 'creative' ? 'Kho sáng tạo & Chế tạo' : 'Túi đồ & Chế tạo'}
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#f2e8d2]/14">
+          <h2 id="bag-heading" className="font-display text-base sm:text-lg font-bold text-[#faf5e6] truncate">
+            {modalMode === 'crafting'
+              ? 'Bàn Chế Tạo'
+              : hud.mode === 'creative'
+                ? 'Kho sáng tạo & Chế tạo'
+                : 'Túi đồ & Chế tạo'}
           </h2>
-          <button
-            type="button"
-            aria-label="Đóng túi đồ"
-            onClick={onClose}
-            className="mc-btn w-8 h-8 rounded-md flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenFurnace}
+              className="mc-btn-amber h-8 px-2.5 rounded-md text-xs font-bold flex items-center gap-1 whitespace-nowrap"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>Lò nung</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Đóng túi đồ"
+              onClick={onClose}
+              className="mc-btn w-8 h-8 rounded-md flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 min-h-0 flex-1 overflow-hidden">
@@ -746,6 +816,207 @@ export function BagCraftingModal({
   );
 }
 
+interface FurnaceModalProps {
+  hud: HudSnapshot;
+  onAddFuel: (id: AssetId) => void;
+  onStartSmelt: (recipeKey: string) => void;
+  onCollect: () => void;
+  onOpenCrafting: () => void;
+  onClose: () => void;
+}
+
+export function FurnaceModal({
+  hud,
+  onAddFuel,
+  onStartSmelt,
+  onCollect,
+  onOpenCrafting,
+  onClose,
+}: FurnaceModalProps) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useTvSpatialNav(ref, true, onClose);
+  const f = hud.furnace;
+  const activeRecipe = SMELT_RECIPES.find((r) => r.key === f.recipeKey) ?? null;
+  const pct = Math.round(Math.max(0, Math.min(1, f.progress)) * 100);
+  const fuelItems: AssetId[] = ['coal_ore', 'oak_log', 'birch_log', 'oak_plank'];
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad bg-[#081016]/68">
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="furnace-heading"
+        className="mc-panel rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#f2e8d2]/14">
+          <div className="flex items-center gap-2 min-w-0">
+            <Flame className="w-4 h-4 text-[#ff9f42] shrink-0" />
+            <h2 id="furnace-heading" className="font-display text-base sm:text-lg font-bold text-[#faf5e6] truncate">
+              Lò Nung
+            </h2>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenCrafting}
+              className="mc-btn h-8 px-2.5 rounded-md text-xs font-bold whitespace-nowrap"
+            >
+              Bàn Chế Tạo
+            </button>
+            <button
+              type="button"
+              aria-label="Đóng lò nung"
+              onClick={onClose}
+              className="mc-btn w-8 h-8 rounded-md flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 min-h-0 flex-1 overflow-hidden">
+          {/* Left: Smelt status + Fuel */}
+          <div className="flex flex-col gap-3 bg-[#141915] border border-[#3e463d] rounded-md p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col items-center gap-1">
+                <div className="mc-slot w-12 h-12 rounded-sm flex items-center justify-center relative">
+                  {activeRecipe && <AssetIcon id={activeRecipe.inputId} className="w-8 h-8" />}
+                  {f.queuedCount > 0 && (
+                    <span className="absolute bottom-0 right-1 font-mono text-[10px] font-bold text-[#faf7ef] hud-text-shadow">
+                      {f.queuedCount}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] text-[#b8b09d]">Nguyên liệu</span>
+              </div>
+
+              <div className="flex-1 flex flex-col items-center gap-1 px-1">
+                <div
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Tiến độ nung ${pct}%`}
+                  className="w-full h-3 rounded-sm bg-[#1a201b] border border-[#4a5248] p-0.5 flex items-center gap-0.5"
+                >
+                  {Array.from({ length: 10 }, (_, idx) => (
+                    <div
+                      key={idx}
+                      className={`h-full flex-1 rounded-[1px] transition-colors duration-150 ${
+                        pct >= (idx + 1) * 10 ? 'bg-[#f49d37]' : 'bg-[#2a332c]'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="font-mono text-[11px] font-bold text-[#f4c14b] tabular-nums">
+                  {f.queuedCount > 0 ? (f.fuelUnits > 0 ? `${pct}%` : 'Cần nhiên liệu') : 'Đang chờ'}
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center gap-1">
+                <div className="mc-slot w-12 h-12 rounded-sm flex items-center justify-center relative">
+                  {f.outputId && f.outputCount > 0 && <AssetIcon id={f.outputId} className="w-8 h-8" />}
+                  {f.outputCount > 0 && (
+                    <span className="absolute bottom-0 right-1 font-mono text-[10px] font-bold text-[#faf7ef] hud-text-shadow">
+                      {f.outputCount}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] text-[#b8b09d]">Thành phẩm</span>
+              </div>
+            </div>
+
+            {f.outputId && f.outputCount > 0 && (
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={onCollect}
+                className="mc-btn-primary h-9 rounded-md text-xs font-bold"
+              >
+                Nhận {f.outputCount} {ASSET_MAP[f.outputId].shortName}
+              </button>
+            )}
+
+            <div className="border-t border-[#3e463d] pt-2.5">
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-bold text-[#e6decb]">Nhiên liệu</span>
+                <span className="font-mono text-[#ff9f42] font-bold tabular-nums">{f.fuelUnits} lửa</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {fuelItems.map((fid) => {
+                  const have = countItem(hud.hotbar, hud.bag, fid);
+                  const canUse = hud.mode === 'creative' || have > 0;
+                  return (
+                    <button
+                      key={fid}
+                      type="button"
+                      disabled={!canUse}
+                      onClick={() => onAddFuel(fid)}
+                      className={`h-9 px-2 rounded-sm flex items-center justify-between gap-1 text-[11px] font-semibold ${
+                        canUse ? 'mc-btn' : 'mc-btn opacity-45'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1 min-w-0 truncate">
+                        <AssetIcon id={fid} className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{ASSET_MAP[fid].shortName}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#f4c14b] shrink-0">+{FUEL_VALUES[fid]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <p className="mt-auto rounded-sm bg-[#1a201b] border border-[#343c35] px-2.5 py-2 text-[11px] text-[#c4bca8] leading-relaxed">
+              Lò vẫn tiếp tục nung ngay cả khi bạn đóng bảng và đi khám phá. Nút lửa trên màn hình
+              sẽ sáng vàng khi có món đang nung hoặc chờ nhận.
+            </p>
+          </div>
+
+          {/* Right: Smelting recipes */}
+          <div className="flex flex-col min-h-0 bg-[#141915] border border-[#3e463d] rounded-md p-2.5">
+            <div className="text-xs font-bold text-[#e6decb] mb-2">Chọn nguyên liệu cần nung</div>
+            <div className="terra-scroll flex-1 overflow-y-auto flex flex-col gap-1.5 pr-1">
+              {SMELT_RECIPES.map((r, idx) => {
+                const have = countItem(hud.hotbar, hud.bag, r.inputId);
+                const canUse = hud.mode === 'creative' || have > 0;
+                return (
+                  <div
+                    key={r.key}
+                    className="rounded-sm bg-[#1c221d] border border-[#3b433a] px-2.5 py-1.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AssetIcon id={r.outputId} className="w-7 h-7 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#faf5e6] truncate">{r.label}</div>
+                        <div className="text-[10px] text-[#b8b09d] truncate">
+                          {hud.mode === 'creative' ? 'Miễn phí' : `Đang có ${have} ${ASSET_MAP[r.inputId].shortName}`}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-tv-autofocus={idx === 0 && !f.outputCount ? 'true' : undefined}
+                      disabled={!canUse}
+                      onClick={() => onStartSmelt(r.key)}
+                      className={`h-8 px-2.5 rounded-sm text-xs font-bold shrink-0 ${
+                        canUse ? 'mc-btn-amber' : 'mc-btn'
+                      }`}
+                    >
+                      Nung
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface SurvivalPauseModalProps {
   hud: HudSnapshot;
   onResume: () => void;
@@ -775,7 +1046,9 @@ export function SurvivalPauseModal({
           <h2 id="surv-pause-title" className="font-display text-xl font-bold text-[#faf5e6]">
             Tạm dừng
           </h2>
-          <p className="text-xs text-[#c4bca8] mt-0.5 truncate">{hud.worldName}</p>
+          <p className="text-xs text-[#c4bca8] mt-0.5 truncate">
+            {hud.worldName} · Seed {hud.seedText}
+          </p>
         </div>
 
         <div className="grid grid-cols-3 gap-2 border-y border-[#f2e8d2]/12 py-2.5 text-center">

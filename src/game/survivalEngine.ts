@@ -19,8 +19,12 @@ import {
 } from './entityMeshes';
 import {
   addItemToInventory,
+  cloneFurnaceState,
+  consumeItemFromInventory,
   CRAFT_RECIPES,
   craftRecipe,
+  createInitialFurnaceState,
+  FUEL_VALUES,
   generateChestLoot,
   getAttackDamage,
   getBlockBreakTime,
@@ -28,7 +32,10 @@ import {
   getSlotDisplayName,
   HOTBAR_SIZE,
   isPlaceableItem,
+  SMELT_RECIPES,
+  stepFurnace,
   voxelDropItem,
+  type FurnaceState,
   type GameSettings,
   type InventorySlot,
   type SavedWorldRecord,
@@ -68,18 +75,24 @@ export type CameraView = 'first' | 'third';
 
 export interface HudSnapshot {
   worldName: string;
+  seedText: string;
   mode: SurvivalMode;
   hp: number;
   maxHp: number;
   hunger: number;
   maxHunger: number;
   dayCount: number;
+  timeOfDay: number;
   timeLabel: string;
+  isNight: boolean;
+  hostilesNearby: number;
+  nearestLandmark: { label: string; dist: number; arrow: string } | null;
   compassLabel: string;
   coords: { x: number; y: number; z: number };
   selectedSlot: number;
   hotbar: Array<InventorySlot | null>;
   bag: InventorySlot[];
+  furnace: FurnaceState;
   activeItemName: string;
   aimLabel: string;
   cameraView: CameraView;
@@ -95,7 +108,8 @@ export interface HudSnapshot {
 export interface SurvivalEngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onPauseRequest: () => void;
-  onOpenBag: () => void;
+  onOpenBag: (mode?: 'bag' | 'crafting') => void;
+  onOpenFurnace: () => void;
   onGameOver: (stats: { dayCount: number; blocksMined: number; mobsDefeated: number }) => void;
   onWebglError: (message: string) => void;
 }
@@ -272,6 +286,24 @@ function formatTimeLabel(t: number): string {
   return 'Đêm';
 }
 
+function isNightTime(t: number): boolean {
+  return t < 0.22 || t > 0.78;
+}
+
+function relativeDirectionArrow(playerYaw: number, dx: number, dz: number): string {
+  const targetYaw = Math.atan2(-dx, -dz);
+  const diff = wrapAngle(targetYaw - playerYaw); // 0 = ahead, + = left, - = right
+  const deg = (diff * 180) / Math.PI;
+  if (deg >= -22.5 && deg < 22.5) return '↑';
+  if (deg >= 22.5 && deg < 67.5) return '↖';
+  if (deg >= 67.5 && deg < 112.5) return '←';
+  if (deg >= 112.5 && deg < 157.5) return '↙';
+  if (deg < -22.5 && deg >= -67.5) return '↗';
+  if (deg < -67.5 && deg >= -112.5) return '→';
+  if (deg < -112.5 && deg >= -157.5) return '↘';
+  return '↓';
+}
+
 function createContactShadowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -385,6 +417,10 @@ export class SurvivalEngine {
   private minedHungerAccum = 0;
   private elapsed = 0;
   private playGraceTimer = 12;
+  private hostileSpawnTimer = 9;
+  private dawnBurnTimer = 1.6;
+  private lastIsNight = false;
+  private furnace: FurnaceState = createInitialFurnaceState();
   private hitstopTimer = 0;
   private trauma = 0;
   private toastSeq = 0;
@@ -471,7 +507,7 @@ export class SurvivalEngine {
     this.viewmodelRoot.position.set(0.42, -0.34, -0.66);
     this.camera.add(this.viewmodelRoot);
 
-    const probedSw = probeSoftwareGl();
+    const probedSw = this.isCompact ? false : probeSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -510,14 +546,20 @@ export class SurvivalEngine {
     renderer.domElement.className = 'block w-full h-full';
     container.appendChild(renderer.domElement);
 
-    // Subtle PBR environment for glossy tools, ores & metals
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    this.envRT = pmrem.fromScene(room, 0.04);
-    this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.48;
-    room.dispose();
-    pmrem.dispose();
+    // Subtle PBR environment on desktop GPUs (skip on compact mobile like iPhone 6s for fast, safe boot)
+    if (!this.isCompact && !this.isSoftwareGl) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const room = new RoomEnvironment();
+        this.envRT = pmrem.fromScene(room, 0.04);
+        this.scene.environment = this.envRT.texture;
+        this.scene.environmentIntensity = 0.48;
+        room.dispose();
+        pmrem.dispose();
+      } catch {
+        // Continue safely with hemisphere + directional lighting
+      }
+    }
 
     // Shared procedural PBR texture & material libraries
     const lowMem = this.isCompact || this.isSoftwareGl;
@@ -665,6 +707,10 @@ export class SurvivalEngine {
     this.selectedSlot = 0;
     this.dayCount = Math.max(1, record.dayCount || 1);
     this.timeOfDay = typeof record.timeOfDay === 'number' ? record.timeOfDay : 0.36;
+    this.lastIsNight = isNightTime(this.timeOfDay);
+    this.hostileSpawnTimer = 10;
+    this.dawnBurnTimer = 1.6;
+    this.furnace = record.furnace ? cloneFurnaceState(record.furnace) : createInitialFurnaceState();
     this.blocksMined = record.blocksMined || 0;
     this.mobsDefeated = record.mobsDefeated || 0;
     this.flying = false;
@@ -708,7 +754,7 @@ export class SurvivalEngine {
       this.px = this.world.spawn.x;
       this.py = this.world.spawn.y;
       this.pz = this.world.spawn.z;
-      this.yaw = 0.06;
+      this.yaw = this.world.spawn.yaw;
       this.pitch = -0.04;
       this.hp = 20;
       this.hunger = 20;
@@ -790,6 +836,7 @@ export class SurvivalEngine {
       bag: cloneBag(this.bag),
       edits: { ...this.edits },
       openedChests: Array.from(this.openedChests),
+      furnace: cloneFurnaceState(this.furnace),
     };
   }
 
@@ -798,7 +845,7 @@ export class SurvivalEngine {
     this.py = findSurfaceY(this.world, this.world.spawn.x, this.world.spawn.z) + 1.05;
     this.pz = this.world.spawn.z;
     this.vy = 0;
-    this.yaw = 0.06;
+    this.yaw = this.world.spawn.yaw;
     this.pitch = -0.04;
     this.hp = 20;
     this.hunger = 20;
@@ -871,6 +918,87 @@ export class SurvivalEngine {
       this.emitHud();
     }
     return ok;
+  }
+
+  public addFurnaceFuel(id: AssetId): boolean {
+    const val = FUEL_VALUES[id];
+    if (!val) return false;
+    if (this.record.mode === 'survival') {
+      if (!consumeItemFromInventory(this.hotbar, this.bag, id, 1)) return false;
+    }
+    this.furnace.fuelUnits += val;
+    this.audio.playUiTick();
+    this.syncViewmodel();
+    this.hudDirty = true;
+    this.emitHud();
+    return true;
+  }
+
+  public startFurnaceSmelt(recipeKey: string): boolean {
+    const recipe = SMELT_RECIPES.find((r) => r.key === recipeKey);
+    if (!recipe) return false;
+    if (this.furnace.outputId && this.furnace.outputId !== recipe.outputId && this.furnace.outputCount > 0) {
+      this.pushToast('Nhận thành phẩm trong lò trước khi đổi món');
+      this.emitHud();
+      return false;
+    }
+    if (this.furnace.recipeKey && this.furnace.recipeKey !== recipeKey && this.furnace.queuedCount > 0) {
+      this.pushToast('Lò đang nung món khác');
+      this.emitHud();
+      return false;
+    }
+    if (this.record.mode === 'survival') {
+      if (!consumeItemFromInventory(this.hotbar, this.bag, recipe.inputId, 1)) return false;
+    }
+    this.furnace.recipeKey = recipeKey;
+    this.furnace.queuedCount += 1;
+    // Auto-add a little starter fuel if creative mode
+    if (this.record.mode === 'creative' && this.furnace.fuelUnits <= 0) {
+      this.furnace.fuelUnits = 8;
+    }
+    this.audio.playCraft();
+    this.syncViewmodel();
+    this.hudDirty = true;
+    this.emitHud();
+    return true;
+  }
+
+  public collectFurnaceOutput(): boolean {
+    if (!this.furnace.outputId || this.furnace.outputCount <= 0) return false;
+    addItemToInventory(this.hotbar, this.bag, this.furnace.outputId, this.furnace.outputCount);
+    this.pushToast(`Nhận ${this.furnace.outputCount} ${ASSET_MAP[this.furnace.outputId].shortName}`);
+    this.furnace.outputId = null;
+    this.furnace.outputCount = 0;
+    this.audio.playCraft();
+    this.syncViewmodel();
+    this.hudDirty = true;
+    this.emitHud();
+    return true;
+  }
+
+  public restUntilMorning(): void {
+    if (!isNightTime(this.timeOfDay)) return;
+    this.timeOfDay = 0.30;
+    this.lastIsNight = false;
+    this.dayCount += 1;
+    if (this.record.mode === 'survival') {
+      this.hp = Math.min(20, this.hp + 4);
+    }
+    // Clear surface night hostiles near player on morning rest
+    for (const m of this.mobs) {
+      if (!m.alive || !m.hostile) continue;
+      const surf = findSurfaceY(this.world, m.x, m.z);
+      if (m.y >= surf - 0.5 && Math.hypot(m.x - this.px, m.z - this.pz) < 22) {
+        m.alive = false;
+        m.koTimer = 0.1;
+        m.mesh.visible = false;
+        m.shadow.visible = false;
+      }
+    }
+    this.audio.playCraft();
+    this.pushToast(`Ngủ qua đêm · Ngày ${this.dayCount}`);
+    this.hudDirty = true;
+    this.emitHud();
   }
 
   public toggleCameraView(): void {
@@ -953,24 +1081,59 @@ export class SurvivalEngine {
           aimLabel = BLOCK_MAP[bid].name;
           if (bid === 'chest') aimLabel += ' (Mở)';
           else if (bid === 'crafting_table') aimLabel += ' (Chế tạo)';
+          else if (bid === 'furnace') aimLabel += ' (Lò nung)';
           else if (bid === 'tnt') aimLabel += ' (Kích nổ)';
         }
       }
     }
+
+    let hostilesNearby = 0;
+    for (const m of this.mobs) {
+      if (m.alive && m.hostile && Math.hypot(m.x - this.px, m.z - this.pz) < 18) {
+        hostilesNearby++;
+      }
+    }
+
+    let nearestLandmark: HudSnapshot['nearestLandmark'] = null;
+    if (this.world.structures.length > 0) {
+      let bestDist = Infinity;
+      let bestS = this.world.structures[0];
+      for (const s of this.world.structures) {
+        const d = Math.hypot(s.x - this.px, s.z - this.pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestS = s;
+        }
+      }
+      if (bestDist > 4.5) {
+        nearestLandmark = {
+          label: bestS.label.replace('Làng Dân Làng', 'Làng').replace('Cửa Hầm Mỏ', 'Hầm Mỏ').replace('Tháp Canh Đá', 'Tháp Canh').replace('Tàn Tích Cổ', 'Tàn Tích'),
+          dist: Math.round(bestDist),
+          arrow: relativeDirectionArrow(this.yaw, bestS.x - this.px, bestS.z - this.pz),
+        };
+      }
+    }
+
     return {
       worldName: this.record.name,
+      seedText: this.record.seedText,
       mode: this.record.mode,
       hp: Math.round(this.hp),
       maxHp: 20,
       hunger: Math.round(this.hunger),
       maxHunger: 20,
       dayCount: this.dayCount,
+      timeOfDay: this.timeOfDay,
       timeLabel: formatTimeLabel(this.timeOfDay),
+      isNight: isNightTime(this.timeOfDay),
+      hostilesNearby,
+      nearestLandmark,
       compassLabel: formatCompass(this.yaw),
       coords: { x: Math.floor(this.px), y: Math.floor(this.py), z: Math.floor(this.pz) },
       selectedSlot: this.selectedSlot,
       hotbar: cloneSlots(this.hotbar),
       bag: cloneBag(this.bag),
+      furnace: cloneFurnaceState(this.furnace),
       activeItemName: getSlotDisplayName(held),
       aimLabel,
       cameraView: this.cameraView,
@@ -1370,6 +1533,87 @@ export class SurvivalEngine {
     }
   }
 
+  private spawnNightHostile(): void {
+    if (!this.entityRes || this.record.mode !== 'survival') return;
+    const aliveHostiles = this.mobs.filter((m) => m.alive && m.hostile).length;
+    if (aliveHostiles >= 6) return;
+
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = 10 + Math.random() * 11;
+      const ix = Math.round(this.px + Math.cos(a) * dist);
+      const iz = Math.round(this.pz + Math.sin(a) * dist);
+      if (ix < 4 || ix >= this.world.sizeX - 4 || iz < 4 || iz >= this.world.sizeZ - 4) continue;
+      const sy = findSurfaceY(this.world, ix, iz);
+      if (sy <= this.world.waterLevel) continue;
+      if (getVoxel(this.world, ix, sy + 1, iz) !== VOXEL_AIR) continue;
+      if (getVoxel(this.world, ix, sy + 2, iz) !== VOXEL_AIR) continue;
+      // Respect safe torch light radius
+      const nearTorch = this.world.torches.some(
+        (t) => Math.hypot(t.x - ix, t.y - (sy + 1), t.z - iz) < 5.5,
+      );
+      if (nearTorch) continue;
+
+      const pickPool: NpcId[] = ['zombie', 'skeleton', 'slime'];
+      const id = pickPool[Math.floor(Math.random() * pickPool.length)];
+      const spec =
+        id === 'zombie'
+          ? { scale: 1.26, hp: 14, halfW: 0.32, h: 1.72 }
+          : id === 'skeleton'
+            ? { scale: 1.26, hp: 12, halfW: 0.3, h: 1.72 }
+            : { scale: 1.05, hp: 10, halfW: 0.42, h: 0.92 };
+
+      const mesh = createEntityGroup(id, this.entityRes, 'diamond');
+      mesh.scale.setScalar(spec.scale);
+      mesh.position.set(ix + 0.5, sy + 1, iz + 0.5);
+      this.mobGroup.add(mesh);
+
+      const shadow = new THREE.Mesh(
+        this.contactShadowGeo,
+        this.contactShadowMat ?? new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      shadow.scale.setScalar(spec.halfW * 2.55);
+      shadow.position.set(ix + 0.5, sy + 1.018, iz + 0.5);
+      shadow.renderOrder = 1;
+      this.mobGroup.add(shadow);
+
+      this.mobs.push({
+        id,
+        hostile: true,
+        mesh,
+        shadow,
+        x: ix + 0.5,
+        y: sy + 1,
+        z: iz + 0.5,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: Math.random() * Math.PI * 2,
+        hp: spec.hp,
+        maxHp: spec.hp,
+        halfW: spec.halfW,
+        height: spec.h,
+        baseScale: spec.scale,
+        grounded: true,
+        stateTimer: 1.5,
+        wanderYaw: Math.random() * Math.PI * 2,
+        moving: false,
+        attackCooldown: 1.0,
+        windupTimer: 0,
+        windupKind: 'none',
+        aggro: false,
+        hitFlash: 0,
+        flashed: false,
+        koTimer: 0,
+        alive: true,
+        animOffset: Math.random() * 6,
+        strafeDir: Math.random() < 0.5 ? 1 : -1,
+      });
+      this.spawnParticles(ix + 0.5, sy + 1.6, iz + 0.5, 0x7b52c9, 8, 2.8);
+      break;
+    }
+  }
+
   private setMobFlash(mob: MobActor, on: boolean): void {
     if (mob.flashed === on || !this.worldMats) return;
     mob.flashed = on;
@@ -1728,9 +1972,14 @@ export class SurvivalEngine {
         this.hudDirty = true;
         return;
       }
-      if (voxel === BLOCK_TO_VOXEL.crafting_table || voxel === BLOCK_TO_VOXEL.furnace) {
+      if (voxel === BLOCK_TO_VOXEL.crafting_table) {
         this.audio.playUiTick();
-        this.callbacks.onOpenBag();
+        this.callbacks.onOpenBag('crafting');
+        return;
+      }
+      if (voxel === BLOCK_TO_VOXEL.furnace) {
+        this.audio.playUiTick();
+        this.callbacks.onOpenFurnace();
         return;
       }
       if (voxel === BLOCK_TO_VOXEL.tnt) {
@@ -2231,6 +2480,42 @@ export class SurvivalEngine {
         this.pushToast(`Ngày ${this.dayCount}`);
         this.hudDirty = true;
       }
+      const nightNow = isNightTime(this.timeOfDay);
+      if (nightNow !== this.lastIsNight) {
+        this.lastIsNight = nightNow;
+        this.pushToast(
+          nightNow
+            ? 'Đêm xuống — quái xuất hiện! Cắm đuốc để an toàn'
+            : 'Trời sáng rồi — quái ngoài trời suy yếu',
+        );
+        this.hudDirty = true;
+      }
+      if (nightNow && this.record.mode === 'survival' && this.playGraceTimer <= 0) {
+        this.hostileSpawnTimer -= dt;
+        if (this.hostileSpawnTimer <= 0) {
+          this.hostileSpawnTimer = 11.5;
+          this.spawnNightHostile();
+        }
+      } else if (!nightNow && this.timeOfDay >= 0.24 && this.timeOfDay <= 0.68) {
+        // Gentle daylight weakening for exposed surface zombies & skeletons
+        this.dawnBurnTimer -= dt;
+        if (this.dawnBurnTimer <= 0) {
+          this.dawnBurnTimer = 1.9;
+          for (const m of this.mobs) {
+            if (!m.alive || !m.hostile || m.id === 'slime') continue;
+            const surf = findSurfaceY(this.world, m.x, m.z);
+            if (m.y >= surf - 0.5) {
+              m.hp -= 2;
+              this.spawnParticles(m.x, m.y + m.height * 0.7, m.z, 0xff9338, 4, 2.1);
+              if (m.hp <= 0) {
+                m.alive = false;
+                m.koTimer = 0.45;
+                m.shadow.visible = false;
+              }
+            }
+          }
+        }
+      }
     }
 
     const t = this.timeOfDay;
@@ -2321,12 +2606,12 @@ export class SurvivalEngine {
       // Smooth panoramic Minecraft-style orbit over village, lake, watchtower & mine entrance
       const pc = this.world.panoramaCenter;
       const a = 0.42 + this.elapsed * 0.11;
-      const r = this.world.sizeX * 0.46;
+      const r = this.world.sizeX * 0.56;
       const camX = pc.x + Math.sin(a) * r;
       const camZ = pc.z + Math.cos(a) * r;
-      const camY = pc.y + 4.8 + Math.sin(this.elapsed * 0.22) * 0.65;
+      const camY = pc.y + 8.5 + Math.sin(this.elapsed * 0.22) * 0.75;
       this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(pc.x, pc.y + 2.5, pc.z);
+      this.camera.lookAt(pc.x, pc.y + 1.8, pc.z);
       this.viewmodelRoot.visible = false;
       if (this.playerMesh) this.playerMesh.visible = false;
       if (this.playerShadow) this.playerShadow.visible = false;
@@ -2456,6 +2741,16 @@ export class SurvivalEngine {
       this.updateClouds(dt);
       this.updateParticles(dt);
       this.updateSkyAndLights(dt);
+
+      // Tick live furnace smelting so ores/food finish while exploring
+      if (this.phase === 'playing' && this.furnace.recipeKey && this.furnace.fuelUnits > 0) {
+        const res = stepFurnace(this.furnace, dt);
+        if (res.completed && res.outputId) {
+          this.audio.playCraft();
+          this.pushToast(`Lò nung xong! +${res.outputCount} ${ASSET_MAP[res.outputId].shortName}`);
+          this.hudDirty = true;
+        }
+      }
     }
 
     this.updateCamera(dt);
@@ -2506,7 +2801,7 @@ export class SurvivalEngine {
     else if (e.code === 'KeyV') this.toggleCameraView();
     else if (e.code === 'KeyE') {
       e.preventDefault();
-      this.callbacks.onOpenBag();
+      this.callbacks.onOpenBag('bag');
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
       e.preventDefault();
       this.callbacks.onPauseRequest();

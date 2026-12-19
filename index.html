@@ -29,6 +29,62 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        var shown = false;
+        function showBootFallback(title, detail) {
+          if (shown || window.__TERRABLOCK_READY__) return;
+          shown = true;
+          var root = document.getElementById('root');
+          if (!root) return;
+          var safeDetail = String(detail || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          root.innerHTML =
+            '<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1b2e3d;color:#f6f0e2;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px">' +
+            '<div style="font-size:24px;font-weight:800">' + title + '</div>' +
+            '<div style="font-size:13px;color:#cfd9df;max-width:360px;line-height:1.5;word-break:break-word">' + safeDetail + '</div>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
+            '<button type="button" onclick="location.reload()" style="height:40px;padding:0 18px;border:2px solid #91db72;border-radius:6px;background:#59a93f;color:#fff;font-size:14px;font-weight:700;cursor:pointer">Tải lại</button>' +
+            '<a href="./terrablock-demo.html" style="display:inline-flex;align-items:center;height:40px;padding:0 18px;border:2px solid #f7d577;border-radius:6px;background:#c98a22;color:#fff;font-size:14px;font-weight:700;text-decoration:none">Bản 3D nhẹ (.html)</a>' +
+            '</div></div>';
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var target = e && e.target;
+            if (target && target !== window && target.tagName) {
+              if (target.tagName === 'SCRIPT') {
+                showBootFallback(
+                  'Không tải được mã nguồn game',
+                  'Trình duyệt chưa tải được file JS của bản build (' + (target.src || 'index.js') + '). Hãy kiểm tra mạng hoặc bấm Bản 3D nhẹ.',
+                );
+              }
+              return;
+            }
+            if (!e || (!e.message && !e.error)) return;
+            showBootFallback('Không thể khởi động TerraBlock', e.message || String(e.error));
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = e && e.reason;
+          showBootFallback(
+            'Không thể khởi động TerraBlock',
+            (reason && reason.message) || String(reason || 'Lỗi tải dữ liệu.'),
+          );
+        });
+        window.setTimeout(function () {
+          if (!window.__TERRABLOCK_READY__) {
+            showBootFallback(
+              'Tải hơi lâu trên thiết bị này',
+              'Nếu bạn đang dùng iPhone 6s hoặc mạng chậm, hãy bấm Tải lại hoặc mở Bản 3D nhẹ (.html) chạy mượt ngay.',
+            );
+          }
+        }, 8000);
+      })();
+    </script>
   </head>
   <body class="overflow-hidden bg-[#1b2e3d] text-[#f6f0e2] antialiased select-none">
     <div id="root">

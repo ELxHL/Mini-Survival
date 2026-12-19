@@ -121,3 +121,37 @@ test('crafting consumes ingredients in survival and tool tiers speed up mining',
   assert.equal(rec.name, 'Hang Rồng');
   assert.equal(rec.hotbar.length, 9);
 });
+
+test('different seeds produce different spawn and landmark coordinates', () => {
+  const a = generateWorld({ seed: 11111, biome: 'plains', size: 'small', caves: true, structures: true });
+  const b = generateWorld({ seed: 98765, biome: 'plains', size: 'small', caves: true, structures: true });
+  const spawnDist = Math.hypot(a.spawn.x - b.spawn.x, a.spawn.z - b.spawn.z);
+  const vilA = a.structures.find((s) => s.kind === 'village')!;
+  const vilB = b.structures.find((s) => s.kind === 'village')!;
+  const vilDist = Math.hypot(vilA.x - vilB.x, vilA.z - vilB.z);
+  assert.ok(spawnDist > 2 || vilDist > 2, `Expected different layouts across seeds, got spawn=${spawnDist}, vil=${vilDist}`);
+});
+
+test('furnace smelting progresses with fuel and outputs smelted items', async () => {
+  const { createInitialFurnaceState, stepFurnace } = await import('./survivalState');
+  const st = createInitialFurnaceState();
+  st.recipeKey = 'cobble_stone';
+  st.queuedCount = 2;
+  st.fuelUnits = 1;
+
+  const r1 = stepFurnace(st, 1.5);
+  assert.equal(r1.completed, false);
+  assert.ok(st.progress > 0.5 && st.progress < 1);
+
+  const r2 = stepFurnace(st, 1.2);
+  assert.equal(r2.completed, true);
+  assert.equal(r2.outputId, 'stone');
+  assert.equal(r2.outputCount, 1);
+  assert.equal(st.queuedCount, 1);
+  assert.equal(st.fuelUnits, 0);
+
+  // Without remaining fuel, smelting pauses safely
+  const r3 = stepFurnace(st, 5);
+  assert.equal(r3.completed, false);
+  assert.equal(st.outputCount, 1);
+});

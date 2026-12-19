@@ -43,6 +43,7 @@ export interface SavedWorldRecord {
   bag: InventorySlot[];
   edits: Record<string, number>;
   openedChests: string[];
+  furnace?: FurnaceState;
 }
 
 export type GraphicsQuality = 'low' | 'high';
@@ -129,6 +130,106 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   { key: 'bookshelf', out: { id: 'bookshelf', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'build' },
   { key: 'tnt', out: { id: 'tnt', count: 2 }, inputs: [{ id: 'sand', count: 2 }, { id: 'coal_ore', count: 2 }], group: 'build' },
 ];
+
+export interface SmeltRecipe {
+  key: string;
+  inputId: AssetId;
+  outputId: AssetId;
+  outputCount: number;
+  durationSec: number;
+  label: string;
+}
+
+export const SMELT_RECIPES: readonly SmeltRecipe[] = [
+  { key: 'cobble_stone', inputId: 'cobblestone', outputId: 'stone', outputCount: 1, durationSec: 2.5, label: 'Đá Cuội → Đá' },
+  { key: 'sand_glass', inputId: 'sand', outputId: 'glass', outputCount: 1, durationSec: 2.2, label: 'Cát → Kính' },
+  { key: 'oak_coal', inputId: 'oak_log', outputId: 'coal_ore', outputCount: 2, durationSec: 2.8, label: 'Gỗ Sồi → Than ×2' },
+  { key: 'birch_coal', inputId: 'birch_log', outputId: 'coal_ore', outputCount: 2, durationSec: 2.8, label: 'Bạch Dương → Than ×2' },
+  { key: 'stone_brick_smelt', inputId: 'stone', outputId: 'stone_brick', outputCount: 2, durationSec: 2.2, label: 'Đá → Gạch Đá ×2' },
+  { key: 'dirt_brick', inputId: 'dirt', outputId: 'brick', outputCount: 1, durationSec: 2.6, label: 'Đất → Gạch Đỏ' },
+  { key: 'leaves_bread', inputId: 'leaves', outputId: 'bread', outputCount: 1, durationSec: 2.4, label: 'Lá Cây → Bánh Mì' },
+  { key: 'apple_potion', inputId: 'apple', outputId: 'potion', outputCount: 1, durationSec: 3.2, label: 'Táo → Thuốc Hồi Máu' },
+];
+
+export const FUEL_VALUES: Readonly<Partial<Record<AssetId, number>>> = {
+  coal_ore: 8,
+  oak_log: 3,
+  birch_log: 3,
+  oak_plank: 2,
+};
+
+export interface FurnaceState {
+  recipeKey: string | null;
+  queuedCount: number;
+  fuelUnits: number;
+  progress: number; // 0..1
+  outputId: AssetId | null;
+  outputCount: number;
+}
+
+export function createInitialFurnaceState(): FurnaceState {
+  return {
+    recipeKey: null,
+    queuedCount: 0,
+    fuelUnits: 0,
+    progress: 0,
+    outputId: null,
+    outputCount: 0,
+  };
+}
+
+export function cloneFurnaceState(state: FurnaceState): FurnaceState {
+  return {
+    recipeKey: state.recipeKey,
+    queuedCount: state.queuedCount,
+    fuelUnits: state.fuelUnits,
+    progress: state.progress,
+    outputId: state.outputId,
+    outputCount: state.outputCount,
+  };
+}
+
+export function stepFurnace(
+  state: FurnaceState,
+  dt: number,
+): { completed: boolean; outputId: AssetId | null; outputCount: number } {
+  if (!state.recipeKey || state.queuedCount <= 0 || state.fuelUnits <= 0) {
+    return { completed: false, outputId: null, outputCount: 0 };
+  }
+  const recipe = SMELT_RECIPES.find((r) => r.key === state.recipeKey);
+  if (!recipe) {
+    state.recipeKey = null;
+    state.queuedCount = 0;
+    state.progress = 0;
+    return { completed: false, outputId: null, outputCount: 0 };
+  }
+  if (state.outputId && state.outputId !== recipe.outputId && state.outputCount > 0) {
+    return { completed: false, outputId: null, outputCount: 0 };
+  }
+  state.progress += dt / recipe.durationSec;
+  if (state.progress >= 1) {
+    state.progress = 0;
+    state.queuedCount = Math.max(0, state.queuedCount - 1);
+    state.fuelUnits = Math.max(0, state.fuelUnits - 1);
+    state.outputId = recipe.outputId;
+    state.outputCount += recipe.outputCount;
+    if (state.queuedCount <= 0) {
+      state.recipeKey = null;
+    }
+    return { completed: true, outputId: recipe.outputId, outputCount: recipe.outputCount };
+  }
+  return { completed: false, outputId: null, outputCount: 0 };
+}
+
+export function makeRandomSeedText(): string {
+  const n = Math.floor(100000 + Math.random() * 899999);
+  return String(n);
+}
+
+export function pickRandomBiome(): BiomePreset {
+  const biomes: BiomePreset[] = ['plains', 'forest', 'mountains'];
+  return biomes[Math.floor(Math.random() * biomes.length)];
+}
 
 export const HOTBAR_SIZE = 9;
 
@@ -448,6 +549,7 @@ export function createWorldRecord(params: {
     bag: inv.bag,
     edits: {},
     openedChests: [],
+    furnace: createInitialFurnaceState(),
   };
 }
 

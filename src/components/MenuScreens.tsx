@@ -128,6 +128,7 @@ export function useTvSpatialNav(
 interface MainMenuProps {
   hasSavedWorld: boolean;
   onQuickPlay: () => void;
+  onRandomWorld: () => void;
   onOpenWorlds: () => void;
   onOpenShowcase: () => void;
   onOpenSettings: () => void;
@@ -136,6 +137,7 @@ interface MainMenuProps {
 export function MainMenu({
   hasSavedWorld,
   onQuickPlay,
+  onRandomWorld,
   onOpenWorlds,
   onOpenShowcase,
   onOpenSettings,
@@ -167,7 +169,7 @@ export function MainMenu({
       {/* Primary Minecraft-style stacked action buttons */}
       <nav
         aria-label="Menu chính"
-        className="pointer-events-auto flex flex-col gap-2 sm:gap-3 w-64 sm:w-80 mb-1 sm:mb-4"
+        className="pointer-events-auto flex flex-col gap-2 sm:gap-3 w-[286px] sm:w-[360px] mb-1 sm:mb-4"
       >
         <button
           type="button"
@@ -180,14 +182,24 @@ export function MainMenu({
           <span>{hasSavedWorld ? 'Chơi tiếp' : 'Chơi ngay'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenWorlds}
-          className="mc-btn w-full h-10 sm:h-11 rounded-md font-semibold text-sm sm:text-base flex items-center justify-center gap-2 whitespace-nowrap"
-        >
-          <MapIcon className="w-4 h-4" />
-          <span>Chọn / Tạo map</span>
-        </button>
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={onRandomWorld}
+            className="mc-btn-amber h-10 sm:h-11 rounded-md font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap px-2"
+          >
+            <Dices className="w-4 h-4 shrink-0" />
+            <span>Map ngẫu nhiên</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenWorlds}
+            className="mc-btn h-10 sm:h-11 rounded-md font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap px-2"
+          >
+            <MapIcon className="w-4 h-4 shrink-0" />
+            <span>Chọn / Tạo map</span>
+          </button>
+        </div>
 
         <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
           <button
