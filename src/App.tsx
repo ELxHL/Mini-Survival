@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   CreateWorldScreen,
   MainMenu,
   SettingsModal,
   WorldsScreen,
 } from './components/MenuScreens';
-import { HtmlPreviewModal } from './components/Modals';
-import { ShowcaseView } from './components/ShowcaseView';
 import {
   BagCraftingModal,
   ChestLootModal,
@@ -15,11 +13,11 @@ import {
   SurvivalHud,
   SurvivalPauseModal,
 } from './components/SurvivalHud';
-import { downloadStandaloneHtml } from './game/exportHtml';
-import { SurvivalEngine, type HudSnapshot } from './game/survivalEngine';
+import type { HudSnapshot, SurvivalEngine } from './game/survivalEngine';
 import {
   createWorldRecord,
   deleteWorldRecord,
+  detectTvDevice,
   listSavedWorlds,
   loadSettings,
   makeRandomSeedText,
@@ -31,6 +29,13 @@ import {
   type SavedWorldRecord,
 } from './game/survivalState';
 import type { BiomePreset, SurvivalMode, WorldSize } from './game/worldGen';
+
+const ShowcaseView = lazy(() =>
+  import('./components/ShowcaseView').then((m) => ({ default: m.ShowcaseView })),
+);
+const HtmlPreviewModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.HtmlPreviewModal })),
+);
 
 type AppScreen = 'title' | 'worlds' | 'create' | 'playing' | 'paused' | 'gameover' | 'showcase';
 
@@ -81,7 +86,9 @@ export default function App() {
     mobsDefeated: number;
   } | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [engineReady, setEngineReady] = useState(false);
   const [isTouchDevice] = useState<boolean>(() => detectTouchDevice());
+  const [isTvDevice] = useState<boolean>(() => detectTvDevice());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const canFullscreen =
@@ -173,41 +180,62 @@ export default function App() {
             : 'title';
   }, [screen, showBag, showFurnace, chestLoot]);
 
-  // Mount SurvivalEngine whenever not in the standalone ShowcaseView (keeps 1 WebGL context max)
+  // Mount SurvivalEngine lazily after initial paint (keeps 1 WebGL context max and lets TVs show the menu immediately)
   const isShowcase = screen === 'showcase';
   useEffect(() => {
-    if (isShowcase) return;
+    if (isShowcase) {
+      setEngineReady(false);
+      return;
+    }
     const el = mountRef.current;
     if (!el) return;
 
-    let engine: SurvivalEngine;
-    try {
-      engine = new SurvivalEngine(el, activeWorldRef.current, settingsRef.current, {
-        onHudUpdate: (s) => callbacksRef.current.onHudUpdate(s),
-        onPauseRequest: () => callbacksRef.current.onPauseRequest(),
-        onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
-        onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
-        onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
-        onGameOver: (st) => callbacksRef.current.onGameOver(st),
-        onWebglError: (m) => callbacksRef.current.onWebglError(m),
-      });
-    } catch (err) {
-      callbacksRef.current.onWebglError(
-        err instanceof Error ? err.message : 'Không thể khởi tạo engine 3D trên trình duyệt này.',
-      );
-      return;
-    }
-    engineRef.current = engine;
+    let cancelled = false;
+    let engine: SurvivalEngine | null = null;
+    const timer = window.setTimeout(() => {
+      import('./game/survivalEngine')
+        .then((mod) => {
+          if (cancelled) return;
+          try {
+            engine = new mod.SurvivalEngine(el, activeWorldRef.current, settingsRef.current, {
+              onHudUpdate: (s) => callbacksRef.current.onHudUpdate(s),
+              onPauseRequest: () => callbacksRef.current.onPauseRequest(),
+              onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
+              onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
+              onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
+              onGameOver: (st) => callbacksRef.current.onGameOver(st),
+              onWebglError: (m) => callbacksRef.current.onWebglError(m),
+            });
+          } catch (err) {
+            callbacksRef.current.onWebglError(
+              err instanceof Error ? err.message : 'Không thể khởi tạo engine 3D trên trình duyệt này.',
+            );
+            return;
+          }
+          engineRef.current = engine;
+          setEngineReady(true);
 
-    if (screenRef.current === 'playing') {
-      engine.setPhase('playing');
-      document.body.dataset.state = 'playing';
-    } else {
-      engine.setPhase('menu');
-    }
+          if (screenRef.current === 'playing') {
+            engine.setPhase('playing');
+            document.body.dataset.state = 'playing';
+          } else {
+            engine.setPhase('menu');
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          callbacksRef.current.onWebglError(
+            err instanceof Error ? err.message : 'Không thể tải module đồ họa 3D trên thiết bị này.',
+          );
+        });
+    }, 0);
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (engine) {
+        engine.dispose();
+      }
       engineRef.current = null;
     };
   }, [isShowcase]);
@@ -338,8 +366,8 @@ export default function App() {
   }, [canFullscreen]);
 
   const handleDownloadHtml = useCallback(() => {
-    downloadStandaloneHtml('grass', 'diamond');
     engineRef.current?.playUiTick();
+    void import('./game/exportHtml').then((m) => m.downloadStandaloneHtml('grass', 'diamond'));
   }, []);
 
   const handleResume = useCallback(() => {
@@ -375,13 +403,21 @@ export default function App() {
 
   if (isShowcase) {
     return (
-      <main className="relative w-full h-full overflow-hidden">
-        <ShowcaseView
-          initialMuted={settings.muted}
-          onExit={() => {
-            setScreen('title');
-          }}
-        />
+      <main className="relative w-full h-full overflow-hidden bg-[#1b2e3d]">
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 flex items-center justify-center text-sm font-semibold text-[#f6f0e2]">
+              Đang mở thư viện 3D…
+            </div>
+          }
+        >
+          <ShowcaseView
+            initialMuted={settings.muted}
+            onExit={() => {
+              setScreen('title');
+            }}
+          />
+        </Suspense>
       </main>
     );
   }
@@ -396,25 +432,40 @@ export default function App() {
         aria-label="Thế giới sinh tồn 3D TerraBlock"
       />
 
+      {!webglError && !engineReady && screen === 'playing' && (
+        <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#1b2e3d] text-center safe-pad">
+          <div className="font-display text-2xl font-extrabold text-[#faf5e6]">Đang dựng thế giới 3D…</div>
+          <p className="text-xs sm:text-sm text-[#cfd9df] max-w-sm">
+            TV hoặc điện thoại đời cũ có thể mất vài giây để tải xong địa hình.
+          </p>
+          <a
+            href="./terrablock-tv.html"
+            className="mc-btn-amber h-10 px-4 rounded-md text-xs sm:text-sm font-bold flex items-center justify-center mt-1"
+          >
+            Chuyển sang bản TV siêu nhẹ
+          </a>
+        </div>
+      )}
+
       {webglError && (
         <div className="fixed inset-0 z-50 flex items-center justify-center safe-pad bg-[#131b22]">
           <div className="mc-panel max-w-md rounded-lg p-6 text-center flex flex-col items-center gap-3">
-            <h1 className="font-display text-xl font-bold text-[#faf5e6]">Không thể mở WebGL</h1>
-            <p className="text-xs text-[#cfc7b4]">{webglError}</p>
-            <div className="flex gap-2 mt-1">
+            <h1 className="font-display text-xl font-bold text-[#faf5e6]">Thiết bị chưa hỗ trợ bản đầy đủ</h1>
+            <p className="text-xs text-[#cfc7b4] break-words">{webglError}</p>
+            <div className="flex flex-wrap justify-center gap-2 mt-1">
+              <a
+                href="./terrablock-tv.html"
+                autoFocus
+                className="mc-btn-amber h-10 px-4 rounded-md text-sm font-bold flex items-center justify-center"
+              >
+                Chơi ngay bản TV siêu nhẹ
+              </a>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
                 className="mc-btn-primary h-10 px-4 rounded-md text-sm font-bold"
               >
                 Tải lại
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadHtml}
-                className="mc-btn-amber h-10 px-4 rounded-md text-sm font-bold"
-              >
-                Tải file .html
               </button>
             </div>
           </div>
@@ -424,6 +475,7 @@ export default function App() {
       {!webglError && screen === 'title' && !showSettings && !showHtmlModal && (
         <MainMenu
           hasSavedWorld={savedWorlds.length > 0}
+          isTv={isTvDevice}
           onQuickPlay={handleQuickPlay}
           onRandomWorld={handleRandomWorld}
           onOpenWorlds={() => {
@@ -473,6 +525,7 @@ export default function App() {
           hud={hud}
           muted={settings.muted}
           showTouch={showTouch}
+          isTv={isTvDevice}
           isFullscreen={isFullscreen}
           canFullscreen={canFullscreen}
           onSelectSlot={(i) => engineRef.current?.selectSlot(i)}
@@ -600,12 +653,14 @@ export default function App() {
       )}
 
       {showHtmlModal && (
-        <HtmlPreviewModal
-          selectedAsset="grass"
-          toolTier="diamond"
-          onClose={() => setShowHtmlModal(false)}
-          onDownload={handleDownloadHtml}
-        />
+        <Suspense fallback={null}>
+          <HtmlPreviewModal
+            selectedAsset="grass"
+            toolTier="diamond"
+            onClose={() => setShowHtmlModal(false)}
+            onDownload={handleDownloadHtml}
+          />
+        </Suspense>
       )}
     </main>
   );

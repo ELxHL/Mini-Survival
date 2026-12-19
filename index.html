@@ -28,80 +28,356 @@
     <link
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      html, body, #root {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: #1b2e3d;
+        color: #f6f0e2;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        overflow: hidden;
+      }
+      #tb-boot {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 24px;
+        background: #1b2e3d;
+        color: #f6f0e2;
+      }
+      #tb-boot .tb-title {
+        font-size: 32px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        margin-bottom: 10px;
+      }
+      #tb-boot .tb-sub {
+        font-size: 15px;
+        color: #cfd9df;
+        max-width: 440px;
+        line-height: 1.5;
+        word-break: break-word;
+      }
+      #tb-boot .tb-bar {
+        width: 220px;
+        height: 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+        margin-top: 16px;
+      }
+      #tb-boot .tb-bar-fill {
+        width: 42%;
+        height: 100%;
+        background: #f4c14b;
+        border-radius: 999px;
+        animation: tbSlide 1.25s ease-in-out infinite;
+      }
+      @keyframes tbSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(250%); }
+      }
+      #tb-boot .tb-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        margin-top: 18px;
+      }
+      #tb-boot .tb-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 20px;
+        margin: 5px;
+        border-radius: 6px;
+        font-size: 15px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        color: #ffffff;
+        border: 2px solid #91db72;
+        background: #4c8c38;
+      }
+      #tb-boot .tb-btn-amber {
+        border-color: #f7d577;
+        background: #c98a22;
+        color: #161812;
+      }
+      #tb-boot .tb-btn-ghost {
+        border-color: #6b776a;
+        background: #303a32;
+        color: #f6f0e2;
+      }
+      #tb-boot .tb-btn:focus {
+        outline: 3px solid #f4c14b;
+        outline-offset: 2px;
+      }
+      #tb-boot-tv-row {
+        display: none;
+      }
+    </style>
     <script>
+      /* ES5 compatibility shims for older Smart TV browsers (Chrome 61-84, Tizen, webOS) */
       (function () {
+        if (typeof window.globalThis === 'undefined') {
+          window.globalThis = window;
+        }
+        if (typeof window.queueMicrotask !== 'function') {
+          window.queueMicrotask = function (cb) {
+            Promise.resolve()
+              .then(cb)
+              .catch(function (err) {
+                window.setTimeout(function () { throw err; }, 0);
+              });
+          };
+        }
+        if (typeof window.reportError !== 'function') {
+          window.reportError = function (err) {
+            if (window.console && console.error) console.error(err);
+          };
+        }
+        if (typeof Object.hasOwn !== 'function') {
+          Object.hasOwn = function (obj, prop) {
+            return Object.prototype.hasOwnProperty.call(obj, prop);
+          };
+        }
+        if (typeof Promise === 'function' && typeof Promise.allSettled !== 'function') {
+          Promise.allSettled = function (items) {
+            var arr = Array.prototype.slice.call(items);
+            return Promise.all(
+              arr.map(function (p) {
+                return Promise.resolve(p).then(
+                  function (value) { return { status: 'fulfilled', value: value }; },
+                  function (reason) { return { status: 'rejected', reason: reason }; },
+                );
+              }),
+            );
+          };
+        }
+        if (!Array.prototype.flat) {
+          Array.prototype.flat = function (depth) {
+            var d = depth === undefined ? 1 : Number(depth);
+            var out = [];
+            (function flatten(list, cur) {
+              for (var i = 0; i < list.length; i++) {
+                var item = list[i];
+                if (Array.isArray(item) && cur > 0) flatten(item, cur - 1);
+                else out.push(item);
+              }
+            })(this, d);
+            return out;
+          };
+        }
+        if (!Array.prototype.flatMap) {
+          Array.prototype.flatMap = function (fn, thisArg) {
+            var out = [];
+            for (var i = 0; i < this.length; i++) {
+              var res = fn.call(thisArg, this[i], i, this);
+              if (Array.isArray(res)) {
+                for (var j = 0; j < res.length; j++) out.push(res[j]);
+              } else {
+                out.push(res);
+              }
+            }
+            return out;
+          };
+        }
+        if (typeof window.WeakRef !== 'function') {
+          window.WeakRef = function (val) { this._v = val; };
+          window.WeakRef.prototype.deref = function () { return this._v; };
+        }
+        if (typeof window.FinalizationRegistry !== 'function') {
+          window.FinalizationRegistry = function () {};
+          window.FinalizationRegistry.prototype.register = function () {};
+          window.FinalizationRegistry.prototype.unregister = function () {};
+        }
+
+        var ua = (navigator && navigator.userAgent) || '';
+        var search = (location && location.search) || '';
+        var forceFull = /[?&]full=1(&|$)/.test(search);
+        var forceTv = /[?&]tv=1(&|$)/.test(search);
+        var isTv =
+          forceTv ||
+          /Tizen|Web0S|webOS|SMART-TV|SmartTV|Smart-TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|Viera|Aquos|Philips|Opera TV|Vewd|MiBOX|MiTV|SHIELD|TCL|Hisense|VIDAA|CrKey|Roku|InettvBrowser|Large Screen|Xbox|PlayStation|Nintendo/i.test(
+            ua,
+          );
+        var hasWebGL2 = typeof window.WebGL2RenderingContext === 'function';
+        var supportsLayer = false;
+        try {
+          var st = document.createElement('style');
+          st.textContent = '@layer tb_chk{:root{--tb-layer:1}}';
+          (document.head || document.documentElement).appendChild(st);
+          supportsLayer =
+            String(window.getComputedStyle(document.documentElement).getPropertyValue('--tb-layer') || '').trim() ===
+            '1';
+          st.parentNode && st.parentNode.removeChild(st);
+        } catch (err) {
+          supportsLayer = false;
+        }
+
         var shown = false;
-        function showBootFallback(title, detail) {
-          if (shown || window.__TERRABLOCK_READY__) return;
-          shown = true;
-          var root = document.getElementById('root');
-          if (!root) return;
-          var safeDetail = String(detail || '')
+        function escapeHtml(s) {
+          return String(s || '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
-          root.innerHTML =
-            '<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1b2e3d;color:#f6f0e2;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px">' +
-            '<div style="font-size:24px;font-weight:800">' + title + '</div>' +
-            '<div style="font-size:13px;color:#cfd9df;max-width:360px;line-height:1.5;word-break:break-word">' + safeDetail + '</div>' +
-            '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px">' +
-            '<button type="button" onclick="location.reload()" style="height:40px;padding:0 18px;border:2px solid #91db72;border-radius:6px;background:#59a93f;color:#fff;font-size:14px;font-weight:700;cursor:pointer">Tải lại</button>' +
-            '<a href="./terrablock-demo.html" style="display:inline-flex;align-items:center;height:40px;padding:0 18px;border:2px solid #f7d577;border-radius:6px;background:#c98a22;color:#fff;font-size:14px;font-weight:700;text-decoration:none">Bản 3D nhẹ (.html)</a>' +
-            '</div></div>';
         }
+        function showBootFallback(title, detail, preferTv, allowFull) {
+          if (shown || window.__TERRABLOCK_READY__) return;
+          shown = true;
+          window.__TERRABLOCK_FALLBACK_SHOWN__ = true;
+          var root = document.getElementById('root');
+          if (!root) return;
+          var tvBtn =
+            '<button id="tb-go-tv" type="button" class="tb-btn tb-btn-amber" onclick="location.href=\'./terrablock-tv.html\'">Chơi ngay bản TV siêu nhẹ</button>';
+          var reloadBtn = allowFull
+            ? '<button id="tb-go-full" type="button" class="tb-btn tb-btn-ghost" onclick="location.href=\'./?full=1\'">Vẫn thử bản đầy đủ</button>'
+            : '<button id="tb-go-reload" type="button" class="tb-btn" onclick="location.reload()">Tải lại</button>';
+          root.innerHTML =
+            '<div id="tb-boot">' +
+            '<div class="tb-title">' + escapeHtml(title) + '</div>' +
+            '<div class="tb-sub">' + escapeHtml(detail) + '</div>' +
+            '<div class="tb-actions">' +
+            (preferTv ? tvBtn + reloadBtn : reloadBtn + tvBtn) +
+            '</div>' +
+            '</div>';
+          var focusEl = document.getElementById(preferTv ? 'tb-go-tv' : 'tb-go-reload');
+          if (focusEl && focusEl.focus) {
+            try { focusEl.focus(); } catch (e) {}
+          }
+        }
+        window.__TERRABLOCK_SHOW_FALLBACK__ = showBootFallback;
+
+        var unsupportedTv = isTv && !forceFull && (!hasWebGL2 || !supportsLayer);
+        if (unsupportedTv) {
+          window.__TERRABLOCK_FALLBACK_SHOWN__ = true;
+        }
+        function onDomReady() {
+          if (unsupportedTv) {
+            showBootFallback(
+              'TerraBlock — Bản dành cho TV',
+              'Trình duyệt TV này dùng phiên bản cũ nên sẽ chạy mượt và ổn định hơn nhiều với bản TerraBlock 3D TV siêu nhẹ (chơi sinh tồn đầy đủ bằng remote).',
+              true,
+              true,
+            );
+            return;
+          }
+          if (window.__TERRABLOCK_READY__ || shown) return;
+          var tvRow = document.getElementById('tb-boot-tv-row');
+          if (isTv && tvRow) {
+            tvRow.style.display = 'flex';
+          }
+        }
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', onDomReady);
+        } else {
+          onDomReady();
+        }
+
         window.addEventListener(
           'error',
           function (e) {
+            if (window.__TERRABLOCK_READY__) return;
             var target = e && e.target;
             if (target && target !== window && target.tagName) {
               if (target.tagName === 'SCRIPT') {
                 showBootFallback(
                   'Không tải được mã nguồn game',
-                  'Trình duyệt chưa tải được file JS của bản build (' + (target.src || 'index.js') + '). Hãy kiểm tra mạng hoặc bấm Bản 3D nhẹ.',
+                  'Trình duyệt chưa tải được file game. Hãy kiểm tra mạng hoặc bấm Chơi ngay bản TV siêu nhẹ.',
+                  true,
+                  false,
                 );
               }
               return;
             }
             if (!e || (!e.message && !e.error)) return;
-            showBootFallback('Không thể khởi động TerraBlock', e.message || String(e.error));
+            showBootFallback(
+              'Không thể khởi động TerraBlock',
+              (e.message || String(e.error)) + ' — Bạn có thể chơi ngay bản TV siêu nhẹ bên dưới.',
+              true,
+              false,
+            );
           },
           true,
         );
         window.addEventListener('unhandledrejection', function (e) {
+          if (window.__TERRABLOCK_READY__) return;
           var reason = e && e.reason;
           showBootFallback(
             'Không thể khởi động TerraBlock',
-            (reason && reason.message) || String(reason || 'Lỗi tải dữ liệu.'),
+            ((reason && reason.message) || String(reason || 'Lỗi tải dữ liệu.')) +
+              ' — Bạn có thể chơi ngay bản TV siêu nhẹ bên dưới.',
+            true,
+            false,
           );
         });
         window.setTimeout(function () {
-          if (!window.__TERRABLOCK_READY__) {
+          if (window.__TERRABLOCK_READY__ || shown) return;
+          var sub = document.getElementById('tb-boot-sub');
+          if (sub) {
+            sub.textContent = 'Đang tải đồ họa 3D… TV hoặc mạng chậm có thể cần thêm vài giây.';
+          }
+          var tvRow = document.getElementById('tb-boot-tv-row');
+          if (tvRow) tvRow.style.display = 'flex';
+        }, 5000);
+        window.setTimeout(function () {
+          if (!window.__TERRABLOCK_READY__ && !shown) {
             showBootFallback(
-              'Tải hơi lâu trên thiết bị này',
-              'Nếu bạn đang dùng iPhone 6s hoặc mạng chậm, hãy bấm Tải lại hoặc mở Bản 3D nhẹ (.html) chạy mượt ngay.',
+              'Tải quá lâu trên thiết bị này',
+              'Nếu bạn đang mở trên Smart TV, iPhone 6s hoặc mạng chậm, hãy chọn bản TV siêu nhẹ để vào chơi sinh tồn ngay.',
+              true,
+              false,
             );
           }
-        }, 8000);
+        }, 22000);
       })();
     </script>
   </head>
   <body class="overflow-hidden bg-[#1b2e3d] text-[#f6f0e2] antialiased select-none">
     <div id="root">
-      <div
-        style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1b2e3d;color:#f6f0e2;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px"
-      >
-        <div style="font-size:28px;font-weight:800;letter-spacing:-0.02em">TerraBlock</div>
-        <div style="font-size:14px;color:#cfd9df">Đang tải thế giới 3D sinh tồn…</div>
+      <div id="tb-boot">
+        <div class="tb-title">TerraBlock</div>
+        <div id="tb-boot-sub" class="tb-sub">Đang tải thế giới 3D sinh tồn…</div>
+        <div class="tb-bar"><div class="tb-bar-fill"></div></div>
+        <div id="tb-boot-tv-row" class="tb-actions">
+          <button
+            type="button"
+            class="tb-btn tb-btn-amber"
+            onclick="location.href='./terrablock-tv.html'"
+          >
+            Mở bản TV siêu nhẹ
+          </button>
+        </div>
       </div>
     </div>
     <noscript>
-      <div
-        style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1b2e3d;color:#faf4e6;font-family:system-ui,sans-serif;padding:24px;text-align:center"
-      >
-        Vui lòng bật JavaScript để chơi TerraBlock 3D.
+      <div id="tb-boot">
+        <div class="tb-title">TerraBlock</div>
+        <div class="tb-sub">Vui lòng bật JavaScript để chơi TerraBlock 3D.</div>
       </div>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
+    <script nomodule>
+      location.replace('./terrablock-tv.html');
+    </script>
   </body>
 </html>

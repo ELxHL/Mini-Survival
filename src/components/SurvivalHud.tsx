@@ -119,6 +119,7 @@ interface SurvivalHudProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouch: boolean;
+  isTv?: boolean;
   isFullscreen: boolean;
   canFullscreen: boolean;
   onSelectSlot: (idx: number) => void;
@@ -145,6 +146,7 @@ export function SurvivalHud({
   hud,
   muted,
   showTouch,
+  isTv = false,
   isFullscreen,
   canFullscreen,
   onSelectSlot,
@@ -671,6 +673,11 @@ export function SurvivalHud({
                 );
               })}
             </div>
+            {isTv && !showTouch && (
+              <div className="text-[11px] font-medium text-[#f6f0e2]/88 hud-text-shadow leading-none mt-0.5 whitespace-nowrap">
+                ▲ ▼ Đi · ◀ ▶ Xoay · Bấm OK đặt/mở · Giữ OK đào · 0 Nhảy · Ch± Đổi ô · Vàng Túi đồ · Back Tạm dừng
+              </div>
+            )}
           </div>
 
           {/* Right thumb action cluster (enlarged >= 52px hit targets for comfortable mobile play) */}
@@ -772,12 +779,15 @@ export function BagCraftingModal({
 
   const recipes = CRAFT_RECIPES.filter((r) => r.group === group);
 
-  const creativeGear: Array<{ id: AssetId; tier?: ToolTier; label: string }> = [
-    ...ITEM_LIST.map((i) => ({ id: i.id, label: i.shortName })),
-    ...(['wood', 'stone', 'iron', 'gold', 'diamond'] as ToolTier[]).flatMap((tier) =>
-      TOOL_LIST.map((t) => ({ id: t.id, tier, label: getSlotDisplayName({ id: t.id, tier, count: 1 }) })),
-    ),
-  ];
+  const creativeGear: Array<{ id: AssetId; tier?: ToolTier; label: string }> = ITEM_LIST.map((i) => ({
+    id: i.id,
+    label: i.shortName,
+  }));
+  for (const tier of ['wood', 'stone', 'iron', 'gold', 'diamond'] as ToolTier[]) {
+    for (const t of TOOL_LIST) {
+      creativeGear.push({ id: t.id, tier, label: getSlotDisplayName({ id: t.id, tier, count: 1 }) });
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad bg-[#081016]/68">

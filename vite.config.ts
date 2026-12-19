@@ -41,8 +41,17 @@ export default defineConfig(() => {
       },
     },
     build: {
-      target: ['es2020', 'safari15'],
-      cssTarget: 'safari15',
+      target: ['es2017', 'chrome64', 'safari12'],
+      cssTarget: ['chrome64', 'safari15'],
+      rollupOptions: {
+        output: {
+          manualChunks(id: string): string | undefined {
+            if (id.includes('node_modules/three')) return 'three-vendor';
+            if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) return 'react-vendor';
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

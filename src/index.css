@@ -36,9 +36,15 @@
   }
 
   button:focus-visible,
+  a:focus-visible,
   input:focus-visible,
   select:focus-visible,
-  [tabindex]:focus-visible {
+  [tabindex]:focus-visible,
+  html.tv-scale button:focus,
+  html.tv-scale a:focus,
+  html.tv-scale input:focus,
+  html.tv-scale select:focus,
+  html.tv-scale [tabindex]:focus {
     outline: 3px solid #f4c14b;
     outline-offset: 2px;
     box-shadow: 0 0 0 5px rgba(15, 22, 18, 0.85);

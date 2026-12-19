@@ -26,6 +26,7 @@ import {
   craftRecipe,
   createInitialFurnaceState,
   damageToolSlot,
+  detectTvDevice,
   FUEL_VALUES,
   generateChestLoot,
   getAttackDamage,
@@ -275,6 +276,23 @@ function detectCompactDevice(): boolean {
   return /iPhone|iPad|iPod|Android|Mobile/i.test(ua) || Math.min(window.innerWidth, window.innerHeight) <= 500;
 }
 
+function normalizeKeyCode(e: KeyboardEvent): string {
+  if (e.code) return e.code;
+  const kc = e.keyCode || 0;
+  if (kc === 37 || e.key === 'ArrowLeft' || e.key === 'Left') return 'ArrowLeft';
+  if (kc === 38 || e.key === 'ArrowUp' || e.key === 'Up') return 'ArrowUp';
+  if (kc === 39 || e.key === 'ArrowRight' || e.key === 'Right') return 'ArrowRight';
+  if (kc === 40 || e.key === 'ArrowDown' || e.key === 'Down') return 'ArrowDown';
+  if (kc === 13 || kc === 23 || e.key === 'Enter' || e.key === 'Select') return 'Enter';
+  if (kc === 27 || kc === 461 || kc === 10009 || e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+    return 'Escape';
+  }
+  if (kc === 8 || e.key === 'Backspace') return 'Backspace';
+  if (kc === 32 || e.key === ' ') return 'Space';
+  if (kc >= 48 && kc <= 57) return 'Digit' + String(kc - 48);
+  return e.key || '';
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -366,6 +384,9 @@ export class SurvivalEngine {
   private readonly audio = new SoundEngine();
   private readonly isSoftwareGl: boolean;
   private readonly isCompact: boolean;
+  private readonly isTv: boolean;
+  private readonly maxActiveMobs: number;
+  private tvEnterDownMs = 0;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene;
@@ -542,6 +563,9 @@ export class SurvivalEngine {
     this.record = initialRecord;
     this.audio.setMuted(settings.muted);
     this.isCompact = detectCompactDevice();
+    this.isTv = detectTvDevice();
+    const isLowPower = this.isCompact || this.isTv;
+    this.maxActiveMobs = this.isTv ? 14 : this.isCompact ? 20 : MAX_ACTIVE_MOBS;
 
     this.scene = new THREE.Scene();
     this.scene.background = SKY_MORNING.clone();
@@ -556,12 +580,12 @@ export class SurvivalEngine {
     this.viewmodelRoot.position.set(0.42, -0.34, -0.66);
     this.camera.add(this.viewmodelRoot);
 
-    const probedSw = this.isCompact ? false : probeSoftwareGl();
+    const probedSw = isLowPower ? false : probeSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !this.isCompact && !probedSw,
-        powerPreference: this.isCompact ? 'default' : 'high-performance',
+        antialias: !isLowPower && !probedSw,
+        powerPreference: isLowPower ? 'default' : 'high-performance',
         stencil: false,
       });
     } catch {
@@ -585,19 +609,18 @@ export class SurvivalEngine {
     this.renderer = renderer;
     const gl = renderer.getContext();
     this.isSoftwareGl = probedSw || detectSoftwareGl(gl);
-    const maxDpr = this.isSoftwareGl ? 1 : this.isCompact ? 1.5 : 2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    renderer.setPixelRatio(this.computePixelRatio(w, h));
     renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
-    renderer.shadowMap.enabled = settings.graphics === 'high' && !this.isSoftwareGl;
+    renderer.shadowMap.enabled = settings.graphics === 'high' && !this.isSoftwareGl && !this.isTv;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.className = 'block w-full h-full';
     container.appendChild(renderer.domElement);
 
-    // Subtle PBR environment on desktop GPUs (skip on compact mobile like iPhone 6s for fast, safe boot)
-    if (!this.isCompact && !this.isSoftwareGl) {
+    // Subtle PBR environment on desktop GPUs (skip on mobile/TV/software GL for fast, safe boot)
+    if (!isLowPower && !this.isSoftwareGl) {
       try {
         const pmrem = new THREE.PMREMGenerator(renderer);
         const room = new RoomEnvironment();
@@ -612,12 +635,12 @@ export class SurvivalEngine {
     }
 
     // Shared procedural PBR texture & material libraries
-    const lowMem = this.isCompact || this.isSoftwareGl;
+    const lowMem = isLowPower || this.isSoftwareGl;
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    this.textures = createTextureLibrary(maxAniso, lowMem);
+    this.textures = createTextureLibrary(maxAniso, lowMem, this.isTv);
     this.worldMats = createWorldMaterials(this.textures, maxAniso, lowMem);
-    this.blockRes = createBlockResources(this.textures, this.isSoftwareGl || this.isCompact);
-    this.entityRes = createEntityResources(this.blockRes, this.isSoftwareGl || this.isCompact);
+    this.blockRes = createBlockResources(this.textures, lowMem);
+    this.entityRes = createEntityResources(this.blockRes, lowMem);
 
     // Lights — crisp bright daylight + soft ambient fill so mobile (no RoomEnvironment) shines too!
     this.ambientFill = new THREE.AmbientLight(0xffffff, 0.24);
@@ -776,7 +799,7 @@ export class SurvivalEngine {
     this.mineTargetKey = '';
     this.mineProgress = 0;
     this.cameraView = 'first';
-    this.streamRadius = this.isCompact || this.isSoftwareGl ? 2 : 3;
+    this.streamRadius = this.isCompact || this.isTv || this.isSoftwareGl ? 2 : 3;
     this.lastChunkX = Number.NaN;
     this.lastChunkZ = Number.NaN;
     this.chunkRingComplete = false;
@@ -1544,7 +1567,7 @@ export class SurvivalEngine {
       this.lastChunkZ = pcz;
     }
 
-    const maxNew = immediate ? Number.POSITIVE_INFINITY : this.isCompact || this.isSoftwareGl ? 1 : 2;
+    const maxNew = immediate ? Number.POSITIVE_INFINITY : this.isCompact || this.isTv || this.isSoftwareGl ? 1 : 2;
     const created = ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, maxNew);
     if (created.length === 0 || immediate) {
       this.chunkRingComplete = true;
@@ -1840,7 +1863,7 @@ export class SurvivalEngine {
       if (chunk.mobsSpawned) continue;
       chunk.mobsSpawned = true;
       for (const sp of chunk.mobSpawns) {
-        if (aliveCount >= MAX_ACTIVE_MOBS) return;
+        if (aliveCount >= this.maxActiveMobs) return;
         this.spawnMobFromDef(sp);
         aliveCount++;
       }
@@ -2699,19 +2722,22 @@ export class SurvivalEngine {
   }
 
   private updatePlayer(dt: number): void {
-    // Arrow keys & TV remote look
+    // Arrow keys: on Smart TV remote, Up/Down walk and Left/Right turn for 1-hand play;
+    // on desktop keyboard, WASD walks and Arrows steer the camera.
     const lookSpd = 2.1 * this.settings.sensitivity;
     if (this.keys.has('ArrowLeft')) this.yaw = wrapAngle(this.yaw + lookSpd * dt);
     if (this.keys.has('ArrowRight')) this.yaw = wrapAngle(this.yaw - lookSpd * dt);
-    if (this.keys.has('ArrowUp')) this.pitch = clamp(this.pitch + lookSpd * 0.78 * dt, -1.42, 1.42);
-    if (this.keys.has('ArrowDown')) this.pitch = clamp(this.pitch - lookSpd * 0.78 * dt, -1.42, 1.42);
+    if (!this.isTv) {
+      if (this.keys.has('ArrowUp')) this.pitch = clamp(this.pitch + lookSpd * 0.78 * dt, -1.42, 1.42);
+      if (this.keys.has('ArrowDown')) this.pitch = clamp(this.pitch - lookSpd * 0.78 * dt, -1.42, 1.42);
+    }
 
     const gp = this.pollGamepad(dt);
 
     let fwd = this.touchMoveY + gp.moveY;
     let strafe = this.touchMoveX + gp.moveX;
-    if (this.keys.has('KeyW')) fwd += 1;
-    if (this.keys.has('KeyS')) fwd -= 1;
+    if (this.keys.has('KeyW') || (this.isTv && this.keys.has('ArrowUp'))) fwd += 1;
+    if (this.keys.has('KeyS') || (this.isTv && this.keys.has('ArrowDown'))) fwd -= 1;
     if (this.keys.has('KeyD')) strafe += 1;
     if (this.keys.has('KeyA')) strafe -= 1;
 
@@ -3219,6 +3245,19 @@ export class SurvivalEngine {
     this.dragMoved = false;
     this.mineProgress = 0;
     this.mineTargetKey = '';
+    this.tvEnterDownMs = 0;
+  }
+
+  private computePixelRatio(w: number, h: number): number {
+    if (this.isSoftwareGl) return 1;
+    if (this.isTv) {
+      // Cap internal render buffer at ~960x540 so even 4K/1080p Smart TVs run smoothly with low VRAM
+      const maxPx = 960 * 540;
+      const area = Math.max(1, w * h);
+      return area > maxPx ? Math.max(0.45, Math.sqrt(maxPx / area)) : 1;
+    }
+    const maxDpr = this.isCompact ? 1.5 : 2;
+    return Math.min(window.devicePixelRatio || 1, maxDpr);
   }
 
   private readonly handleResize = (): void => {
@@ -3230,6 +3269,7 @@ export class SurvivalEngine {
     if (cur.x === w && cur.y === h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.computePixelRatio(w, h));
     this.renderer.setSize(w, h);
     if (this.world) {
       this.renderer.render(this.scene, this.camera);
@@ -3240,30 +3280,68 @@ export class SurvivalEngine {
     if (this.phase !== 'playing') return;
     const target = e.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    const code = normalizeKeyCode(e);
+    const kc = e.keyCode || 0;
+    if (code === 'Space' || code.startsWith('Arrow') || code === 'Enter' || code === 'NumpadEnter') {
+      e.preventDefault();
+    }
 
     this.audio.unlock();
-    const isNew = !this.keys.has(e.code);
-    this.keys.add(e.code);
+    const isNew = !this.keys.has(code);
+    this.keys.add(code);
 
     if (!isNew) return;
-    if (e.code === 'Space') this.triggerJump();
-    else if (e.code === 'KeyF') this.triggerUse();
-    else if (e.code === 'KeyV') this.toggleCameraView();
-    else if (e.code === 'KeyE') {
+    if (code === 'Space' || (this.isTv && (code === 'Digit0' || kc === 403))) {
+      this.triggerJump();
+    } else if (code === 'KeyF' || kc === 404) {
+      this.triggerUse();
+    } else if (code === 'KeyV' || kc === 406) {
+      this.toggleCameraView();
+    } else if (code === 'KeyE' || kc === 405) {
       e.preventDefault();
       this.callbacks.onOpenBag('bag');
-    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+    } else if (
+      code === 'KeyP' ||
+      code === 'Escape' ||
+      code === 'Backspace' ||
+      e.key === 'GoBack' ||
+      e.key === 'BrowserBack' ||
+      kc === 461 ||
+      kc === 10009
+    ) {
       e.preventDefault();
       this.callbacks.onPauseRequest();
-    } else if (e.code.startsWith('Digit')) {
-      const n = Number(e.code.slice(5));
+    } else if (this.isTv && (code === 'Enter' || code === 'NumpadEnter' || kc === 23)) {
+      this.tvEnterDownMs = performance.now();
+      this.mineHeld = true;
+      this.tryMeleeAttack();
+    } else if (code === 'PageUp' || code === 'ChannelUp' || kc === 427) {
+      e.preventDefault();
+      this.selectSlot((this.selectedSlot + 1) % HOTBAR_SIZE);
+    } else if (code === 'PageDown' || code === 'ChannelDown' || kc === 428) {
+      e.preventDefault();
+      this.selectSlot((this.selectedSlot - 1 + HOTBAR_SIZE) % HOTBAR_SIZE);
+    } else if (code.startsWith('Digit')) {
+      const n = Number(code.slice(5));
       if (n >= 1 && n <= HOTBAR_SIZE) this.selectSlot(n - 1);
     }
   };
 
   private readonly handleKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
+    const code = normalizeKeyCode(e);
+    const kc = e.keyCode || 0;
+    this.keys.delete(code);
+    if (e.code) this.keys.delete(e.code);
+    if (this.isTv && (code === 'Enter' || code === 'NumpadEnter' || kc === 23)) {
+      const heldMs = this.tvEnterDownMs > 0 ? performance.now() - this.tvEnterDownMs : 999;
+      this.tvEnterDownMs = 0;
+      this.mineHeld = false;
+      this.mineProgress = 0;
+      this.mineTargetKey = '';
+      if (heldMs < 260 && this.phase === 'playing') {
+        this.triggerUse();
+      }
+    }
   };
 
   private readonly handleBlur = (): void => {
@@ -3299,7 +3377,7 @@ export class SurvivalEngine {
         this.dragLastY = e.clientY;
         this.mouseMineHeld = true;
         this.tryMeleeAttack();
-        if (this.settings.touchMode !== 'on' && !this.isCompact && canvas.requestPointerLock) {
+        if (this.settings.touchMode !== 'on' && !this.isCompact && !this.isTv && canvas.requestPointerLock) {
           try {
             const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
             p?.catch?.(() => {});

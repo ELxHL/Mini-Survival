@@ -1,0 +1,1670 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>TerraBlock TV — Sinh Tồn 3D Siêu Nhẹ</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        width: 100%; height: 100%; overflow: hidden;
+        background: #1b2e3d; color: #f6f0e2;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        -webkit-user-select: none; user-select: none;
+        touch-action: none;
+      }
+      #stage { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+      canvas { display: block; width: 100%; height: 100%; }
+      .overlay {
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 20px; text-align: center; z-index: 20;
+        background: rgba(11, 21, 30, 0.34);
+      }
+      .hidden { display: none !important; }
+      .panel {
+        background: rgba(22, 28, 24, 0.94);
+        border: 3px solid #4c584a;
+        border-radius: 10px;
+        padding: 22px 24px;
+        max-width: 520px; width: 100%;
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+      }
+      .title {
+        font-size: 46px; font-weight: 900; letter-spacing: -0.02em;
+        color: #faf5e6; text-shadow: 0 4px 0 #1c2a19, 0 8px 20px rgba(0, 0, 0, 0.65);
+        margin-bottom: 6px;
+      }
+      .sub {
+        font-size: 15px; font-weight: 600; color: #f5e2b5;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+        margin-bottom: 20px;
+      }
+      .menu-box { width: 100%; max-width: 390px; display: flex; flex-direction: column; }
+      .row { display: flex; width: 100%; }
+      .row > * { flex: 1; }
+      .row > * + * { margin-left: 10px; }
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        height: 48px; padding: 0 16px; margin-bottom: 10px;
+        border-radius: 7px; font-size: 16px; font-weight: 800;
+        color: #faf7ef; background: #364038; border: 2px solid #161c17;
+        box-shadow: inset 0 2px 0 rgba(255, 250, 235, 0.2), inset 0 -3px 0 rgba(10, 14, 11, 0.6);
+        cursor: pointer; text-decoration: none;
+      }
+      .btn-green {
+        background: #4c8c38; border-color: #1c3315;
+        box-shadow: inset 0 3px 0 rgba(190, 245, 148, 0.42), inset 0 -4px 0 rgba(28, 58, 18, 0.78);
+      }
+      .btn-amber {
+        background: #d99726; border-color: #4a3108; color: #161912;
+        box-shadow: inset 0 3px 0 rgba(255, 236, 178, 0.52), inset 0 -4px 0 rgba(118, 72, 10, 0.65);
+      }
+      .btn-red { background: #9e3a30; border-color: #3d1410; }
+      .btn-sm { height: 38px; font-size: 13px; padding: 0 12px; margin-bottom: 0; }
+      .btn:focus, input:focus, a:focus, .craft-item:focus {
+        outline: 4px solid #f4c14b; outline-offset: 2px;
+        box-shadow: 0 0 0 7px rgba(10, 14, 11, 0.88);
+      }
+      .seed-wrap {
+        display: flex; align-items: center; margin-bottom: 10px;
+        background: rgba(16, 21, 18, 0.9); border: 2px solid #4d584b; border-radius: 7px; padding: 4px;
+      }
+      .seed-wrap input {
+        flex: 1; height: 36px; border: 0; background: transparent;
+        color: #faf5e6; font-size: 15px; font-weight: 700; padding: 0 10px;
+        -webkit-user-select: text; user-select: text;
+      }
+      .seed-wrap .btn { margin-bottom: 0; height: 36px; font-size: 13px; padding: 0 12px; }
+      .hint-line {
+        font-size: 12px; color: #d8e1e6; margin-top: 8px; line-height: 1.45;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      }
+      #hud {
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+        pointer-events: none; z-index: 10;
+      }
+      .hud-top {
+        position: absolute; top: 12px; left: 14px; right: 14px;
+        display: flex; justify-content: space-between; align-items: flex-start;
+      }
+      .hud-card {
+        background: rgba(18, 24, 20, 0.82); border: 2px solid rgba(244, 232, 205, 0.24);
+        border-radius: 8px; padding: 8px 12px; text-align: left;
+      }
+      .hud-day { font-size: 15px; font-weight: 800; color: #faf5e6; }
+      .hud-day span { color: #f4c14b; }
+      .hud-coord { font-size: 12px; font-weight: 600; color: #cfd9df; margin-top: 2px; }
+      .hud-btns { pointer-events: auto; display: flex; }
+      .hud-btns .btn { height: 38px; font-size: 13px; padding: 0 12px; margin: 0 0 0 8px; }
+      .toast {
+        position: absolute; top: 72px; left: 50%; transform: translateX(-50%);
+        background: rgba(20, 26, 22, 0.94); border: 2px solid #f4c14b;
+        border-radius: 7px; padding: 8px 16px; font-size: 14px; font-weight: 700;
+        color: #faf5e6; white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
+      }
+      .crosshair {
+        position: absolute; top: 50%; left: 50%; width: 14px; height: 14px;
+        margin: -7px 0 0 -7px; border-radius: 50%;
+        border: 2px solid #ffffff; background: rgba(20, 24, 20, 0.35);
+        box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+      }
+      .mine-bar {
+        position: absolute; top: 50%; left: 50%; width: 64px; height: 7px;
+        margin: 14px 0 0 -32px; background: rgba(14, 18, 16, 0.85);
+        border: 1px solid #f4c14b; border-radius: 4px; overflow: hidden;
+      }
+      .mine-fill { width: 0%; height: 100%; background: #f4c14b; }
+      .aim-tag {
+        position: absolute; top: 50%; left: 50%; transform: translateX(-50%);
+        margin-top: 26px; font-size: 13px; font-weight: 700; color: #ffe9a3;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95); white-space: nowrap;
+      }
+      .hud-bottom {
+        position: absolute; bottom: 12px; left: 0; right: 0;
+        display: flex; flex-direction: column; align-items: center;
+      }
+      .vitals {
+        width: 468px; max-width: 94%; display: flex; justify-content: space-between;
+        font-size: 15px; font-weight: 800; margin-bottom: 5px;
+        text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95);
+      }
+      .hp-txt { color: #ff6b6b; }
+      .mode-txt { color: #f4c14b; }
+      .hotbar { display: flex; pointer-events: auto; }
+      .slot {
+        position: relative; width: 48px; height: 48px; margin: 0 2px;
+        background: rgba(18, 22, 19, 0.88); border: 2px solid #515c4e; border-radius: 6px;
+        display: flex; align-items: center; justify-content: center;
+        cursor: pointer; color: #faf5e6; font-weight: 800;
+      }
+      .slot.active {
+        border-color: #f4c14b; background: rgba(52, 62, 46, 0.96);
+        box-shadow: 0 0 0 2px #141814;
+      }
+      .slot-swatch {
+        width: 30px; height: 30px; border-radius: 4px;
+        border: 2px solid rgba(0, 0, 0, 0.55);
+        box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.25);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px #000;
+      }
+      .slot-num {
+        position: absolute; top: 2px; left: 4px; font-size: 10px; color: #b8c2be; font-weight: 700;
+      }
+      .slot-cnt {
+        position: absolute; bottom: 2px; right: 4px; font-size: 12px; color: #fff;
+        font-weight: 900; text-shadow: 0 1px 2px #000;
+      }
+      .tv-bar {
+        margin-top: 6px; font-size: 12px; font-weight: 700; color: #f6f0e2;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95); padding: 0 10px; text-align: center;
+      }
+      .craft-grid {
+        display: flex; flex-wrap: wrap; justify-content: center; margin: 12px -4px;
+        max-height: 54vh; overflow-y: auto;
+      }
+      .craft-item {
+        width: 47%; margin: 4px; padding: 10px; text-align: left;
+        background: #2b332d; border: 2px solid #4c584a; border-radius: 7px;
+        color: #faf5e6; cursor: pointer; font-size: 13px;
+      }
+      .craft-item strong { display: block; font-size: 14px; margin-bottom: 2px; }
+      .craft-item span { font-size: 12px; color: #c7d1cc; }
+      .craft-item.can { border-color: #7ec862; background: #2d4229; }
+      .badge-keep {
+        display: inline-block; margin: 8px 0 14px; padding: 6px 12px; border-radius: 6px;
+        background: #254d24; border: 1px solid #7ec862; color: #c8f7b6; font-size: 13px; font-weight: 700;
+      }
+      .touch-pad {
+        position: absolute; bottom: 86px; left: 14px; pointer-events: auto;
+        display: none; width: 150px; height: 150px;
+      }
+      .touch-act {
+        position: absolute; bottom: 90px; right: 14px; pointer-events: auto;
+        display: none; flex-direction: column; align-items: flex-end;
+      }
+      .tbtn {
+        position: absolute; width: 48px; height: 48px; border-radius: 8px;
+        background: rgba(20, 26, 22, 0.72); border: 2px solid rgba(250, 244, 228, 0.55);
+        color: #fff; font-size: 18px; font-weight: 900;
+      }
+      .touch-act .btn { width: 92px; height: 44px; font-size: 13px; margin-bottom: 8px; }
+      body.is-touch .touch-pad { display: block; }
+      body.is-touch .touch-act { display: flex; }
+      body.is-touch .tv-bar { display: none; }
+      @media (max-width: 640px) {
+        .title { font-size: 32px; }
+        .slot { width: 36px; height: 36px; margin: 0 1px; }
+        .slot-swatch { width: 22px; height: 22px; }
+        .craft-item { width: 96%; }
+      }
+    </style>
+    <script async src="https://ga.jspm.io/npm:es-module-shims@1.10.0/dist/es-module-shims.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <div id="loading" class="overlay">
+      <div class="panel">
+        <div class="title" style="font-size:34px">TerraBlock TV</div>
+        <div id="load-msg" class="sub" style="margin-bottom:10px">Đang khởi tạo bản 3D siêu nhẹ…</div>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay hidden">
+      <div class="title">TERRABLOCK</div>
+      <div class="sub">Bản TV 3D siêu nhẹ · Map ngẫu nhiên 1.500m · Giường ngủ · Không mất đồ</div>
+      <div class="menu-box">
+        <button id="btn-play" type="button" class="btn btn-green">Chơi ngay</button>
+        <div class="row">
+          <button id="btn-rand" type="button" class="btn btn-amber">Map ngẫu nhiên</button>
+          <button id="btn-mode" type="button" class="btn">Sinh tồn</button>
+        </div>
+        <div class="seed-wrap">
+          <input id="seed-input" type="text" maxlength="24" placeholder="Nhập hạt giống (seed)..." />
+          <button id="btn-dice" type="button" class="btn">Ngẫu nhiên</button>
+        </div>
+        <a id="btn-full" href="./?full=1" class="btn" style="font-size:14px">Thử lại bản đầy đủ</a>
+        <div class="hint-line">
+          <strong>Remote TV:</strong> ▲ ▼ Đi tiến/lùi · ◀ ▶ Xoay · Bấm OK đặt/ngủ/mở · Giữ OK đào · 0/Đỏ nhảy · Vàng chế tạo · Ch± hoặc 1–9 đổi ô · Back tạm dừng
+        </div>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="hud-card">
+          <div id="hud-day" class="hud-day">Ngày 1 · Sáng · <span>Đồng bằng</span></div>
+          <div id="hud-coord" class="hud-coord">Bắc · X 0 Y 12 Z 0</div>
+        </div>
+        <div class="hud-btns">
+          <button id="btn-hud-craft" type="button" class="btn">Chế tạo (E)</button>
+          <button id="btn-hud-pause" type="button" class="btn">Tạm dừng</button>
+        </div>
+      </div>
+      <div id="toast" class="toast hidden"></div>
+      <div class="crosshair"></div>
+      <div id="mine-bar" class="mine-bar hidden"><div id="mine-fill" class="mine-fill"></div></div>
+      <div id="aim-tag" class="aim-tag"></div>
+
+      <div class="touch-pad">
+        <button id="t-up" type="button" class="tbtn" style="top:0;left:51px">▲</button>
+        <button id="t-down" type="button" class="tbtn" style="bottom:0;left:51px">▼</button>
+        <button id="t-left" type="button" class="tbtn" style="top:51px;left:0">◀</button>
+        <button id="t-right" type="button" class="tbtn" style="top:51px;right:0">▶</button>
+      </div>
+      <div class="touch-act">
+        <button id="t-jump" type="button" class="btn">Nhảy</button>
+        <button id="t-mine" type="button" class="btn btn-amber">Giữ đào</button>
+        <button id="t-use" type="button" class="btn btn-green">Đặt / Ngủ</button>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="vitals">
+          <div id="hp-txt" class="hp-txt">♥♥♥♥♥♥♥♥♥♥</div>
+          <div id="item-txt" class="mode-txt"></div>
+        </div>
+        <div id="hotbar" class="hotbar"></div>
+        <div class="tv-bar">
+          ▲ ▼ Đi · ◀ ▶ Xoay · Bấm OK đặt/ngủ/đánh · Giữ OK đào · 0 Nhảy · Vàng Chế tạo · Ch± Đổi ô · Back Tạm dừng
+        </div>
+      </div>
+    </div>
+
+    <div id="craft-modal" class="overlay hidden">
+      <div class="panel">
+        <div style="font-size:22px;font-weight:900;margin-bottom:4px">Chế tạo nhanh</div>
+        <div style="font-size:13px;color:#cfd9df">Chọn công thức rồi bấm OK / Enter để tạo</div>
+        <div id="craft-grid" class="craft-grid"></div>
+        <button id="btn-craft-close" type="button" class="btn btn-green" style="width:180px;margin-bottom:0">Đóng</button>
+      </div>
+    </div>
+
+    <div id="pause-modal" class="overlay hidden">
+      <div class="panel" style="max-width:380px">
+        <div style="font-size:24px;font-weight:900;margin-bottom:6px">Tạm dừng</div>
+        <div id="pause-info" style="font-size:13px;color:#cfd9df;margin-bottom:16px"></div>
+        <button id="btn-resume" type="button" class="btn btn-green" style="width:100%">Tiếp tục chơi</button>
+        <button id="btn-pause-craft" type="button" class="btn btn-amber" style="width:100%">Mở chế tạo</button>
+        <button id="btn-pause-exit" type="button" class="btn" style="width:100%;margin-bottom:0">Lưu &amp; Về menu</button>
+      </div>
+    </div>
+
+    <div id="over-modal" class="overlay hidden">
+      <div class="panel" style="max-width:400px">
+        <div style="font-size:28px;font-weight:900;color:#ff8585">Bạn đã gục ngã!</div>
+        <div class="badge-keep">Giữ nguyên toàn bộ đồ trong túi</div>
+        <button id="btn-respawn" type="button" class="btn btn-green" style="width:100%">Hồi sinh ngay</button>
+        <button id="btn-over-exit" type="button" class="btn" style="width:100%;margin-bottom:0">Về menu chính</button>
+      </div>
+    </div>
+
+    <script>
+      window.addEventListener('error', function (e) {
+        var el = document.getElementById('load-msg');
+        if (el && e && e.message) el.textContent = 'Lỗi: ' + e.message;
+      });
+    </script>
+    <script type="module">
+      import * as THREE from 'three';
+
+      /* ---- Constants & Blocks (zero optional chaining / nullish coalescing for old TVs) ---- */
+      var CHUNK = 16;
+      var WH = 24;
+      var HALF_WORLD = 768;
+      var WATER_Y = 7;
+      var DAY_SEC = 600; // 5 phút sáng / 5 phút tối
+      var SAVE_KEY = 'terrablock_tv_save_v1';
+      var HOTBAR_N = 9;
+      var STREAM_R = 2;
+
+      var AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, COBBLE = 4, LOG = 5, PLANK = 6,
+          BIRCH = 7, LEAVES = 8, SAND = 9, SNOW = 10, WATER = 11, COAL = 12,
+          IRON = 13, GOLD = 14, DIAMOND = 15, CRAFT = 16, PUMPKIN = 17, BED = 18,
+          TORCH = 19, BEDROCK = 20, APPLE = 21, BREAD = 22, PICK = 23;
+
+      var BLOCKS = {};
+      BLOCKS[GRASS]   = { name: 'Đất cỏ',      color: '#5fa83b', side: '#7d5a3b', top: '#63b03d', bot: '#7d5a3b', hard: 0.45, solid: true, drop: DIRT };
+      BLOCKS[DIRT]    = { name: 'Đất',         color: '#865b3a', hard: 0.4,  solid: true, drop: DIRT };
+      BLOCKS[STONE]   = { name: 'Đá',          color: '#7d8387', hard: 1.0,  solid: true, drop: COBBLE };
+      BLOCKS[COBBLE]  = { name: 'Đá cuội',     color: '#6b7074', hard: 0.95, solid: true, drop: COBBLE };
+      BLOCKS[LOG]     = { name: 'Gỗ sồi',      color: '#6d4a2a', top: '#b8925a', bot: '#b8925a', hard: 0.7, solid: true, drop: LOG };
+      BLOCKS[PLANK]   = { name: 'Ván gỗ',      color: '#c49658', hard: 0.55, solid: true, drop: PLANK };
+      BLOCKS[BIRCH]   = { name: 'Gỗ bạch dương', color: '#e6e3d8', top: '#d2b47c', bot: '#d2b47c', hard: 0.7, solid: true, drop: LOG };
+      BLOCKS[LEAVES]  = { name: 'Lá cây',      color: '#3e8c33', hard: 0.28, solid: true, drop: LEAVES };
+      BLOCKS[SAND]    = { name: 'Cát',         color: '#e5d191', hard: 0.35, solid: true, drop: SAND };
+      BLOCKS[SNOW]    = { name: 'Tuyết',       color: '#f2f7fb', side: '#cfdbe4', hard: 0.35, solid: true, drop: SNOW };
+      BLOCKS[WATER]   = { name: 'Nước',        color: '#2e86c1', hard: 99,   solid: false, trans: true, drop: 0 };
+      BLOCKS[COAL]    = { name: 'Quặng than',  color: '#4c5154', hard: 1.1,  solid: true, drop: COAL };
+      BLOCKS[IRON]    = { name: 'Quặng sắt',   color: '#9c8c7e', hard: 1.25, solid: true, drop: IRON };
+      BLOCKS[GOLD]    = { name: 'Quặng vàng',  color: '#d9b53b', hard: 1.35, solid: true, drop: GOLD };
+      BLOCKS[DIAMOND] = { name: 'Kim cương',   color: '#4cd6d9', hard: 1.5,  solid: true, drop: DIAMOND };
+      BLOCKS[CRAFT]   = { name: 'Bàn chế tạo', color: '#9e6b3b', top: '#b88248', hard: 0.7, solid: true, drop: CRAFT };
+      BLOCKS[PUMPKIN] = { name: 'Bí ngô',      color: '#d9781e', top: '#6d8a2d', hard: 0.5, solid: true, drop: PUMPKIN };
+      BLOCKS[BED]     = { name: 'Giường ngủ',  color: '#c93832', top: '#e0423b', hard: 0.5, solid: true, half: true, drop: BED };
+      BLOCKS[TORCH]   = { name: 'Đuốc',        color: '#ffbe3b', hard: 0.2,  solid: false, drop: TORCH };
+      BLOCKS[BEDROCK] = { name: 'Đá nền',      color: '#2b2e30', hard: 999,  solid: true, drop: 0 };
+      BLOCKS[APPLE]   = { name: 'Táo đỏ',      color: '#e03b3b', item: true, heal: 4, tag: 'ĂN' };
+      BLOCKS[BREAD]   = { name: 'Bánh mì',     color: '#d49a4a', item: true, heal: 6, tag: 'ĂN' };
+      BLOCKS[PICK]    = { name: 'Cúp gỗ',      color: '#b8874b', item: true, tool: true, tag: 'CÚP' };
+
+      var RECIPES = [
+        { out: PLANK, cnt: 4, need: [[LOG, 1]], desc: '1 Gỗ sồi' },
+        { out: BED,   cnt: 1, need: [[PLANK, 3], [LEAVES, 3]], desc: '3 Ván + 3 Lá (ngủ qua đêm)' },
+        { out: PICK,  cnt: 1, need: [[PLANK, 3]], desc: '3 Ván (đào nhanh x2)' },
+        { out: CRAFT, cnt: 1, need: [[PLANK, 4]], desc: '4 Ván gỗ' },
+        { out: BREAD, cnt: 1, need: [[LEAVES, 3]], desc: '3 Lá (+3 tim)' },
+        { out: TORCH, cnt: 2, need: [[COAL, 1], [PLANK, 1]], desc: '1 Than + 1 Ván' },
+        { out: COBBLE, cnt: 2, need: [[DIRT, 3]], desc: '3 Đất' },
+        { out: PLANK, cnt: 2, need: [[BIRCH, 1]], desc: '1 Gỗ bạch dương' }
+      ];
+
+      var BIOMES = [
+        { id: 0, name: 'Đồng bằng',     top: GRASS, sub: DIRT, base: 10, amp: 2.2, tree: 0.012 },
+        { id: 1, name: 'Rừng sồi',      top: GRASS, sub: DIRT, base: 11, amp: 2.8, tree: 0.048 },
+        { id: 2, name: 'Rừng bạch dương', top: GRASS, sub: DIRT, base: 11, amp: 2.4, tree: 0.042, birch: true },
+        { id: 3, name: 'Sa mạc',        top: SAND,  sub: SAND, base: 10, amp: 2.0, tree: 0.0 },
+        { id: 4, name: 'Băng nguyên',   top: SNOW,  sub: DIRT, base: 11, amp: 2.2, tree: 0.018 },
+        { id: 5, name: 'Núi cao',       top: STONE, sub: STONE, base: 13, amp: 4.8, tree: 0.008 }
+      ];
+
+      /* ---- Seeded Noise ---- */
+      function hashSeed(str) {
+        var s = String(str || '12345');
+        var h = 2166136261 >>> 0;
+        for (var i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        h ^= h >>> 16; h = Math.imul(h, 2246822507) >>> 0;
+        h ^= h >>> 13; h = Math.imul(h, 3266489909) >>> 0;
+        return (h ^ (h >>> 16)) >>> 0;
+      }
+      function hash2(x, z, seed) {
+        var n = (Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
+        n = Math.imul(n ^ (n >>> 13), 1274126177) | 0;
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+      }
+      function smooth(t) { return t * t * (3 - 2 * t); }
+      function noise2(x, z, seed) {
+        var xi = Math.floor(x), zi = Math.floor(z);
+        var xf = smooth(x - xi), zf = smooth(z - zi);
+        var a = hash2(xi, zi, seed), b = hash2(xi + 1, zi, seed);
+        var c = hash2(xi, zi + 1, seed), d = hash2(xi + 1, zi + 1, seed);
+        return (a + (b - a) * xf) * (1 - zf) + (c + (d - c) * xf) * zf;
+      }
+      function makeRandomSeed() {
+        var r = ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) % 9000000 + 1000000;
+        return String(r);
+      }
+
+      /* ---- Build 1 Single 512x512 Texture Atlas (8x8 tiles of 64x64) ---- */
+      var ATLAS_TILES = 8;
+      var TILE_PX = 64;
+      function tileUv(idx) {
+        var col = idx % ATLAS_TILES;
+        var row = Math.floor(idx / ATLAS_TILES);
+        var pad = 0.002;
+        var u0 = col / ATLAS_TILES + pad;
+        var u1 = (col + 1) / ATLAS_TILES - pad;
+        var v1 = 1 - row / ATLAS_TILES - pad;
+        var v0 = 1 - (row + 1) / ATLAS_TILES + pad;
+        return [u0, v0, u1, v1];
+      }
+      function buildAtlas() {
+        var c = document.createElement('canvas');
+        c.width = ATLAS_TILES * TILE_PX;
+        c.height = ATLAS_TILES * TILE_PX;
+        var g = c.getContext('2d');
+        var list = [
+          { idx: 0, base: '#62b03c', kind: 'grassTop' },
+          { idx: 1, base: '#845938', kind: 'grassSide' },
+          { idx: 2, base: '#845938', kind: 'noise', dot: '#694429', dot2: '#9c6c46' },
+          { idx: 3, base: '#7f868a', kind: 'stone' },
+          { idx: 4, base: '#6d7378', kind: 'cobble' },
+          { idx: 5, base: '#6c4929', kind: 'bark' },
+          { idx: 6, base: '#b9935a', kind: 'rings' },
+          { idx: 7, base: '#c49658', kind: 'plank' },
+          { idx: 8, base: '#e8e5da', kind: 'birch' },
+          { idx: 9, base: '#3d8f31', kind: 'leaves' },
+          { idx: 10, base: '#e6d394', kind: 'noise', dot: '#d4be79', dot2: '#f2e4b0' },
+          { idx: 11, base: '#f3f8fc', kind: 'noise', dot: '#dce8f2', dot2: '#ffffff' },
+          { idx: 12, base: '#845938', kind: 'snowSide' },
+          { idx: 13, base: '#7f868a', kind: 'ore', ore: '#222528' },
+          { idx: 14, base: '#7f868a', kind: 'ore', ore: '#d4a682' },
+          { idx: 15, base: '#7f868a', kind: 'ore', ore: '#f5cc38' },
+          { idx: 16, base: '#7f868a', kind: 'ore', ore: '#3ee8eb' },
+          { idx: 17, base: '#b88248', kind: 'craftTop' },
+          { idx: 18, base: '#9e6b3b', kind: 'craftSide' },
+          { idx: 19, base: '#db7a1e', kind: 'pumpkin' },
+          { idx: 20, base: '#d93d36', kind: 'bedTop' },
+          { idx: 21, base: '#8c5a2b', kind: 'bedSide' },
+          { idx: 22, base: '#2c3033', kind: 'noise', dot: '#1a1c1e', dot2: '#42474b' },
+          { idx: 23, base: '#ffbe3b', kind: 'torch' }
+        ];
+        for (var i = 0; i < list.length; i++) {
+          var t = list[i];
+          var ox = (t.idx % ATLAS_TILES) * TILE_PX;
+          var oy = Math.floor(t.idx / ATLAS_TILES) * TILE_PX;
+          g.fillStyle = t.base;
+          g.fillRect(ox, oy, TILE_PX, TILE_PX);
+          for (var k = 0; k < 28; k++) {
+            var rx = ox + Math.floor(hash2(k, t.idx, 11) * (TILE_PX - 6));
+            var ry = oy + Math.floor(hash2(t.idx, k, 29) * (TILE_PX - 6));
+            if (t.kind === 'noise') {
+              g.fillStyle = k % 2 === 0 ? t.dot : t.dot2;
+              g.fillRect(rx, ry, 5, 5);
+            } else if (t.kind === 'grassTop') {
+              g.fillStyle = k % 3 === 0 ? '#4e962d' : k % 3 === 1 ? '#79c74c' : '#58a334';
+              g.fillRect(rx, ry, 4, 7);
+            } else if (t.kind === 'stone') {
+              g.fillStyle = k % 2 === 0 ? '#6e757a' : '#91989d';
+              g.fillRect(rx, ry, 8, 5);
+            } else if (t.kind === 'leaves') {
+              g.fillStyle = k % 3 === 0 ? '#2b6e22' : k % 3 === 1 ? '#58ad45' : '#337a28';
+              g.fillRect(rx, ry, 8, 8);
+            }
+          }
+          if (t.kind === 'grassSide' || t.kind === 'snowSide') {
+            for (var d = 0; d < 20; d++) {
+              g.fillStyle = d % 2 === 0 ? '#694429' : '#9a6b45';
+              g.fillRect(ox + Math.floor(hash2(d, 3, 7) * 58), oy + 18 + Math.floor(hash2(3, d, 19) * 42), 5, 5);
+            }
+            g.fillStyle = t.kind === 'grassSide' ? '#5fb03a' : '#f2f7fb';
+            g.fillRect(ox, oy, TILE_PX, 18);
+            for (var x = 0; x < TILE_PX; x += 8) {
+              var drop = 4 + Math.floor(hash2(x, t.idx, 5) * 10);
+              g.fillRect(ox + x, oy + 18, 8, drop);
+            }
+          } else if (t.kind === 'cobble') {
+            g.strokeStyle = '#474c50'; g.lineWidth = 3;
+            for (var r = 0; r < 4; r++) {
+              var y = oy + r * 16;
+              g.strokeRect(ox + (r % 2) * 8, y, 28, 16);
+              g.strokeRect(ox + 28 + (r % 2) * 8, y, 28, 16);
+            }
+          } else if (t.kind === 'bark') {
+            g.fillStyle = '#4f341b';
+            for (var bx = 4; bx < 60; bx += 10) g.fillRect(ox + bx, oy, 3, 64);
+          } else if (t.kind === 'birch') {
+            g.fillStyle = '#33312c';
+            for (var m = 0; m < 10; m++) {
+              g.fillRect(ox + Math.floor(hash2(m, 9, 2) * 44), oy + Math.floor(hash2(9, m, 6) * 58), 14, 3);
+            }
+          } else if (t.kind === 'rings') {
+            g.strokeStyle = '#6e4a2a'; g.lineWidth = 4;
+            g.strokeRect(ox + 3, oy + 3, 58, 58);
+            g.strokeStyle = '#8c663a'; g.lineWidth = 2;
+            g.strokeRect(ox + 14, oy + 14, 36, 36);
+            g.strokeRect(ox + 24, oy + 24, 16, 16);
+          } else if (t.kind === 'plank') {
+            g.fillStyle = '#8f6532';
+            for (var py = 15; py < 64; py += 16) g.fillRect(ox, oy + py, 64, 2);
+            g.fillRect(ox + 30, oy, 2, 16); g.fillRect(ox + 14, oy + 16, 2, 16);
+            g.fillRect(ox + 46, oy + 32, 2, 16); g.fillRect(ox + 26, oy + 48, 2, 16);
+          } else if (t.kind === 'ore') {
+            g.fillStyle = t.ore;
+            var pts = [[12,14],[34,12],[46,30],[22,36],[38,48],[10,48]];
+            for (var p = 0; p < pts.length; p++) g.fillRect(ox + pts[p][0], oy + pts[p][1], 10, 9);
+          } else if (t.kind === 'craftTop') {
+            g.strokeStyle = '#523418'; g.lineWidth = 3;
+            g.strokeRect(ox + 4, oy + 4, 56, 56);
+            g.beginPath();
+            g.moveTo(ox + 22, oy + 4); g.lineTo(ox + 22, oy + 60);
+            g.moveTo(ox + 42, oy + 4); g.lineTo(ox + 42, oy + 60);
+            g.moveTo(ox + 4, oy + 22); g.lineTo(ox + 60, oy + 22);
+            g.moveTo(ox + 4, oy + 42); g.lineTo(ox + 60, oy + 42);
+            g.stroke();
+          } else if (t.kind === 'craftSide') {
+            g.fillStyle = '#523418'; g.fillRect(ox, oy, 64, 10); g.fillRect(ox, oy + 54, 64, 10);
+            g.fillStyle = '#cfd6db'; g.fillRect(ox + 16, oy + 20, 10, 24);
+            g.fillStyle = '#754c24'; g.fillRect(ox + 38, oy + 18, 6, 28);
+          } else if (t.kind === 'pumpkin') {
+            g.fillStyle = '#331c08';
+            g.fillRect(ox + 14, oy + 18, 12, 10); g.fillRect(ox + 38, oy + 18, 12, 10);
+            g.fillRect(ox + 16, oy + 40, 32, 10);
+          } else if (t.kind === 'bedTop') {
+            g.fillStyle = '#f5f2ea'; g.fillRect(ox + 4, oy + 4, 56, 20);
+            g.fillStyle = '#e0dbd0'; g.fillRect(ox + 6, oy + 18, 52, 4);
+            g.fillStyle = '#b02822'; g.fillRect(ox, oy + 28, 64, 4);
+          } else if (t.kind === 'bedSide') {
+            g.fillStyle = '#f5f2ea'; g.fillRect(ox, oy + 4, 64, 16);
+            g.fillStyle = '#c93832'; g.fillRect(ox, oy + 12, 64, 16);
+            g.fillStyle = '#593617'; g.fillRect(ox, oy + 44, 12, 20); g.fillRect(ox + 52, oy + 44, 12, 20);
+          } else if (t.kind === 'torch') {
+            g.fillStyle = '#6e4722'; g.fillRect(ox + 26, oy + 22, 12, 42);
+            g.fillStyle = '#ff6a00'; g.fillRect(ox + 24, oy + 10, 16, 14);
+            g.fillStyle = '#fff08a'; g.fillRect(ox + 28, oy + 14, 8, 8);
+          }
+        }
+        var tex = new THREE.CanvasTexture(c);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.LinearFilter;
+        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function faceTile(id, dirY) {
+        if (id === GRASS) return dirY > 0 ? 0 : dirY < 0 ? 2 : 1;
+        if (id === DIRT) return 2;
+        if (id === STONE) return 3;
+        if (id === COBBLE) return 4;
+        if (id === LOG) return dirY !== 0 ? 6 : 5;
+        if (id === PLANK) return 7;
+        if (id === BIRCH) return dirY !== 0 ? 6 : 8;
+        if (id === LEAVES) return 9;
+        if (id === SAND) return 10;
+        if (id === SNOW) return dirY > 0 ? 11 : dirY < 0 ? 2 : 12;
+        if (id === COAL) return 13;
+        if (id === IRON) return 14;
+        if (id === GOLD) return 15;
+        if (id === DIAMOND) return 16;
+        if (id === CRAFT) return dirY > 0 ? 17 : 18;
+        if (id === PUMPKIN) return 19;
+        if (id === BED) return dirY > 0 ? 20 : 21;
+        if (id === TORCH) return 23;
+        return 22;
+      }
+
+      /* ---- Game State ---- */
+      var seedText = makeRandomSeed();
+      var seedNum = hashSeed(seedText);
+      var mode = 'survival';
+      var phase = 'menu'; // menu | playing | craft | pause | over
+      var dayCount = 1;
+      var timeOfDay = 0.28; // 0.25..0.75 day (5m), rest night (5m)
+      var lastNight = false;
+      var hp = 20;
+      var inv = new Array(HOTBAR_N).fill(null);
+      var sel = 0;
+      var edits = {};
+      var bedSpawn = null;
+      var chunks = {};
+      var mobs = [];
+
+      var px = 0.5, py = 13, pz = 0.5, vy = 0, yaw = 0, pitch = -0.05;
+      var grounded = false, stepSmoothY = 0, elapsed = 0;
+      var keys = {};
+      var enterDownMs = 0, mining = false, mineKey = '', mineProg = 0;
+      var toastTimer = 0, lastHudMs = 0, invuln = 0;
+      var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      if (isTouch) document.body.classList.add('is-touch');
+
+      function isSolid(id) { return id !== AIR && BLOCKS[id] && BLOCKS[id].solid; }
+      function isNight(t) { return t < 0.25 || t >= 0.75; }
+      function cKey(cx, cz) { return cx + ',' + cz; }
+      function eKey(x, y, z) { return x + ',' + y + ',' + z; }
+
+      function getBiome(wx, wz) {
+        var n1 = noise2((wx + 120) / 110, (wz - 90) / 110, seedNum + 101);
+        var n2 = noise2((wx - 210) / 110, (wz + 170) / 110, seedNum + 307);
+        if (n1 < 0.24) return BIOMES[3]; // Sa mạc
+        if (n1 > 0.78) return n2 > 0.5 ? BIOMES[5] : BIOMES[4]; // Núi / Băng
+        if (n2 < 0.34) return BIOMES[0]; // Đồng bằng
+        if (n2 < 0.68) return BIOMES[1]; // Rừng sồi
+        return BIOMES[2]; // Bạch dương
+      }
+
+      function getHeight(wx, wz, b) {
+        var h1 = noise2(wx / 38, wz / 38, seedNum + 17);
+        var h2 = noise2(wx / 14, wz / 14, seedNum + 59) * 0.4;
+        var riv = Math.abs(noise2(wx / 64, wz / 64, seedNum + 91) - 0.5);
+        var h = b.base + (h1 + h2 - 0.7) * b.amp * 2;
+        if (riv < 0.045) h -= (0.045 - riv) * 75;
+        return Math.max(3, Math.min(WH - 5, Math.round(h)));
+      }
+
+      function generateChunkData(cx, cz) {
+        var data = new Uint8Array(CHUNK * WH * CHUNK);
+        var x0 = cx * CHUNK, z0 = cz * CHUNK;
+        for (var lx = 0; lx < CHUNK; lx++) {
+          for (var lz = 0; lz < CHUNK; lz++) {
+            var wx = x0 + lx, wz = z0 + lz;
+            var b = getBiome(wx, wz);
+            var h = getHeight(wx, wz, b);
+            for (var y = 0; y < WH; y++) {
+              var id = AIR;
+              if (y === 0) id = BEDROCK;
+              else if (y < h - 2) {
+                id = STONE;
+                var r = hash2(wx * 31 + y, wz * 17 - y, seedNum + 503);
+                if (y <= 5 && r < 0.014) id = DIAMOND;
+                else if (y <= 8 && r < 0.032) id = GOLD;
+                else if (y <= 11 && r < 0.068) id = IRON;
+                else if (r < 0.115) id = COAL;
+              } else if (y < h) {
+                id = h <= WATER_Y + 1 ? SAND : b.sub;
+              } else if (y === h) {
+                id = h <= WATER_Y ? SAND : (b.id === 5 && h >= 16 ? SNOW : b.top);
+              } else if (y <= WATER_Y) {
+                id = WATER;
+              }
+              data[(lx * CHUNK + lz) * WH + y] = id;
+            }
+            // Trees & pumpkins
+            if (h > WATER_Y + 1 && lx >= 2 && lx <= CHUNK - 3 && lz >= 2 && lz <= CHUNK - 3) {
+              var tr = hash2(wx, wz, seedNum + 811);
+              var topId = data[(lx * CHUNK + lz) * WH + h];
+              if ((topId === GRASS || topId === SNOW) && tr < b.tree) {
+                var th = 4 + Math.floor(hash2(wx, wz, seedNum + 907) * 2);
+                var logId = b.birch ? BIRCH : LOG;
+                for (var ty = 1; ty <= th && h + ty < WH; ty++) {
+                  data[(lx * CHUNK + lz) * WH + (h + ty)] = logId;
+                }
+                for (var dx = -2; dx <= 2; dx++) {
+                  for (var dz = -2; dz <= 2; dz++) {
+                    for (var dy = th - 1; dy <= th + 1; dy++) {
+                      if (h + dy >= WH) continue;
+                      if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+                      if (dy === th + 1 && (Math.abs(dx) > 1 || Math.abs(dz) > 1)) continue;
+                      var idx = ((lx + dx) * CHUNK + (lz + dz)) * WH + (h + dy);
+                      if (data[idx] === AIR) data[idx] = LEAVES;
+                    }
+                  }
+                }
+              } else if (topId === GRASS && tr > 0.994 && h + 1 < WH) {
+                data[(lx * CHUNK + lz) * WH + (h + 1)] = PUMPKIN;
+              }
+            }
+          }
+        }
+        // Small wooden survival hut with a BED inside on occasional chunks
+        if (Math.abs(cx) % 3 === 1 && Math.abs(cz) % 3 === 1 && hash2(cx, cz, seedNum + 1231) < 0.65) {
+          var hx = 6, hz = 6;
+          var hb = getBiome(x0 + hx, z0 + hz);
+          var hy = getHeight(x0 + hx, z0 + hz, hb);
+          if (hy > WATER_Y && hy + 5 < WH) {
+            for (var fx = -2; fx <= 2; fx++) {
+              for (var fz = -2; fz <= 2; fz++) {
+                data[((hx + fx) * CHUNK + (hz + fz)) * WH + hy] = PLANK;
+                for (var cy = 1; cy <= 3; cy++) {
+                  var isWall = Math.abs(fx) === 2 || Math.abs(fz) === 2;
+                  var isDoor = fx === 0 && fz === 2 && cy <= 2;
+                  var isWin = cy === 2 && ((Math.abs(fx) === 2 && fz === 0) || (fx === 0 && fz === -2));
+                  data[((hx + fx) * CHUNK + (hz + fz)) * WH + (hy + cy)] = (isWall && !isDoor && !isWin) ? (cy === 3 ? LOG : PLANK) : AIR;
+                }
+                data[((hx + fx) * CHUNK + (hz + fz)) * WH + (hy + 4)] = LOG;
+              }
+            }
+            data[((hx - 1) * CHUNK + (hz - 1)) * WH + (hy + 1)] = BED;
+            data[((hx + 1) * CHUNK + (hz - 1)) * WH + (hy + 1)] = CRAFT;
+          }
+        }
+        return data;
+      }
+
+      function getVoxel(wx, wy, wz) {
+        if (wy < 0) return BEDROCK;
+        if (wy >= WH) return AIR;
+        var ek = eKey(wx, wy, wz);
+        if (edits[ek] !== undefined) return edits[ek];
+        var cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+        var ch = chunks[cKey(cx, cz)];
+        if (!ch) return AIR;
+        var lx = ((wx % CHUNK) + CHUNK) % CHUNK;
+        var lz = ((wz % CHUNK) + CHUNK) % CHUNK;
+        return ch.data[(lx * CHUNK + lz) * WH + wy];
+      }
+
+      function setVoxel(wx, wy, wz, id) {
+        if (wy <= 0 || wy >= WH) return;
+        edits[eKey(wx, wy, wz)] = id;
+        var cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+        markChunkDirty(cx, cz);
+        var lx = ((wx % CHUNK) + CHUNK) % CHUNK;
+        var lz = ((wz % CHUNK) + CHUNK) % CHUNK;
+        if (lx === 0) markChunkDirty(cx - 1, cz);
+        if (lx === CHUNK - 1) markChunkDirty(cx + 1, cz);
+        if (lz === 0) markChunkDirty(cx, cz - 1);
+        if (lz === CHUNK - 1) markChunkDirty(cx, cz + 1);
+        var ch = chunks[cKey(cx, cz)];
+        if (ch && ch.dirty) buildChunkMesh(ch);
+      }
+
+      function markChunkDirty(cx, cz) {
+        var ch = chunks[cKey(cx, cz)];
+        if (ch) ch.dirty = true;
+      }
+
+      function findSurface(wx, wz) {
+        var ix = Math.floor(wx), iz = Math.floor(wz);
+        for (var y = WH - 2; y >= 1; y--) {
+          if (isSolid(getVoxel(ix, y, iz))) return y;
+        }
+        return WATER_Y + 1;
+      }
+
+      /* ---- Three.js Renderer (WebGL2 with WebGL1Renderer fallback!) ---- */
+      var stage = document.getElementById('stage');
+      var renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'default', stencil: false });
+      } catch (e1) {
+        try {
+          if (THREE.WebGL1Renderer) {
+            renderer = new THREE.WebGL1Renderer({ antialias: false, stencil: false });
+          } else {
+            throw e1;
+          }
+        } catch (e2) {
+          document.getElementById('load-msg').textContent = 'TV này không hỗ trợ WebGL 3D. Hãy thử trình duyệt khác (ví dụ TV Bro / BrowseHere).';
+          throw e2;
+        }
+      }
+      var gl = renderer.getContext();
+      var isSwGl = false;
+      try {
+        var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        var rn = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+        isSwGl = /SwiftShader|llvmpipe|softpipe|Software/i.test(rn);
+      } catch (e) {}
+
+      function applySize() {
+        var w = Math.max(1, window.innerWidth);
+        var h = Math.max(1, window.innerHeight);
+        var maxPx = 960 * 540;
+        var scale = (w * h > maxPx) ? Math.max(0.5, Math.sqrt(maxPx / (w * h))) : 1;
+        renderer.setPixelRatio(isSwGl ? 1 : scale);
+        renderer.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        if (scene) renderer.render(scene, camera);
+      }
+
+      var scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x7cc4fa);
+      scene.fog = new THREE.Fog(0x7cc4fa, 18, 36);
+      var camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.1, 120);
+      camera.rotation.order = 'YXZ';
+      stage.appendChild(renderer.domElement);
+
+      var hemi = new THREE.HemisphereLight(0xe6f5ff, 0x7e9963, 1.35);
+      scene.add(hemi);
+      var sun = new THREE.DirectionalLight(0xfff6e0, 1.15);
+      sun.position.set(18, 30, 14);
+      scene.add(sun);
+
+      var sunMesh = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5), new THREE.MeshBasicMaterial({ color: 0xfff2a8, fog: false }));
+      var moonMesh = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), new THREE.MeshBasicMaterial({ color: 0xd8e8ff, fog: false }));
+      scene.add(sunMesh); scene.add(moonMesh);
+
+      var atlasTex = buildAtlas();
+      var solidMat = new THREE.MeshLambertMaterial({ map: atlasTex, vertexColors: true });
+      var waterMat = new THREE.MeshLambertMaterial({ color: 0x2f8fd1, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+
+      var aimBox = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)),
+        new THREE.LineBasicMaterial({ color: 0xffe478 })
+      );
+      aimBox.visible = false;
+      scene.add(aimBox);
+
+      var worldGroup = new THREE.Group();
+      scene.add(worldGroup);
+
+      /* ---- Face-Culled Chunk Mesher (1 draw call per chunk!) ---- */
+      var FACES = [
+        { d: [0, 1, 0],  shade: 1.00, v: [[0,1,1],[1,1,1],[1,1,0],[0,1,0]] },
+        { d: [0, -1, 0], shade: 0.58, v: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]] },
+        { d: [0, 0, 1],  shade: 0.86, v: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]] },
+        { d: [0, 0, -1], shade: 0.82, v: [[1,0,0],[0,0,0],[0,1,0],[1,1,0]] },
+        { d: [1, 0, 0],  shade: 0.76, v: [[1,0,1],[1,0,0],[1,1,0],[1,1,1]] },
+        { d: [-1, 0, 0], shade: 0.74, v: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]] }
+      ];
+
+      function buildChunkMesh(ch) {
+        if (ch.solidMesh) { worldGroup.remove(ch.solidMesh); ch.solidMesh.geometry.dispose(); ch.solidMesh = null; }
+        if (ch.waterMesh) { worldGroup.remove(ch.waterMesh); ch.waterMesh.geometry.dispose(); ch.waterMesh = null; }
+        var pos = [], norm = [], uv = [], col = [];
+        var wpos = [], wnorm = [];
+        var x0 = ch.cx * CHUNK, z0 = ch.cz * CHUNK;
+        for (var lx = 0; lx < CHUNK; lx++) {
+          for (var lz = 0; lz < CHUNK; lz++) {
+            var wx = x0 + lx, wz = z0 + lz;
+            for (var y = 0; y < WH; y++) {
+              var id = getVoxel(wx, y, wz);
+              if (id === AIR) continue;
+              if (id === WATER) {
+                if (getVoxel(wx, y + 1, wz) !== WATER) {
+                  var wy = y + 0.86;
+                  wpos.push(wx,wy,wz+1, wx+1,wy,wz+1, wx+1,wy,wz, wx,wy,wz+1, wx+1,wy,wz, wx,wy,wz);
+                  for (var wi = 0; wi < 6; wi++) wnorm.push(0, 1, 0);
+                }
+                continue;
+              }
+              var isHalf = BLOCKS[id] && BLOCKS[id].half;
+              var topH = isHalf ? 0.56 : 1.0;
+              for (var fi = 0; fi < 6; fi++) {
+                var f = FACES[fi];
+                var nb = getVoxel(wx + f.d[0], y + f.d[1], wz + f.d[2]);
+                if (!isHalf && id !== TORCH && nb !== AIR && nb !== WATER && nb !== TORCH && !(BLOCKS[nb] && BLOCKS[nb].half)) continue;
+                var uvs = tileUv(faceTile(id, f.d[1]));
+                var s = f.shade;
+                var q = f.v;
+                var tri = [0, 1, 2, 0, 2, 3];
+                var qUv = [[uvs[0], uvs[1]], [uvs[2], uvs[1]], [uvs[2], uvs[3]], [uvs[0], uvs[3]]];
+                for (var ti = 0; ti < 6; ti++) {
+                  var vi = q[tri[ti]];
+                  var vyPos = vi[1] ? y + topH : y;
+                  pos.push(wx + vi[0], vyPos, wz + vi[2]);
+                  norm.push(f.d[0], f.d[1], f.d[2]);
+                  uv.push(qUv[tri[ti]][0], qUv[tri[ti]][1]);
+                  col.push(s, s, s);
+                }
+              }
+            }
+          }
+        }
+        if (pos.length > 0) {
+          var g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+          ch.solidMesh = new THREE.Mesh(g, solidMat);
+          worldGroup.add(ch.solidMesh);
+        }
+        if (wpos.length > 0) {
+          var wg = new THREE.BufferGeometry();
+          wg.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
+          wg.setAttribute('normal', new THREE.Float32BufferAttribute(wnorm, 3));
+          ch.waterMesh = new THREE.Mesh(wg, waterMat);
+          worldGroup.add(ch.waterMesh);
+        }
+        ch.dirty = false;
+      }
+
+      function clearWorld() {
+        for (var k in chunks) {
+          if (chunks[k].solidMesh) { worldGroup.remove(chunks[k].solidMesh); chunks[k].solidMesh.geometry.dispose(); }
+          if (chunks[k].waterMesh) { worldGroup.remove(chunks[k].waterMesh); chunks[k].waterMesh.geometry.dispose(); }
+        }
+        chunks = {};
+        for (var i = 0; i < mobs.length; i++) scene.remove(mobs[i].mesh);
+        mobs = [];
+      }
+
+      function syncChunks(immediate) {
+        var pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
+        var built = 0;
+        var limit = immediate ? 99 : 1;
+        for (var r = 0; r <= STREAM_R; r++) {
+          for (var dx = -r; dx <= r; dx++) {
+            for (var dz = -r; dz <= r; dz++) {
+              if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+              var cx = pcx + dx, cz = pcz + dz;
+              if (Math.abs(cx * CHUNK) > HALF_WORLD || Math.abs(cz * CHUNK) > HALF_WORLD) continue;
+              var k = cKey(cx, cz);
+              if (!chunks[k]) {
+                chunks[k] = { cx: cx, cz: cz, data: generateChunkData(cx, cz), dirty: true, solidMesh: null, waterMesh: null };
+              }
+            }
+          }
+        }
+        for (var k2 in chunks) {
+          var ch = chunks[k2];
+          if (Math.abs(ch.cx - pcx) > STREAM_R + 1 || Math.abs(ch.cz - pcz) > STREAM_R + 1) {
+            if (ch.solidMesh) { worldGroup.remove(ch.solidMesh); ch.solidMesh.geometry.dispose(); }
+            if (ch.waterMesh) { worldGroup.remove(ch.waterMesh); ch.waterMesh.geometry.dispose(); }
+            delete chunks[k2];
+          } else if (ch.dirty && built < limit) {
+            buildChunkMesh(ch);
+            built++;
+          }
+        }
+      }
+
+      /* ---- Simple Mobs (Pig / Zombie) ---- */
+      var pigMat = new THREE.MeshLambertMaterial({ color: 0xf4a7b5 });
+      var pigSnout = new THREE.MeshLambertMaterial({ color: 0xe27e92 });
+      var eyeMat = new THREE.MeshBasicMaterial({ color: 0x1b1d1f });
+      var zomMat = new THREE.MeshLambertMaterial({ color: 0x4b8f4e });
+      var zomShirt = new THREE.MeshLambertMaterial({ color: 0x2c6e8f });
+      var zomPants = new THREE.MeshLambertMaterial({ color: 0x3b3e6e });
+      var legGeo = new THREE.BoxGeometry(0.2, 0.34, 0.2);
+      function spawnMob(kind, mx, mz) {
+        var my = findSurface(mx, mz) + 1;
+        if (my <= WATER_Y + 1) return;
+        var g = new THREE.Group();
+        if (kind === 'pig') {
+          var body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.52, 0.96), pigMat);
+          body.position.y = 0.56; g.add(body);
+          var head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 0.44), pigMat);
+          head.position.set(0, 0.72, 0.62); g.add(head);
+          var snout = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.12), pigSnout);
+          snout.position.set(0, 0.66, 0.86); g.add(snout);
+          var e1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.04), eyeMat);
+          e1.position.set(-0.14, 0.78, 0.84); g.add(e1);
+          var e2 = e1.clone(); e2.position.x = 0.14; g.add(e2);
+          var lp = [[-0.2, 0.17, 0.32], [0.2, 0.17, 0.32], [-0.2, 0.17, -0.32], [0.2, 0.17, -0.32]];
+          for (var i = 0; i < 4; i++) {
+            var lg = new THREE.Mesh(legGeo, pigSnout);
+            lg.position.set(lp[i][0], lp[i][1], lp[i][2]); g.add(lg);
+          }
+        } else {
+          var zl1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.66, 0.24), zomPants);
+          zl1.position.set(-0.14, 0.33, 0); g.add(zl1);
+          var zl2 = zl1.clone(); zl2.position.x = 0.14; g.add(zl2);
+          var torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.72, 0.28), zomShirt);
+          torso.position.y = 1.02; g.add(torso);
+          var za1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.6), zomMat);
+          za1.position.set(-0.37, 1.24, 0.28); g.add(za1);
+          var za2 = za1.clone(); za2.position.x = 0.37; g.add(za2);
+          var zh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), zomMat);
+          zh.position.y = 1.62; g.add(zh);
+        }
+        g.position.set(mx, my, mz);
+        scene.add(g);
+        mobs.push({ kind: kind, x: mx, y: my, z: mz, hp: kind === 'pig' ? 4 : 6, ang: Math.random() * 6.28, t: Math.random() * 3, mesh: g });
+      }
+
+      function updateMobs(dt) {
+        var night = isNight(timeOfDay);
+        var hostiles = 0, passive = 0;
+        for (var i = mobs.length - 1; i >= 0; i--) {
+          var m = mobs[i];
+          var d = Math.hypot(m.x - px, m.z - pz);
+          if (d > 42 || (m.kind === 'zombie' && !night)) {
+            scene.remove(m.mesh); mobs.splice(i, 1); continue;
+          }
+          if (m.kind === 'zombie') hostiles++; else passive++;
+          if (m.kind === 'zombie' && phase === 'playing' && mode === 'survival' && d < 18) {
+            m.ang = Math.atan2(px - m.x, pz - m.z);
+            var sp = 2.0 * dt;
+            var nx = m.x + Math.sin(m.ang) * sp, nz = m.z + Math.cos(m.ang) * sp;
+            var ny = findSurface(nx, nz) + 1;
+            if (Math.abs(ny - m.y) <= 1.2 && ny > WATER_Y) { m.x = nx; m.z = nz; m.y = ny; }
+            if (d < 1.15 && invuln <= 0) {
+              hp = Math.max(0, hp - 2);
+              invuln = 1.1;
+              toast('Zombie tấn công! -1 tim');
+              renderVitals();
+              if (hp <= 0) triggerGameOver();
+            }
+          } else {
+            m.t -= dt;
+            if (m.t <= 0) { m.t = 2 + Math.random() * 3; m.ang += (Math.random() - 0.5) * 2.5; }
+            var sp2 = 0.7 * dt;
+            var nx2 = m.x + Math.sin(m.ang) * sp2, nz2 = m.z + Math.cos(m.ang) * sp2;
+            var ny2 = findSurface(nx2, nz2) + 1;
+            if (Math.abs(ny2 - m.y) <= 1.1 && ny2 > WATER_Y) { m.x = nx2; m.z = nz2; m.y = ny2; }
+          }
+          m.mesh.position.set(m.x, m.y, m.z);
+          m.mesh.rotation.y = m.ang;
+        }
+        if (mobs.length < 8) {
+          var a = Math.random() * 6.28, dist = 10 + Math.random() * 14;
+          var sx = px + Math.cos(a) * dist, sz = pz + Math.sin(a) * dist;
+          if (night && hostiles < 4) spawnMob('zombie', sx, sz);
+          else if (!night && passive < 5) spawnMob('pig', sx, sz);
+        }
+      }
+
+      /* ---- Inventory & Crafting ---- */
+      function resetInv(m) {
+        inv = new Array(HOTBAR_N).fill(null);
+        if (m === 'creative') {
+          var kit = [GRASS, PLANK, COBBLE, LOG, LEAVES, SAND, BED, CRAFT, PUMPKIN];
+          for (var i = 0; i < kit.length; i++) inv[i] = { id: kit[i], count: 99 };
+        }
+        sel = 0;
+        renderHotbar();
+      }
+      function addInv(id, cnt) {
+        if (!id || cnt <= 0) return;
+        for (var i = 0; i < HOTBAR_N; i++) {
+          if (inv[i] && inv[i].id === id) { inv[i].count += cnt; renderHotbar(); return; }
+        }
+        for (var j = 0; j < HOTBAR_N; j++) {
+          if (!inv[j]) { inv[j] = { id: id, count: cnt }; renderHotbar(); return; }
+        }
+      }
+      function countInv(id) {
+        var total = 0;
+        for (var i = 0; i < HOTBAR_N; i++) if (inv[i] && inv[i].id === id) total += inv[i].count;
+        return total;
+      }
+      function takeInv(id, cnt) {
+        if (mode === 'creative') return true;
+        if (countInv(id) < cnt) return false;
+        for (var i = 0; i < HOTBAR_N && cnt > 0; i++) {
+          if (inv[i] && inv[i].id === id) {
+            var u = Math.min(inv[i].count, cnt);
+            inv[i].count -= u; cnt -= u;
+            if (inv[i].count <= 0) inv[i] = null;
+          }
+        }
+        renderHotbar();
+        return true;
+      }
+      function hasPick() { return countInv(PICK) > 0; }
+
+      /* ---- Physics & Raycast ---- */
+      function collides(x, y, z) {
+        var r = 0.28, h = 1.65;
+        var minX = Math.floor(x - r), maxX = Math.floor(x + r);
+        var minY = Math.floor(y + 0.02), maxY = Math.floor(y + h);
+        var minZ = Math.floor(z - r), maxZ = Math.floor(z + r);
+        for (var ix = minX; ix <= maxX; ix++) {
+          for (var iy = minY; iy <= maxY; iy++) {
+            for (var iz = minZ; iz <= maxZ; iz++) {
+              if (isSolid(getVoxel(ix, iy, iz))) return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function movePlayer(dx, dz, dt) {
+        var prevY = py;
+        var nx = px + dx;
+        if (!collides(nx, py, pz)) {
+          px = nx;
+        } else if (grounded && !collides(nx, py + 1.02, pz) && !collides(px, py + 1.02, pz)) {
+          px = nx; py += 1.0;
+        }
+        var nz = pz + dz;
+        if (!collides(px, py, nz)) {
+          pz = nz;
+        } else if (grounded && !collides(px, py + 1.02, nz) && !collides(px, py + 1.02, pz)) {
+          pz = nz; py += 1.0;
+        }
+        if (py > prevY + 0.25 && grounded) {
+          stepSmoothY = Math.max(-1.05, stepSmoothY - (py - prevY));
+        }
+        vy -= 22 * dt;
+        var ny = py + vy * dt;
+        if (!collides(px, ny, pz)) {
+          py = ny; grounded = false;
+        } else {
+          if (vy < 0) { py = Math.floor(ny + 0.02) + 1.0; grounded = true; }
+          vy = 0;
+        }
+        px = Math.max(-HALF_WORLD + 4, Math.min(HALF_WORLD - 4, px));
+        pz = Math.max(-HALF_WORLD + 4, Math.min(HALF_WORLD - 4, pz));
+        if (py < 1) { py = findSurface(px, pz) + 1; vy = 0; }
+      }
+
+      function raycast() {
+        var ox = px, oy = py + stepSmoothY + 1.52, oz = pz;
+        var dx = -Math.sin(yaw) * Math.cos(pitch);
+        var dy = Math.sin(pitch);
+        var dz = -Math.cos(yaw) * Math.cos(pitch);
+        var lastX = Math.floor(ox), lastY = Math.floor(oy), lastZ = Math.floor(oz);
+        for (var t = 0.2; t <= 4.6; t += 0.08) {
+          var bx = Math.floor(ox + dx * t);
+          var by = Math.floor(oy + dy * t);
+          var bz = Math.floor(oz + dz * t);
+          var id = getVoxel(bx, by, bz);
+          if (id !== AIR && id !== WATER) {
+            return { x: bx, y: by, z: bz, id: id, px: lastX, py: lastY, pz: lastZ };
+          }
+          lastX = bx; lastY = by; lastZ = bz;
+        }
+        return null;
+      }
+
+      function tryAttackMob() {
+        var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        for (var i = 0; i < mobs.length; i++) {
+          var m = mobs[i];
+          var vx = m.x - px, vz = m.z - pz;
+          var dist = Math.hypot(vx, vz);
+          if (dist < 3.0 && (vx * fx + vz * fz) / Math.max(0.01, dist) > 0.55) {
+            m.hp -= 2;
+            m.x += fx * 0.8; m.z += fz * 0.8;
+            if (m.hp <= 0) {
+              scene.remove(m.mesh); mobs.splice(i, 1);
+              if (m.kind === 'pig') addInv(APPLE, 1);
+              toast(m.kind === 'pig' ? 'Thu được +1 Táo đỏ!' : 'Đã hạ Zombie!');
+            } else {
+              toast('Đánh trúng ' + (m.kind === 'pig' ? 'Lợn' : 'Zombie') + '!');
+            }
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function triggerUse() {
+        if (phase !== 'playing') return;
+        var hit = raycast();
+        if (hit && hit.id === BED) {
+          bedSpawn = { x: hit.x + 0.5, y: hit.y + 1.0, z: hit.z + 0.5 };
+          if (isNight(timeOfDay)) {
+            timeOfDay = 0.27;
+            dayCount += 1;
+            lastNight = false;
+            hp = 20;
+            renderVitals();
+            toast('Chào buổi sáng! Ngày ' + dayCount + ' · Đã lưu điểm hồi sinh');
+          } else {
+            toast('Đã đặt điểm hồi sinh (chỉ ngủ được vào ban đêm)');
+          }
+          saveGame();
+          return;
+        }
+        if (hit && hit.id === CRAFT) { openCraft(); return; }
+        var cur = inv[sel];
+        if (cur && BLOCKS[cur.id] && BLOCKS[cur.id].heal && hp < 20) {
+          hp = Math.min(20, hp + BLOCKS[cur.id].heal);
+          takeInv(cur.id, 1);
+          renderVitals();
+          toast('Đã ăn ' + BLOCKS[cur.id].name + '!');
+          return;
+        }
+        if (hit && cur && BLOCKS[cur.id] && !BLOCKS[cur.id].item) {
+          if (hit.px === hit.x && hit.py === hit.y && hit.pz === hit.z) return;
+          if (hit.py <= 0 || hit.py >= WH) return;
+          var old = getVoxel(hit.px, hit.py, hit.pz);
+          setVoxel(hit.px, hit.py, hit.pz, cur.id);
+          if (collides(px, py, pz)) {
+            setVoxel(hit.px, hit.py, hit.pz, old);
+            return;
+          }
+          takeInv(cur.id, 1);
+          if (cur.id === BED) {
+            bedSpawn = { x: hit.px + 0.5, y: hit.py + 1.0, z: hit.pz + 0.5 };
+            toast('Đã đặt Giường ngủ & lưu điểm hồi sinh!');
+          }
+          return;
+        }
+        tryAttackMob();
+      }
+
+      /* ---- Save / Load ---- */
+      function saveGame() {
+        try {
+          var payload = {
+            seedText: seedText, mode: mode, dayCount: dayCount, timeOfDay: timeOfDay,
+            hp: hp, inv: inv, edits: edits, bedSpawn: bedSpawn,
+            px: px, py: py, pz: pz, yaw: yaw
+          };
+          localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+        } catch (e) {}
+      }
+      function loadSave() {
+        try {
+          var raw = localStorage.getItem(SAVE_KEY);
+          if (!raw) return null;
+          return JSON.parse(raw);
+        } catch (e) { return null; }
+      }
+
+      function startWorld(saved, fresh) {
+        clearWorld();
+        if (saved && !fresh) {
+          seedText = saved.seedText || makeRandomSeed();
+          mode = saved.mode || 'survival';
+          dayCount = saved.dayCount || 1;
+          timeOfDay = typeof saved.timeOfDay === 'number' ? saved.timeOfDay : 0.28;
+          hp = saved.hp || 20;
+          inv = saved.inv && saved.inv.length === HOTBAR_N ? saved.inv : new Array(HOTBAR_N).fill(null);
+          edits = saved.edits || {};
+          bedSpawn = saved.bedSpawn || null;
+          seedNum = hashSeed(seedText);
+          px = typeof saved.px === 'number' ? saved.px : 0.5;
+          pz = typeof saved.pz === 'number' ? saved.pz : 0.5;
+          syncChunks(true);
+          py = typeof saved.py === 'number' ? saved.py : findSurface(px, pz) + 1;
+          if (collides(px, py, pz)) py = findSurface(px, pz) + 1;
+          yaw = saved.yaw || 0;
+        } else {
+          seedNum = hashSeed(seedText);
+          dayCount = 1; timeOfDay = 0.28; lastNight = false;
+          hp = 20; edits = {}; bedSpawn = null;
+          resetInv(mode);
+          px = 0.5; pz = 0.5;
+          syncChunks(true);
+          py = findSurface(px, pz) + 1;
+          yaw = 0;
+        }
+        vy = 0; pitch = -0.05; stepSmoothY = 0;
+        lastNight = isNight(timeOfDay);
+        document.getElementById('seed-input').value = seedText;
+        document.getElementById('btn-mode').textContent = mode === 'survival' ? 'Sinh tồn' : 'Sáng tạo';
+        renderHotbar(); renderVitals();
+      }
+
+      /* ---- UI Helpers ---- */
+      var elMenu = document.getElementById('menu');
+      var elHud = document.getElementById('hud');
+      var elCraft = document.getElementById('craft-modal');
+      var elPause = document.getElementById('pause-modal');
+      var elOver = document.getElementById('over-modal');
+      var elToast = document.getElementById('toast');
+      var elMineBar = document.getElementById('mine-bar');
+      var elMineFill = document.getElementById('mine-fill');
+      var elAim = document.getElementById('aim-tag');
+
+      function focusEl(id) {
+        var e = document.getElementById(id);
+        if (e && e.focus) { try { e.focus(); } catch (err) {} }
+      }
+      function toast(msg) {
+        elToast.textContent = msg;
+        elToast.classList.remove('hidden');
+        toastTimer = 2.6;
+      }
+      function setPhase(next) {
+        phase = next;
+        keys = {}; mining = false; mineProg = 0; mineKey = ''; enterDownMs = 0;
+        elMenu.classList.toggle('hidden', next !== 'menu');
+        elHud.classList.toggle('hidden', next !== 'playing');
+        elCraft.classList.toggle('hidden', next !== 'craft');
+        elPause.classList.toggle('hidden', next !== 'pause');
+        elOver.classList.toggle('hidden', next !== 'over');
+        elMineBar.classList.add('hidden');
+        if (next === 'menu') focusEl('btn-play');
+        else if (next === 'pause') {
+          document.getElementById('pause-info').textContent = 'Hạt giống: ' + seedText + ' · Ngày ' + dayCount;
+          focusEl('btn-resume');
+        } else if (next === 'over') focusEl('btn-respawn');
+        else if (next === 'playing') {
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          camera.position.set(px, py + stepSmoothY + 1.52, pz);
+          camera.rotation.set(pitch, yaw, 0, 'YXZ');
+          renderer.render(scene, camera);
+        }
+      }
+      function openCraft() {
+        var grid = document.getElementById('craft-grid');
+        grid.innerHTML = '';
+        for (var i = 0; i < RECIPES.length; i++) {
+          (function (rec) {
+            var ok = mode === 'creative';
+            if (!ok) {
+              ok = true;
+              for (var n = 0; n < rec.need.length; n++) {
+                if (countInv(rec.need[n][0]) < rec.need[n][1]) { ok = false; break; }
+              }
+            }
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'craft-item' + (ok ? ' can' : '');
+            b.innerHTML = '<strong>' + BLOCKS[rec.out].name + ' ×' + rec.cnt + '</strong><span>' + rec.desc + '</span>';
+            b.onclick = function () {
+              if (!ok) { toast('Chưa đủ nguyên liệu!'); return; }
+              for (var n2 = 0; n2 < rec.need.length; n2++) takeInv(rec.need[n2][0], rec.need[n2][1]);
+              addInv(rec.out, rec.cnt);
+              toast('Đã tạo ' + BLOCKS[rec.out].name + ' ×' + rec.cnt);
+              openCraft();
+            };
+            grid.appendChild(b);
+          })(RECIPES[i]);
+        }
+        setPhase('craft');
+        var first = grid.querySelector('button');
+        if (first) first.focus(); else focusEl('btn-craft-close');
+      }
+      function triggerGameOver() {
+        saveGame();
+        setPhase('over');
+      }
+      function renderVitals() {
+        var el = document.getElementById('hp-txt');
+        if (mode === 'creative') {
+          el.className = 'mode-txt'; el.textContent = 'Chế độ Sáng tạo';
+        } else {
+          el.className = 'hp-txt';
+          var hearts = Math.ceil(hp / 2);
+          var s = '';
+          for (var i = 0; i < 10; i++) s += i < hearts ? '♥' : '♡';
+          el.textContent = s;
+        }
+      }
+      function renderHotbar() {
+        var hb = document.getElementById('hotbar');
+        hb.innerHTML = '';
+        for (var i = 0; i < HOTBAR_N; i++) {
+          (function (idx) {
+            var sl = inv[idx];
+            var d = document.createElement('button');
+            d.type = 'button';
+            d.className = 'slot' + (idx === sel ? ' active' : '');
+            d.tabIndex = -1;
+            var html = '<span class="slot-num">' + (idx + 1) + '</span>';
+            if (sl && BLOCKS[sl.id]) {
+              var b = BLOCKS[sl.id];
+              html += '<span class="slot-swatch" style="background:' + b.color + '">' + (b.tag || '') + '</span>';
+              if (mode === 'survival' && sl.count > 1) html += '<span class="slot-cnt">' + sl.count + '</span>';
+            }
+            d.innerHTML = html;
+            d.onclick = function () { sel = idx; renderHotbar(); };
+            hb.appendChild(d);
+          })(i);
+        }
+        var cur = inv[sel];
+        document.getElementById('item-txt').textContent = cur && BLOCKS[cur.id] ? BLOCKS[cur.id].name : 'Tay không';
+      }
+
+      /* ---- Controls & TV Remote Spatial Navigation ---- */
+      function navFocus(container, dx, dy) {
+        var list = Array.prototype.slice.call(container.querySelectorAll('button, a[href], input')).filter(function (e) {
+          return e.offsetParent !== null;
+        });
+        if (!list.length) return;
+        var cur = document.activeElement;
+        if (!cur || list.indexOf(cur) === -1) { list[0].focus(); return; }
+        var cr = cur.getBoundingClientRect();
+        var cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+        var best = null, bestScore = 1e9;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] === cur) continue;
+          var r = list[i].getBoundingClientRect();
+          var vx = (r.left + r.width / 2) - cx, vy2 = (r.top + r.height / 2) - cy;
+          var along = vx * dx + vy2 * dy;
+          if (along <= 8) continue;
+          var perp = Math.abs(vx * dy - vy2 * dx);
+          var score = along + perp * 2.5;
+          if (score < bestScore) { bestScore = score; best = list[i]; }
+        }
+        if (best) best.focus();
+      }
+
+      function keyName(e) {
+        var kc = e.keyCode || 0;
+        if (kc === 38 || e.key === 'ArrowUp' || e.code === 'ArrowUp') return 'Up';
+        if (kc === 40 || e.key === 'ArrowDown' || e.code === 'ArrowDown') return 'Down';
+        if (kc === 37 || e.key === 'ArrowLeft' || e.code === 'ArrowLeft') return 'Left';
+        if (kc === 39 || e.key === 'ArrowRight' || e.code === 'ArrowRight') return 'Right';
+        if (kc === 13 || kc === 23 || e.key === 'Enter' || e.key === 'Select' || e.code === 'Enter') return 'OK';
+        if (kc === 27 || kc === 461 || kc === 10009 || e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') return 'Back';
+        if (kc === 8 || e.key === 'Backspace') return 'Backspace';
+        if (kc === 32 || e.key === ' ') return 'Space';
+        if (kc === 427 || e.code === 'PageUp' || e.key === 'ChannelUp') return 'ChUp';
+        if (kc === 428 || e.code === 'PageDown' || e.key === 'ChannelDown') return 'ChDown';
+        if (kc === 403) return 'Red';
+        if (kc === 404) return 'Green';
+        if (kc === 405) return 'Yellow';
+        return e.code || e.key || '';
+      }
+
+      window.addEventListener('keydown', function (e) {
+        var k = keyName(e);
+        var isInput = document.activeElement && document.activeElement.tagName === 'INPUT';
+        if (phase !== 'playing') {
+          var box = phase === 'menu' ? elMenu : phase === 'craft' ? elCraft : phase === 'pause' ? elPause : elOver;
+          if (k === 'Up') { e.preventDefault(); navFocus(box, 0, -1); }
+          else if (k === 'Down') { e.preventDefault(); navFocus(box, 0, 1); }
+          else if (k === 'Left' && !isInput) { e.preventDefault(); navFocus(box, -1, 0); }
+          else if (k === 'Right' && !isInput) { e.preventDefault(); navFocus(box, 1, 0); }
+          else if ((k === 'Back' || (k === 'Backspace' && !isInput)) && (phase === 'craft' || phase === 'pause')) {
+            e.preventDefault(); setPhase('playing');
+          }
+          return;
+        }
+        if (k === 'Up' || k === 'Down' || k === 'Left' || k === 'Right' || k === 'Space' || k === 'OK') e.preventDefault();
+        var fresh = !keys[k];
+        keys[k] = true;
+        if (!fresh) return;
+        if (k === 'Space' || k === 'Digit0' || k === 'Red') { if (grounded) { vy = 8.4; grounded = false; } }
+        else if (k === 'OK') { enterDownMs = performance.now(); mining = true; tryAttackMob(); }
+        else if (k === 'KeyF' || k === 'Green') { triggerUse(); }
+        else if (k === 'KeyE' || k === 'KeyC' || k === 'Yellow') { openCraft(); }
+        else if (k === 'Back' || k === 'Backspace' || k === 'KeyP') { saveGame(); setPhase('pause'); }
+        else if (k === 'ChUp' || k === 'KeyR') { sel = (sel + 1) % HOTBAR_N; renderHotbar(); }
+        else if (k === 'ChDown' || k === 'KeyQ') { sel = (sel - 1 + HOTBAR_N) % HOTBAR_N; renderHotbar(); }
+        else if (k.indexOf('Digit') === 0) {
+          var n = parseInt(k.slice(5), 10);
+          if (n >= 1 && n <= HOTBAR_N) { sel = n - 1; renderHotbar(); }
+        }
+      });
+
+      window.addEventListener('keyup', function (e) {
+        var k = keyName(e);
+        delete keys[k];
+        if (k === 'OK' && phase === 'playing') {
+          var held = enterDownMs ? performance.now() - enterDownMs : 999;
+          enterDownMs = 0; mining = false; mineProg = 0; mineKey = '';
+          elMineBar.classList.add('hidden');
+          if (held < 260) triggerUse();
+        }
+      });
+
+      // Mouse drag/click support
+      var dragging = false, lx = 0, ly = 0;
+      renderer.domElement.addEventListener('mousedown', function (e) {
+        if (phase !== 'playing') return;
+        if (e.button === 2) { triggerUse(); return; }
+        dragging = true; lx = e.clientX; ly = e.clientY;
+        mining = true; tryAttackMob();
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!dragging || phase !== 'playing') return;
+        var dx = e.clientX - lx, dy = e.clientY - ly;
+        lx = e.clientX; ly = e.clientY;
+        if (Math.abs(dx) + Math.abs(dy) > 3) { mining = false; mineProg = 0; }
+        yaw -= dx * 0.005;
+        pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.004));
+      });
+      window.addEventListener('mouseup', function () {
+        dragging = false; mining = false; mineProg = 0; elMineBar.classList.add('hidden');
+      });
+      renderer.domElement.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      window.addEventListener('wheel', function (e) {
+        if (phase !== 'playing') return;
+        sel = (sel + (e.deltaY > 0 ? 1 : -1) + HOTBAR_N) % HOTBAR_N;
+        renderHotbar();
+      });
+
+      // Touch buttons
+      function bindHold(id, onDown, onUp) {
+        var el = document.getElementById(id);
+        el.addEventListener('touchstart', function (e) { e.preventDefault(); onDown(); }, { passive: false });
+        el.addEventListener('touchend', function (e) { e.preventDefault(); if (onUp) onUp(); }, { passive: false });
+        el.addEventListener('touchcancel', function () { if (onUp) onUp(); });
+      }
+      bindHold('t-up', function () { keys.Up = true; }, function () { delete keys.Up; });
+      bindHold('t-down', function () { keys.Down = true; }, function () { delete keys.Down; });
+      bindHold('t-left', function () { keys.Left = true; }, function () { delete keys.Left; });
+      bindHold('t-right', function () { keys.Right = true; }, function () { delete keys.Right; });
+      bindHold('t-jump', function () { if (grounded) { vy = 8.4; grounded = false; } });
+      bindHold('t-mine', function () { mining = true; tryAttackMob(); }, function () { mining = false; mineProg = 0; elMineBar.classList.add('hidden'); });
+      bindHold('t-use', function () { triggerUse(); });
+
+      // Menu button wiring
+      document.getElementById('btn-play').onclick = function () {
+        var s = loadSave();
+        var typed = document.getElementById('seed-input').value.trim();
+        if (s && (!typed || typed === s.seedText)) startWorld(s, false);
+        else { seedText = typed || makeRandomSeed(); startWorld(null, true); }
+        setPhase('playing');
+        saveGame();
+      };
+      document.getElementById('btn-rand').onclick = function () {
+        seedText = makeRandomSeed();
+        startWorld(null, true);
+        setPhase('playing');
+        saveGame();
+        toast('Đã tạo map mới · Seed ' + seedText);
+      };
+      document.getElementById('btn-dice').onclick = function () {
+        seedText = makeRandomSeed();
+        document.getElementById('seed-input').value = seedText;
+      };
+      document.getElementById('btn-mode').onclick = function () {
+        mode = mode === 'survival' ? 'creative' : 'survival';
+        document.getElementById('btn-mode').textContent = mode === 'survival' ? 'Sinh tồn' : 'Sáng tạo';
+      };
+      document.getElementById('btn-hud-craft').onclick = openCraft;
+      document.getElementById('btn-hud-pause').onclick = function () { saveGame(); setPhase('pause'); };
+      document.getElementById('btn-craft-close').onclick = function () { setPhase('playing'); };
+      document.getElementById('btn-resume').onclick = function () { setPhase('playing'); };
+      document.getElementById('btn-pause-craft').onclick = openCraft;
+      document.getElementById('btn-pause-exit').onclick = function () { saveGame(); setPhase('menu'); };
+      document.getElementById('btn-respawn').onclick = function () {
+        hp = 20;
+        if (bedSpawn) { px = bedSpawn.x; pz = bedSpawn.z; } else { px = 0.5; pz = 0.5; }
+        syncChunks(true);
+        py = bedSpawn ? Math.max(bedSpawn.y, findSurface(px, pz) + 1) : findSurface(px, pz) + 1;
+        vy = 0; renderVitals();
+        setPhase('playing');
+        toast('Đã hồi sinh · Giữ nguyên toàn bộ đồ!');
+      };
+      document.getElementById('btn-over-exit').onclick = function () { setPhase('menu'); };
+
+      window.addEventListener('resize', applySize);
+
+      /* ---- Main Loop ---- */
+      var lastMs = performance.now();
+      var skyDay = new THREE.Color(0x7cc4fa), skyNight = new THREE.Color(0x101c33), skyTmp = new THREE.Color();
+
+      function updateSky(dt) {
+        if (phase === 'playing') {
+          timeOfDay = (timeOfDay + dt / DAY_SEC) % 1;
+          var nowNight = isNight(timeOfDay);
+          if (!nowNight && lastNight) { dayCount += 1; toast('Bình minh! Ngày ' + dayCount); }
+          lastNight = nowNight;
+        }
+        var ang = (timeOfDay - 0.25) * Math.PI * 2;
+        var sY = Math.sin(ang);
+        var df = Math.max(0, Math.min(1, sY * 2.2 + 0.52));
+        skyTmp.copy(skyNight).lerp(skyDay, df);
+        scene.background.copy(skyTmp);
+        scene.fog.color.copy(skyTmp);
+        hemi.intensity = 0.45 + df * 0.95;
+        sun.intensity = 0.22 + df * 0.98;
+        var sx = px + Math.cos(ang) * 45, sy = py + Math.max(8, Math.abs(sY) * 38), sz = pz - 20;
+        sunMesh.position.set(sx, py + sY * 45, sz);
+        moonMesh.position.set(px - Math.cos(ang) * 45, py - sY * 45, sz);
+        sun.position.set(sx, sy, sz);
+      }
+
+      function compass(y) {
+        var dirs = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc'];
+        var a = ((-y) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+        return dirs[Math.round(a / (Math.PI / 4)) % 8];
+      }
+
+      function tick() {
+        var now = performance.now();
+        var raw = (now - lastMs) / 1000;
+        lastMs = now;
+        var dt = isSwGl ? Math.min(0.08, Math.max(0.025, raw)) : Math.min(0.05, Math.max(0.001, raw));
+        elapsed += dt;
+        if (invuln > 0) invuln -= dt;
+        if (toastTimer > 0) {
+          toastTimer -= dt;
+          if (toastTimer <= 0) elToast.classList.add('hidden');
+        }
+
+        if (phase === 'playing') {
+          if (keys.Left) yaw += 2.1 * dt;
+          if (keys.Right) yaw -= 2.1 * dt;
+          var fwd = 0, str = 0;
+          if (keys.Up || keys.KeyW) fwd += 1;
+          if (keys.Down || keys.KeyS) fwd -= 1;
+          if (keys.KeyD) str += 1;
+          if (keys.KeyA) str -= 1;
+          var len = Math.hypot(fwd, str);
+          if (len > 1) { fwd /= len; str /= len; }
+          var spd = 4.9 * dt;
+          var dx = (-Math.sin(yaw) * fwd + Math.cos(yaw) * str) * spd;
+          var dz = (-Math.cos(yaw) * fwd - Math.sin(yaw) * str) * spd;
+          movePlayer(dx, dz, dt);
+          syncChunks(false);
+
+          if (stepSmoothY !== 0) {
+            stepSmoothY *= Math.exp(-13 * dt);
+            if (Math.abs(stepSmoothY) < 0.003) stepSmoothY = 0;
+          }
+          camera.position.set(px, py + stepSmoothY + 1.52, pz);
+          camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+          var hit = raycast();
+          if (hit && BLOCKS[hit.id]) {
+            aimBox.visible = true;
+            aimBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+            elAim.textContent = BLOCKS[hit.id].name + (hit.id === BED ? ' (Bấm OK ngủ)' : hit.id === CRAFT ? ' (Bấm OK mở)' : '');
+            if (mining && BLOCKS[hit.id].hard < 50) {
+              var hk = eKey(hit.x, hit.y, hit.z);
+              if (hk !== mineKey) { mineKey = hk; mineProg = 0; }
+              var mult = mode === 'creative' ? 10 : hasPick() ? 2.0 : 1.0;
+              mineProg += (dt * mult) / BLOCKS[hit.id].hard;
+              elMineBar.classList.remove('hidden');
+              elMineFill.style.width = Math.min(100, Math.round(mineProg * 100)) + '%';
+              if (mineProg >= 1) {
+                var drop = BLOCKS[hit.id].drop;
+                setVoxel(hit.x, hit.y, hit.z, AIR);
+                if (mode === 'survival') {
+                  if (hit.id === LEAVES && Math.random() < 0.25) addInv(APPLE, 1);
+                  if (drop) addInv(drop, 1);
+                }
+                mineProg = 0; mineKey = '';
+                elMineBar.classList.add('hidden');
+              }
+            } else {
+              mineProg = 0; elMineBar.classList.add('hidden');
+            }
+          } else {
+            aimBox.visible = false;
+            elAim.textContent = '';
+            mineProg = 0; elMineBar.classList.add('hidden');
+          }
+
+          if (now - lastHudMs > 180) {
+            lastHudMs = now;
+            var b = getBiome(Math.floor(px), Math.floor(pz));
+            document.getElementById('hud-day').innerHTML =
+              'Ngày ' + dayCount + ' · ' + (isNight(timeOfDay) ? 'Đêm' : 'Sáng') + ' · <span>' + b.name + '</span>';
+            document.getElementById('hud-coord').textContent =
+              compass(yaw) + ' · X ' + Math.floor(px) + ' Y ' + Math.floor(py) + ' Z ' + Math.floor(pz);
+          }
+        } else {
+          aimBox.visible = false;
+          var a = elapsed * 0.16;
+          camera.position.set(px + Math.sin(a) * 14, py + 7.5, pz + Math.cos(a) * 14);
+          camera.lookAt(px, py + 0.5, pz);
+        }
+
+        updateMobs(dt);
+        updateSky(dt);
+        renderer.render(scene, camera);
+
+        if (isSwGl) {
+          if (typeof gl.fenceSync === 'function') {
+            var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+            gl.flush();
+            var poll = function () {
+              if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.UNSIGNALED) {
+                setTimeout(poll, 8);
+              } else {
+                if (sync) gl.deleteSync(sync);
+                setTimeout(tick, phase === 'playing' ? 70 : 160);
+              }
+            };
+            setTimeout(poll, 8);
+          } else {
+            setTimeout(tick, 90);
+          }
+        } else {
+          requestAnimationFrame(tick);
+        }
+      }
+
+      /* ---- Boot ---- */
+      applySize();
+      var existing = loadSave();
+      if (existing) {
+        document.getElementById('btn-play').textContent = 'Chơi tiếp (Ngày ' + (existing.dayCount || 1) + ')';
+        startWorld(existing, false);
+      } else {
+        startWorld(null, true);
+      }
+      document.getElementById('loading').classList.add('hidden');
+      setPhase('menu');
+      setInterval(function () { if (phase === 'playing') saveGame(); }, 15000);
+      tick();
+    </script>
+  </body>
+</html>

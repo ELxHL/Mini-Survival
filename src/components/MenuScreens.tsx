@@ -48,17 +48,30 @@ export function useTvSpatialNav(
     // Auto-focus primary CTA for immediate TV remote readiness
     const autoTarget =
       root.querySelector<HTMLElement>('[data-tv-autofocus="true"]:not(:disabled)') ??
-      root.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+      root.querySelector<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)');
     if (autoTarget && !root.contains(document.activeElement)) {
-      autoTarget.focus({ preventScroll: true });
+      try {
+        autoTarget.focus({ preventScroll: true });
+      } catch {
+        autoTarget.focus();
+      }
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
       const isText = target instanceof HTMLInputElement && target.type === 'text';
       const isRange = target instanceof HTMLInputElement && target.type === 'range';
+      const kc = e.keyCode || 0;
+      const isBack =
+        e.code === 'Escape' ||
+        e.key === 'Escape' ||
+        e.key === 'GoBack' ||
+        e.key === 'BrowserBack' ||
+        kc === 461 ||
+        kc === 10009 ||
+        ((e.code === 'Backspace' || e.key === 'Backspace' || kc === 8) && !isText);
 
-      if (e.code === 'Escape' || (e.code === 'Backspace' && !isText)) {
+      if (isBack) {
         if (onBackRef.current) {
           e.preventDefault();
           onBackRef.current();
@@ -66,18 +79,18 @@ export function useTvSpatialNav(
         return;
       }
 
-      const dirs: Record<string, [number, number]> = {
-        ArrowUp: [0, -1],
-        ArrowDown: [0, 1],
-        ArrowLeft: [-1, 0],
-        ArrowRight: [1, 0],
-      };
-      const dir = dirs[e.code];
+      let dir: [number, number] | null = null;
+      if (e.code === 'ArrowUp' || e.key === 'ArrowUp' || e.key === 'Up' || kc === 38) dir = [0, -1];
+      else if (e.code === 'ArrowDown' || e.key === 'ArrowDown' || e.key === 'Down' || kc === 40) dir = [0, 1];
+      else if (e.code === 'ArrowLeft' || e.key === 'ArrowLeft' || e.key === 'Left' || kc === 37) dir = [-1, 0];
+      else if (e.code === 'ArrowRight' || e.key === 'ArrowRight' || e.key === 'Right' || kc === 39) dir = [1, 0];
       if (!dir) return;
-      if ((isText || isRange) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return;
+      if ((isText || isRange) && (dir[0] !== 0)) return;
 
       const list = Array.from(
-        root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [data-tv-focus="true"]'),
+        root.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), [data-tv-focus="true"]',
+        ),
       ).filter((el) => el.offsetParent !== null);
       if (list.length === 0) return;
 
@@ -128,6 +141,7 @@ export function useTvSpatialNav(
 
 interface MainMenuProps {
   hasSavedWorld: boolean;
+  isTv?: boolean;
   onQuickPlay: () => void;
   onRandomWorld: () => void;
   onOpenWorlds: () => void;
@@ -137,6 +151,7 @@ interface MainMenuProps {
 
 export function MainMenu({
   hasSavedWorld,
+  isTv = false,
   onQuickPlay,
   onRandomWorld,
   onOpenWorlds,
@@ -220,6 +235,14 @@ export function MainMenu({
             <span>Cài đặt</span>
           </button>
         </div>
+        {isTv && (
+          <a
+            href="./terrablock-tv.html"
+            className="mc-btn w-full h-10 rounded-md font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap text-[#f4c14b]"
+          >
+            <span>Chơi bản TV siêu nhẹ (mượt nhất)</span>
+          </a>
+        )}
       </nav>
     </div>
   );
@@ -756,21 +779,30 @@ export function SettingsModal({
 
           <div className="sm:col-span-2 rounded-md bg-[#131814] border border-[#3e463d] p-2.5 text-[11px] text-[#c7bfa9] leading-relaxed">
             <strong className="text-[#faf5e6]">Điều khiển:</strong> Điện thoại: chạm để đặt/mở/đánh,
-            giữ lâu vào khối để đào, vuốt để xoay góc nhìn · Máy tính: WASD di chuyển, chuột xoay,
-            giữ chuột trái đào, chuột phải/F đặt/mở rương, E túi đồ, V đổi góc nhìn, 1–9 chọn ô ·
-            Hỗ trợ Remote TV &amp; tay cầm.
+            giữ lâu vào khối để đào, vuốt để xoay · Máy tính: WASD di chuyển, chuột xoay, giữ chuột
+            trái đào, chuột phải/F đặt/mở, E túi đồ, V đổi góc nhìn, 1–9 chọn ô ·{' '}
+            <strong className="text-[#faf5e6]">Remote TV:</strong> ▲▼ đi tiến/lùi, ◀▶ xoay, bấm OK
+            đặt/mở, giữ OK đào, 0/Đỏ nhảy, Ch± hoặc 1–9 đổi ô, Vàng túi đồ, Back tạm dừng.
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[#f2e8d2]/14 bg-[#141915]">
-          <button
-            type="button"
-            onClick={onOpenHtml}
-            className="mc-btn h-9 px-3 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Code2 className="w-4 h-4" />
-            <span>Xem / Tải file .html</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[#f2e8d2]/14 bg-[#141915]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenHtml}
+              className="mc-btn h-9 px-3 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Code2 className="w-4 h-4" />
+              <span>File .html</span>
+            </button>
+            <a
+              href="./terrablock-tv.html"
+              className="mc-btn-amber h-9 px-3 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <span>Bản TV siêu nhẹ</span>
+            </a>
+          </div>
           <button
             type="button"
             data-tv-autofocus="true"

@@ -114,6 +114,19 @@ export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
 };
 
+const TV_UA_RE =
+  /Tizen|Web0S|webOS|SMART-TV|SmartTV|Smart-TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|Viera|Aquos|Philips|Opera TV|Vewd|MiBOX|MiTV|SHIELD|TCL|Hisense|VIDAA|CrKey|Roku|InettvBrowser|Large Screen|Xbox|PlayStation|Nintendo/i;
+
+export function detectTvDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  try {
+    if (/[?&]tv=1(&|$)/.test(window.location.search || '')) return true;
+  } catch {
+    // Ignore restricted location access
+  }
+  return TV_UA_RE.test(navigator.userAgent || '');
+}
+
 export const BIOME_LABELS: Record<BiomePreset, { name: string; desc: string }> = {
   random: { name: 'Ngẫu nhiên', desc: 'Mỗi hạt giống tự chọn vùng đất khác nhau' },
   plains: { name: 'Đồng bằng', desc: 'Đồi cỏ xanh, sông uốn & làng dân làng' },
@@ -671,19 +684,23 @@ export function deleteWorldRecord(id: string): SavedWorldRecord[] {
 }
 
 export function loadSettings(): GameSettings {
+  const isTv = detectTvDevice();
+  const base: GameSettings = isTv
+    ? { ...DEFAULT_SETTINGS, tvScale: true, graphics: 'low' }
+    : { ...DEFAULT_SETTINGS };
   const st = safeStorage();
-  if (!st) return { ...DEFAULT_SETTINGS };
+  if (!st) return base;
   try {
     const raw = st.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
-      ...DEFAULT_SETTINGS,
+      ...base,
       ...parsed,
       sensitivity: Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity ?? 1.0))),
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return base;
   }
 }
 

@@ -36,6 +36,7 @@ export interface TextureLibrary {
 }
 
 const NOISE_SIZE = 192;
+let activeNoiseSize = NOISE_SIZE;
 const HERO_SIZE = 512;
 const STD_SIZE = 256;
 
@@ -154,22 +155,23 @@ function buildHybridPair(
   ) => void,
   clampEdge = false,
 ): { pair: PbrTexturePair; colorCanvas: HTMLCanvasElement; bumpCanvas: HTMLCanvasElement } {
-  const baseC = makeCanvas(NOISE_SIZE);
-  const baseB = makeCanvas(NOISE_SIZE);
+  const ns = activeNoiseSize;
+  const baseC = makeCanvas(ns);
+  const baseB = makeCanvas(ns);
   const bcCtx = baseC.getContext('2d')!;
   const bbCtx = baseB.getContext('2d')!;
 
-  const cImg = bcCtx.createImageData(NOISE_SIZE, NOISE_SIZE);
-  const bImg = bbCtx.createImageData(NOISE_SIZE, NOISE_SIZE);
+  const cImg = bcCtx.createImageData(ns, ns);
+  const bImg = bbCtx.createImageData(ns, ns);
   const cData = cImg.data;
   const bData = bImg.data;
 
-  for (let y = 0; y < NOISE_SIZE; y++) {
-    const v = y / NOISE_SIZE;
-    for (let x = 0; x < NOISE_SIZE; x++) {
-      const u = x / NOISE_SIZE;
+  for (let y = 0; y < ns; y++) {
+    const v = y / ns;
+    for (let x = 0; x < ns; x++) {
+      const u = x / ns;
       const { color, height } = sampler(u, v);
-      const idx = (y * NOISE_SIZE + x) * 4;
+      const idx = (y * ns + x) * 4;
       cData[idx] = Math.max(0, Math.min(255, Math.round(color[0])));
       cData[idx + 1] = Math.max(0, Math.min(255, Math.round(color[1])));
       cData[idx + 2] = Math.max(0, Math.min(255, Math.round(color[2])));
@@ -335,8 +337,10 @@ function maybeDownsamplePair(
 export function createTextureLibrary(
   maxAnisotropy: number,
   lowMem = false,
+  ultraLowMem = false,
 ): TextureLibrary {
-  const aniso = Math.max(1, Math.min(maxAnisotropy, lowMem ? 2 : 8));
+  activeNoiseSize = ultraLowMem ? 64 : lowMem ? 96 : NOISE_SIZE;
+  const aniso = Math.max(1, Math.min(maxAnisotropy, ultraLowMem ? 1 : lowMem ? 2 : 8));
 
   // 1. Rich recognizable DIRT (512x512)
   const dirtBuilt = buildHybridPair(
@@ -1393,15 +1397,21 @@ export function createTextureLibrary(
     pumpkinTopBuilt.pair,
   ];
 
-  // On iPhone 6s / low-memory mobile GPUs, cap procedural textures to 256px (4x less VRAM)
-  if (lowMem) {
+  // On iPhone 6s / Smart TVs / low-memory GPUs, cap procedural textures (256px mobile, 128px TV)
+  if (lowMem || ultraLowMem) {
+    const cap = ultraLowMem ? 128 : 256;
     for (const p of pairs) {
-      maybeDownsamplePair(p, 256);
+      maybeDownsamplePair(p, cap);
     }
   }
+  activeNoiseSize = NOISE_SIZE;
 
   const contactShadow = createContactShadow();
-  const all: THREE.Texture[] = [...pairs.flatMap((p) => [p.map, p.bumpMap]), contactShadow];
+  const all: THREE.Texture[] = [];
+  for (let i = 0; i < pairs.length; i++) {
+    all.push(pairs[i].map, pairs[i].bumpMap);
+  }
+  all.push(contactShadow);
 
   return {
     grassTop: grassTopBuilt.pair,

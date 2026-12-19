@@ -44,12 +44,15 @@ class ErrorBoundary extends Component<{ children: ReactNode }, BoundaryState> {
 declare global {
   interface Window {
     __TERRABLOCK_READY__?: boolean;
+    __TERRABLOCK_FALLBACK_SHOWN__?: boolean;
   }
 }
 
-window.__TERRABLOCK_READY__ = true;
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
-);
+if (!window.__TERRABLOCK_FALLBACK_SHOWN__) {
+  window.__TERRABLOCK_READY__ = true;
+  createRoot(document.getElementById('root')!).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>,
+  );
+}
