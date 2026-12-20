@@ -18,10 +18,12 @@ import {
   Settings,
   Sun,
   Sunrise,
+  Trash2,
   User,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { BLOCK_LIST } from '../game/blocks';
 import { ASSET_MAP, ITEM_LIST, TOOL_LIST, type AssetId, type ToolTier } from '../game/catalog';
@@ -142,6 +144,7 @@ interface SurvivalHudProps {
   onUse: () => void;
   onJump: () => void;
   onToggleFly: () => void;
+  onToggleSprint: () => void;
 }
 
 type PadDir = 'up' | 'down' | 'left' | 'right';
@@ -173,6 +176,7 @@ export function SurvivalHud({
   onUse,
   onJump,
   onToggleFly,
+  onToggleSprint,
 }: SurvivalHudProps) {
   const [hideRotateHint, setHideRotateHint] = useState(false);
   const [touchMiningActive, setTouchMiningActive] = useState(false);
@@ -481,6 +485,23 @@ export function SurvivalHud({
                 <Sunrise className="w-4 h-4" />
               </button>
             )}
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-sprint-btn"
+              aria-pressed={hud.sprinting}
+              aria-label={hud.sprinting ? 'Tắt chạy nhanh' : 'Bật chạy nhanh'}
+              title={hud.sprinting ? 'Đang chạy nhanh (bấm để đi bộ)' : 'Bật chạy nhanh'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleSprint();
+              }}
+              className={`w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center ${
+                hud.sprinting ? 'mc-btn-amber' : 'mc-btn'
+              }`}
+            >
+              <Zap className="w-4 h-4" />
+            </button>
             <button
               type="button"
               tabIndex={-1}
@@ -880,6 +901,24 @@ export function SurvivalHud({
                 Nhảy
               </button>
             </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-pressed={hud.sprinting}
+              aria-label={hud.sprinting ? 'Tắt chạy nhanh' : 'Bật chạy nhanh'}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.blur();
+                onToggleSprint();
+              }}
+              className={`w-full h-7 md:h-8 rounded-md text-[10px] md:text-xs font-extrabold flex items-center justify-center gap-1 leading-none ${
+                hud.sprinting ? 'mc-btn-amber' : 'mc-btn'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{hud.sprinting ? 'Đang chạy' : 'Chạy nhanh'}</span>
+            </button>
             <div className="grid grid-cols-3 gap-0.5 md:gap-1 items-center justify-items-center">
               {(
                 [
@@ -968,6 +1007,21 @@ export function SurvivalHud({
               <button
                 type="button"
                 tabIndex={-1}
+                aria-pressed={hud.sprinting}
+                aria-label={hud.sprinting ? 'Tắt chạy nhanh' : 'Bật chạy nhanh'}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onToggleSprint();
+                }}
+                className={`w-[48px] h-[48px] min-[740px]:w-12 min-[740px]:h-12 rounded-full flex items-center justify-center ${
+                  hud.sprinting ? 'mc-btn-amber' : 'mc-btn'
+                }`}
+              >
+                <Zap className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
                 aria-label="Nhảy"
                 onPointerDown={(e) => {
                   e.stopPropagation();
@@ -1020,6 +1074,8 @@ interface BagCraftingModalProps {
   onSelectSlot: (idx: number) => void;
   onEquipBagItem: (bagIndex: number) => void;
   onEquipCreativeAsset: (id: AssetId, tier?: ToolTier) => void;
+  onDropHotbarItem: (slotIdx: number, all?: boolean) => void;
+  onDropBagItem: (bagIndex: number, all?: boolean) => void;
   onCraft: (recipeKey: string) => void;
   onOpenFurnace: () => void;
   onClose: () => void;
@@ -1031,6 +1087,8 @@ export function BagCraftingModal({
   onSelectSlot,
   onEquipBagItem,
   onEquipCreativeAsset,
+  onDropHotbarItem,
+  onDropBagItem,
   onCraft,
   onOpenFurnace,
   onClose,
@@ -1038,7 +1096,9 @@ export function BagCraftingModal({
   const ref = useRef<HTMLDivElement | null>(null);
   const [group, setGroup] = useState<'basic' | 'tool' | 'build'>(modalMode === 'crafting' ? 'tool' : 'basic');
   const [creativeTab, setCreativeTab] = useState<'block' | 'gear'>('block');
+  const [dropMode, setDropMode] = useState(false);
   useTvSpatialNav(ref, true, onClose);
+  const activeSlot = hud.hotbar[hud.selectedSlot] ?? null;
 
   const recipes = CRAFT_RECIPES.filter((r) => r.group === group);
 
@@ -1157,31 +1217,48 @@ export function BagCraftingModal({
           {/* Right: Bag or Creative Catalog */}
           <div className="flex flex-col min-h-0 bg-[#141915] border border-[#3e463d] rounded-md p-2.5">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-bold text-[#e6decb]">
-                Chọn để gắn vào ô {hud.selectedSlot + 1}
+              <span className="text-xs font-bold text-[#e6decb] truncate">
+                {dropMode
+                  ? 'Chạm đồ trong túi để vứt 1'
+                  : `Chọn để gắn vào ô ${hud.selectedSlot + 1}`}
               </span>
-              {hud.mode === 'creative' && (
-                <div className="flex gap-1">
+              <div className="flex items-center gap-1 shrink-0">
+                {hud.mode === 'creative' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCreativeTab('block')}
+                      className={`h-7 px-2 rounded-sm text-[11px] font-bold ${
+                        creativeTab === 'block' ? 'mc-btn-amber' : 'mc-btn'
+                      }`}
+                    >
+                      Khối
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreativeTab('gear')}
+                      className={`h-7 px-2 rounded-sm text-[11px] font-bold ${
+                        creativeTab === 'gear' ? 'mc-btn-amber' : 'mc-btn'
+                      }`}
+                    >
+                      Đồ
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setCreativeTab('block')}
-                    className={`h-7 px-2 rounded-sm text-[11px] font-bold ${
-                      creativeTab === 'block' ? 'mc-btn-amber' : 'mc-btn'
+                    data-testid="bag-drop-mode-btn"
+                    aria-pressed={dropMode}
+                    onClick={() => setDropMode((v) => !v)}
+                    className={`h-7 px-2 rounded-sm text-[11px] font-bold flex items-center gap-1 ${
+                      dropMode ? 'mc-btn-amber' : 'mc-btn'
                     }`}
                   >
-                    Khối
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{dropMode ? 'Đang vứt' : 'Vứt'}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setCreativeTab('gear')}
-                    className={`h-7 px-2 rounded-sm text-[11px] font-bold ${
-                      creativeTab === 'gear' ? 'mc-btn-amber' : 'mc-btn'
-                    }`}
-                  >
-                    Đồ
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             <div className="terra-scroll flex-1 overflow-y-auto grid grid-cols-5 sm:grid-cols-6 gap-1.5 content-start pr-1">
@@ -1224,10 +1301,12 @@ export function BagCraftingModal({
                     <button
                       key={`${slot.id}_${idx}`}
                       type="button"
-                      title={getSlotDisplayName(slot)}
-                      aria-label={`Trang bị ${getSlotDisplayName(slot)}`}
-                      onClick={() => onEquipBagItem(idx)}
-                      className="mc-slot relative aspect-square rounded-sm flex items-center justify-center hover:border-[#f4c14b] overflow-hidden"
+                      title={dropMode ? `Vứt 1 ${getSlotDisplayName(slot)}` : getSlotDisplayName(slot)}
+                      aria-label={dropMode ? `Vứt ${getSlotDisplayName(slot)}` : `Trang bị ${getSlotDisplayName(slot)}`}
+                      onClick={() => (dropMode ? onDropBagItem(idx, false) : onEquipBagItem(idx))}
+                      className={`mc-slot relative aspect-square rounded-sm flex items-center justify-center overflow-hidden ${
+                        dropMode ? 'border-[#e05248]/70 hover:border-[#ff7266]' : 'hover:border-[#f4c14b]'
+                      }`}
                     >
                       <AssetIcon id={slot.id} toolTier={slot.tier} className="w-7 h-7" />
                       {slot.count > 1 && (
@@ -1261,6 +1340,44 @@ export function BagCraftingModal({
                   {slot && <AssetIcon id={slot.id} toolTier={slot.tier} className="w-5 h-5" />}
                 </button>
               ))}
+            </div>
+
+            {/* Drop Active Hotbar Item Controls */}
+            <div className="mt-2 rounded-sm bg-[#1c221d] border border-[#3b433a] px-2.5 py-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {activeSlot ? (
+                  <>
+                    <AssetIcon id={activeSlot.id} toolTier={activeSlot.tier} className="w-6 h-6 shrink-0" />
+                    <span className="text-xs font-bold text-[#faf5e6] truncate">
+                      {getSlotDisplayName(activeSlot)}
+                      {activeSlot.count > 1 ? ` ×${activeSlot.count}` : ''}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[11px] text-[#9f9887]">Ô {hud.selectedSlot + 1} đang trống</span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="bag-drop-one-btn"
+                  disabled={!activeSlot}
+                  onClick={() => onDropHotbarItem(hud.selectedSlot, false)}
+                  className="mc-btn h-7 px-2 rounded-sm text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Vứt 1</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="bag-drop-all-btn"
+                  disabled={!activeSlot}
+                  onClick={() => onDropHotbarItem(hud.selectedSlot, true)}
+                  className="mc-btn h-7 px-2 rounded-sm text-[11px] font-bold text-[#ff9d94] disabled:opacity-40"
+                >
+                  Vứt hết
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1615,12 +1732,181 @@ export function GameOverModal({ stats, onRespawn, onExitMenu }: GameOverModalPro
 
 interface ChestLootModalProps {
   chest: ActiveChestModalState;
+  hud?: HudSnapshot | null;
+  onDeposit?: (source: 'hotbar' | 'bag', index: number, all?: boolean) => void;
+  onWithdraw?: (chestIndex: number, all?: boolean) => void;
+  onSwitchToStorage?: () => void;
   onClose: () => void;
 }
 
-export function ChestLootModal({ chest, onClose }: ChestLootModalProps) {
+export function ChestLootModal({
+  chest,
+  hud,
+  onDeposit,
+  onWithdraw,
+  onSwitchToStorage,
+  onClose,
+}: ChestLootModalProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   useTvSpatialNav(ref, true, onClose);
+
+  if (chest.isStorage && hud) {
+    const stored = chest.storageItems ?? [];
+    const playerEntries: Array<{ source: 'hotbar' | 'bag'; index: number; slot: InventorySlot }> = [];
+    for (let i = 0; i < hud.hotbar.length; i++) {
+      const s = hud.hotbar[i];
+      if (s) playerEntries.push({ source: 'hotbar', index: i, slot: s });
+    }
+    for (let i = 0; i < hud.bag.length; i++) {
+      const s = hud.bag[i];
+      if (s) playerEntries.push({ source: 'bag', index: i, slot: s });
+    }
+
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad bg-[#081016]/68">
+        <div
+          ref={ref}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="chest-storage-heading"
+          data-testid="chest-storage-modal"
+          className="mc-panel rounded-lg w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border-[#d9a441]/70"
+        >
+          <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#f2e8d2]/14">
+            <div className="flex items-center gap-2 min-w-0">
+              <PackageOpen className="w-5 h-5 text-[#f7c948] shrink-0" />
+              <h2 id="chest-storage-heading" className="font-display text-base sm:text-lg font-bold text-[#faf5e6] truncate">
+                {chest.isPlayerChest ? 'Rương Cất Đồ' : 'Rương Công Trình (Kho)'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              aria-label="Đóng rương"
+              onClick={onClose}
+              className="mc-btn w-8 h-8 rounded-md flex items-center justify-center shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 min-h-0 flex-1 overflow-hidden">
+            {/* Left: Chest storage */}
+            <div className="flex flex-col min-h-0 bg-[#141915] border border-[#3e463d] rounded-md p-2.5">
+              <div className="text-xs font-bold text-[#f7c948] mb-2">
+                Trong rương ({stored.length})
+              </div>
+              <div className="terra-scroll flex-1 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                {stored.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#a8a08e]">
+                    Rương đang trống. Chọn vật phẩm bên phải để cất vào.
+                  </div>
+                ) : (
+                  stored.map((item, idx) => (
+                    <div
+                      key={`${item.id}_${idx}`}
+                      className="rounded-sm bg-[#1c221d] border border-[#3b433a] px-2 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AssetIcon id={item.id} toolTier={item.tier} className="w-7 h-7 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#faf5e6] truncate">
+                            {getSlotDisplayName(item)}
+                          </div>
+                          <div className="font-mono text-[11px] font-bold text-[#f7c948] tabular-nums">
+                            ×{item.count}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onWithdraw?.(idx, false)}
+                          className="mc-btn-primary h-7 px-2 rounded-sm text-[11px] font-bold"
+                        >
+                          Lấy 1
+                        </button>
+                        {item.count > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onWithdraw?.(idx, true)}
+                            className="mc-btn h-7 px-2 rounded-sm text-[11px] font-bold"
+                          >
+                            Hết
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Right: Player inventory */}
+            <div className="flex flex-col min-h-0 bg-[#141915] border border-[#3e463d] rounded-md p-2.5">
+              <div className="text-xs font-bold text-[#e6decb] mb-2">
+                Túi đồ &amp; thanh nhanh ({playerEntries.length})
+              </div>
+              <div className="terra-scroll flex-1 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                {playerEntries.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#a8a08e]">
+                    Túi đồ đang trống.
+                  </div>
+                ) : (
+                  playerEntries.map((entry) => (
+                    <div
+                      key={`${entry.source}_${entry.index}_${entry.slot.id}`}
+                      className="rounded-sm bg-[#1c221d] border border-[#3b433a] px-2 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AssetIcon id={entry.slot.id} toolTier={entry.slot.tier} className="w-7 h-7 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#faf5e6] truncate">
+                            {getSlotDisplayName(entry.slot)}
+                          </div>
+                          <div className="font-mono text-[11px] text-[#c4bca8] tabular-nums">
+                            ×{entry.slot.count} · {entry.source === 'hotbar' ? `Ô ${entry.index + 1}` : 'Túi'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onDeposit?.(entry.source, entry.index, false)}
+                          className="mc-btn-amber h-7 px-2 rounded-sm text-[11px] font-bold"
+                        >
+                          Cất 1
+                        </button>
+                        {entry.slot.count > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onDeposit?.(entry.source, entry.index, true)}
+                            className="mc-btn h-7 px-2 rounded-sm text-[11px] font-bold"
+                          >
+                            Hết
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end px-4 py-2.5 border-t border-[#f2e8d2]/14 bg-[#141915]">
+            <button
+              type="button"
+              data-tv-autofocus="true"
+              onClick={onClose}
+              className="mc-btn-primary h-9 px-5 rounded-md font-bold text-sm"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad bg-[#081016]/68">
@@ -1673,14 +1959,25 @@ export function ChestLootModal({ chest, onClose }: ChestLootModalProps) {
           ))}
         </div>
 
-        <button
-          type="button"
-          data-tv-autofocus="true"
-          onClick={onClose}
-          className="mc-btn-primary h-10 rounded-md font-bold text-sm mt-1"
-        >
-          Đóng
-        </button>
+        <div className="flex gap-2 mt-1">
+          {onSwitchToStorage && (
+            <button
+              type="button"
+              onClick={onSwitchToStorage}
+              className="mc-btn h-10 px-3 rounded-md font-bold text-xs flex-1"
+            >
+              Cất đồ vào rương
+            </button>
+          )}
+          <button
+            type="button"
+            data-tv-autofocus="true"
+            onClick={onClose}
+            className="mc-btn-primary h-10 px-4 rounded-md font-bold text-sm flex-1"
+          >
+            Đóng
+          </button>
+        </div>
       </div>
     </div>
   );

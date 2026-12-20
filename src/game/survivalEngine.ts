@@ -20,13 +20,17 @@ import {
 import {
   addItemToInventory,
   BIOME_LABELS,
+  clampChunkDistance,
   cloneFurnaceState,
   consumeItemFromInventory,
   CRAFT_RECIPES,
   craftRecipe,
   createInitialFurnaceState,
   damageToolSlot,
+  depositSlotToChest,
   detectTvDevice,
+  dropItemFromBag,
+  dropItemFromHotbar,
   FUEL_VALUES,
   generateChestLoot,
   getAttackDamage,
@@ -35,9 +39,14 @@ import {
   getSlotDisplayName,
   HOTBAR_SIZE,
   isPlaceableItem,
+  normalizeFpsLimit,
+  normalizeKeybinds,
+  normalizeSlotDurability,
+  resolveDeviceProfile,
   SMELT_RECIPES,
   stepFurnace,
   voxelDropItem,
+  withdrawSlotFromChest,
   type ActiveChestModalState,
   type FurnaceState,
   type GameSettings,
@@ -88,6 +97,7 @@ import {
   VOXEL_TORCH,
   VOXEL_WATER,
   worldToChunk,
+  type BiomeId,
   type SurvivalMode,
   type VoxelRayHit,
   type VoxelWorld,
@@ -125,6 +135,7 @@ export interface HudSnapshot {
   aimLabel: string;
   cameraView: CameraView;
   flying: boolean;
+  sprinting: boolean;
   mineProgress: number;
   blocksMined: number;
   mobsDefeated: number;
@@ -399,8 +410,10 @@ export class SurvivalEngine {
   private readonly callbacks: SurvivalEngineCallbacks;
   private readonly audio = new SoundEngine();
   private readonly isSoftwareGl: boolean;
-  private readonly isCompact: boolean;
-  private readonly isTv: boolean;
+  private readonly autoIsCompact: boolean;
+  private readonly autoIsTv: boolean;
+  private isCompact: boolean;
+  private isTv: boolean;
   private readonly maxActiveMobs: number;
   private tvEnterDownMs = 0;
 
@@ -452,6 +465,17 @@ export class SurvivalEngine {
   private torchWarmIndices: number[] = [];
   private torchSoulIndices: number[] = [];
   private torchRedIndices: number[] = [];
+  private torchOffsets: Array<{ ox: number; oz: number }> = [];
+  private torchLightTimer = 0;
+  private lastTorchCamX = Number.NaN;
+  private lastTorchCamY = Number.NaN;
+  private lastTorchCamZ = Number.NaN;
+  private cachedBiomeX = Number.NaN;
+  private cachedBiomeZ = Number.NaN;
+  private cachedBiomeId: BiomeId = 'plains';
+  private cachedSurfX = Number.NaN;
+  private cachedSurfZ = Number.NaN;
+  private cachedSurfY = 30;
 
   private cloudGeo = new THREE.BoxGeometry(1, 1, 1);
   private cloudMesh: THREE.InstancedMesh | null = null;
@@ -492,6 +516,7 @@ export class SurvivalEngine {
   private world!: VoxelWorld;
   private edits: Record<string, number> = {};
   private openedChests = new Set<string>();
+  private playerChests: Record<string, InventorySlot[]> = {};
   private hotbar: Array<InventorySlot | null> = new Array(HOTBAR_SIZE).fill(null);
   private bag: InventorySlot[] = [];
   private selectedSlot = 0;
@@ -531,6 +556,7 @@ export class SurvivalEngine {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
   private flying = false;
+  private sprintToggle = false;
   private lastSpaceTapMs = 0;
   private hurtAlpha = 0;
   private invulnTimer = 0;
@@ -575,6 +601,8 @@ export class SurvivalEngine {
   private rafId = 0;
   private timerId = 0;
   private lastFrameMs = 0;
+  private lastRenderMs = 0;
+  private chunkBuildTick = 0;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(
@@ -585,11 +613,19 @@ export class SurvivalEngine {
   ) {
     this.container = container;
     this.callbacks = callbacks;
-    this.settings = { ...settings };
+    this.settings = {
+      ...settings,
+      fpsLimit: normalizeFpsLimit(settings.fpsLimit),
+      chunkDistance: clampChunkDistance(settings.chunkDistance, 3),
+      keybinds: normalizeKeybinds(settings.keybinds),
+    };
     this.record = initialRecord;
     this.audio.setMuted(settings.muted);
-    this.isCompact = detectCompactDevice();
-    this.isTv = detectTvDevice();
+    this.autoIsCompact = detectCompactDevice();
+    this.autoIsTv = detectTvDevice();
+    const profile = resolveDeviceProfile(this.settings.deviceMode, this.autoIsCompact, this.autoIsTv);
+    this.isCompact = profile.isMobile;
+    this.isTv = profile.isTv;
     const isLowPower = this.isCompact || this.isTv;
     this.maxActiveMobs = this.isTv ? 14 : this.isCompact ? 20 : MAX_ACTIVE_MOBS;
 
@@ -808,6 +844,14 @@ export class SurvivalEngine {
     this.record = record;
     this.edits = { ...record.edits };
     this.openedChests = new Set(record.openedChests);
+    this.playerChests = {};
+    if (record.playerChests && typeof record.playerChests === 'object') {
+      for (const [k, items] of Object.entries(record.playerChests)) {
+        if (Array.isArray(items)) {
+          this.playerChests[k] = items.map((s) => normalizeSlotDurability({ ...s }));
+        }
+      }
+    }
     this.hotbar = cloneSlots(record.hotbar);
     while (this.hotbar.length < HOTBAR_SIZE) this.hotbar.push(null);
     this.bag = cloneBag(record.bag);
@@ -823,6 +867,7 @@ export class SurvivalEngine {
     this.blocksMined = record.blocksMined || 0;
     this.mobsDefeated = record.mobsDefeated || 0;
     this.flying = false;
+    this.sprintToggle = false;
     this.hurtAlpha = 0;
     this.invulnTimer = 0;
     this.playGraceTimer = 12;
@@ -830,7 +875,12 @@ export class SurvivalEngine {
     this.mineTargetKey = '';
     this.mineProgress = 0;
     this.cameraView = 'first';
-    this.streamRadius = this.isCompact || this.isTv || this.isSoftwareGl ? 2 : 3;
+    this.cachedBiomeX = Number.NaN;
+    this.cachedSurfX = Number.NaN;
+    this.lastTorchCamX = Number.NaN;
+    this.streamRadius = this.isSoftwareGl
+      ? Math.min(2, clampChunkDistance(this.settings.chunkDistance, 2))
+      : clampChunkDistance(this.settings.chunkDistance, this.isCompact || this.isTv ? 2 : 3);
     this.lastChunkX = Number.NaN;
     this.lastChunkZ = Number.NaN;
     this.chunkRingComplete = false;
@@ -909,11 +959,7 @@ export class SurvivalEngine {
     this.vy = 0;
     this.fallPeakY = this.py;
 
-    if (this.scene.fog instanceof THREE.Fog) {
-      const horizon = this.streamRadius * CHUNK_SIZE;
-      this.scene.fog.near = Math.max(16, horizon * 0.5);
-      this.scene.fog.far = horizon * 1.02;
-    }
+    this.applyStreamDistanceFog();
 
     this.syncAllVoxelMeshes();
     this.rebuildTorches();
@@ -951,12 +997,59 @@ export class SurvivalEngine {
     }
   }
 
+  private applyStreamDistanceFog(): void {
+    const horizon = this.streamRadius * CHUNK_SIZE;
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = Math.max(10, horizon * 0.55);
+      this.scene.fog.far = Math.max(20, horizon * 1.05);
+    }
+    const desiredFar = Math.max(220, horizon * 1.45 + 64);
+    if (Math.abs(this.camera.far - desiredFar) > 4) {
+      this.camera.far = desiredFar;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   public updateSettings(next: GameSettings): void {
-    const gfxChanged = next.graphics !== this.settings.graphics;
-    this.settings = { ...next };
-    this.audio.setMuted(next.muted);
+    const normalized: GameSettings = {
+      ...next,
+      fpsLimit: normalizeFpsLimit(next.fpsLimit),
+      chunkDistance: clampChunkDistance(next.chunkDistance, this.streamRadius),
+      keybinds: normalizeKeybinds(next.keybinds),
+    };
+    const gfxChanged = normalized.graphics !== this.settings.graphics;
+    const prevRadius = this.streamRadius;
+    const prevTv = this.isTv;
+    this.settings = normalized;
+    this.audio.setMuted(normalized.muted);
+
+    const profile = resolveDeviceProfile(normalized.deviceMode, this.autoIsCompact, this.autoIsTv);
+    this.isCompact = profile.isMobile;
+    this.isTv = profile.isTv;
+    if (prevTv !== this.isTv && this.renderer) {
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      this.renderer.setPixelRatio(this.computePixelRatio(w, h));
+      this.renderer.setSize(w, h);
+    }
+
+    const targetRadius = this.isSoftwareGl
+      ? Math.min(2, normalized.chunkDistance)
+      : normalized.chunkDistance;
+    if (targetRadius !== prevRadius && this.world) {
+      this.streamRadius = targetRadius;
+      this.applyStreamDistanceFog();
+      this.chunkRingComplete = false;
+      if (targetRadius < prevRadius) {
+        evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1);
+        this.syncAllVoxelMeshes();
+        this.rebuildTorches();
+      }
+      this.hudDirty = true;
+    }
+
     if (gfxChanged && this.renderer) {
-      const enable = next.graphics === 'high' && !this.isSoftwareGl;
+      const enable = normalized.graphics === 'high' && !this.isSoftwareGl;
       this.renderer.shadowMap.enabled = enable;
       this.sunLight.castShadow = enable;
       for (const m of this.voxelMeshes) {
@@ -972,6 +1065,10 @@ export class SurvivalEngine {
   }
 
   public exportSnapshot(): SavedWorldRecord {
+    const savedChests: Record<string, InventorySlot[]> = {};
+    for (const [k, items] of Object.entries(this.playerChests)) {
+      savedChests[k] = cloneBag(items);
+    }
     return {
       ...this.record,
       updatedAt: Date.now(),
@@ -992,6 +1089,7 @@ export class SurvivalEngine {
       bag: cloneBag(this.bag),
       edits: { ...this.edits },
       openedChests: Array.from(this.openedChests),
+      playerChests: savedChests,
       furnace: cloneFurnaceState(this.furnace),
       bedSpawn: this.bedSpawn ? { ...this.bedSpawn } : null,
     };
@@ -1083,6 +1181,87 @@ export class SurvivalEngine {
     };
     this.syncViewmodel();
     this.audio.playUiTick();
+    this.hudDirty = true;
+    this.emitHud();
+  }
+
+  public dropHotbarItem(slotIdx: number, all = false): void {
+    const dropped = dropItemFromHotbar(this.hotbar, slotIdx, all ? 'all' : 'one');
+    if (!dropped) return;
+    this.audio.playUiTick();
+    this.spawnParticles(
+      this.px - Math.sin(this.yaw) * 1.1,
+      this.py + 1.1,
+      this.pz - Math.cos(this.yaw) * 1.1,
+      0xe6decb,
+      5,
+      1.8,
+    );
+    this.pushToast(`Đã vứt ${dropped.count} ${getSlotDisplayName(dropped)}`);
+    this.syncViewmodel();
+    this.hudDirty = true;
+    this.emitHud();
+  }
+
+  public dropBagItem(bagIndex: number, all = false): void {
+    const dropped = dropItemFromBag(this.bag, bagIndex, all ? 'all' : 'one');
+    if (!dropped) return;
+    this.audio.playUiTick();
+    this.pushToast(`Đã vứt ${dropped.count} ${getSlotDisplayName(dropped)}`);
+    this.syncViewmodel();
+    this.hudDirty = true;
+    this.emitHud();
+  }
+
+  public depositToChest(
+    chestKey: string,
+    source: 'hotbar' | 'bag',
+    index: number,
+    all = false,
+  ): InventorySlot[] {
+    if (!this.playerChests[chestKey]) {
+      this.playerChests[chestKey] = [];
+    }
+    const list = this.playerChests[chestKey];
+    const moved = depositSlotToChest(this.hotbar, this.bag, list, source, index, all ? 'all' : 'one');
+    if (moved) {
+      this.audio.playUiTick();
+      this.syncViewmodel();
+      this.hudDirty = true;
+      this.emitHud();
+    }
+    return cloneBag(list);
+  }
+
+  public withdrawFromChest(
+    chestKey: string,
+    chestIndex: number,
+    all = false,
+  ): InventorySlot[] {
+    if (!this.playerChests[chestKey]) {
+      this.playerChests[chestKey] = [];
+    }
+    const list = this.playerChests[chestKey];
+    const moved = withdrawSlotFromChest(this.hotbar, this.bag, list, chestIndex, all ? 'all' : 'one');
+    if (moved) {
+      this.audio.playUiTick();
+      this.syncViewmodel();
+      this.hudDirty = true;
+      this.emitHud();
+    }
+    return cloneBag(list);
+  }
+
+  public toggleSprint(): void {
+    this.sprintToggle = !this.sprintToggle;
+    this.audio.playUiTick();
+    this.hudDirty = true;
+    this.emitHud();
+  }
+
+  public setSprint(active: boolean): void {
+    if (this.sprintToggle === active) return;
+    this.sprintToggle = active;
     this.hudDirty = true;
     this.emitHud();
   }
@@ -1500,6 +1679,7 @@ export class SurvivalEngine {
       aimLabel,
       cameraView: this.cameraView,
       flying: this.flying,
+      sprinting: this.sprintToggle,
       mineProgress: this.mineProgress,
       blocksMined: this.blocksMined,
       mobsDefeated: this.mobsDefeated,
@@ -1649,7 +1829,13 @@ export class SurvivalEngine {
       this.lastChunkZ = pcz;
     }
 
-    const maxNew = immediate ? Number.POSITIVE_INFINITY : this.isCompact || this.isTv || this.isSoftwareGl ? 1 : 2;
+    // Throttle multi-chunk streaming slightly at large render distances (5..10) so FPS stays smooth
+    if (!immediate && this.chunkRingComplete === false && !movedChunk && this.streamRadius >= 5) {
+      this.chunkBuildTick = (this.chunkBuildTick + 1) & 1;
+      if (this.chunkBuildTick === 1) return;
+    }
+
+    const maxNew = immediate ? Number.POSITIVE_INFINITY : 1;
     const created = ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, maxNew);
     if (created.length === 0 || immediate) {
       this.chunkRingComplete = true;
@@ -1659,7 +1845,21 @@ export class SurvivalEngine {
       movedChunk || immediate ? evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1) : false;
 
     if (created.length > 0 || removed) {
-      this.syncAllVoxelMeshes();
+      if (removed || immediate) {
+        this.syncAllVoxelMeshes();
+      } else {
+        // Zero-downgrade incremental mesh update: only rebuild voxel types present in newly created chunks
+        const dirtyIds = new Set<number>();
+        for (const chunk of created) {
+          this.rebuildChunkExposed(chunk);
+          for (let v = 1; v < VOXEL_COUNT; v++) {
+            if (!isTorchVoxel(v) && chunk.exposedByVoxel[v].length > 0) {
+              dirtyIds.add(v);
+            }
+          }
+        }
+        this.syncAllVoxelMeshes(dirtyIds);
+      }
       this.rebuildTorches();
       this.spawnMobsForLoadedChunks();
     }
@@ -1732,6 +1932,7 @@ export class SurvivalEngine {
     this.torchWarmIndices = [];
     this.torchSoulIndices = [];
     this.torchRedIndices = [];
+    this.torchOffsets = [];
 
     const list = this.world.torches;
     if (list.length === 0) return;
@@ -1752,10 +1953,13 @@ export class SurvivalEngine {
       let tiltZ = 0;
       let ox = 0;
       let oz = 0;
-      if (isSolidVoxel(getVoxel(this.world, t.x - 1, t.y, t.z))) { tiltZ = -0.28; ox = -0.22; }
-      else if (isSolidVoxel(getVoxel(this.world, t.x + 1, t.y, t.z))) { tiltZ = 0.28; ox = 0.22; }
-      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z - 1))) { tiltX = 0.28; oz = -0.22; }
-      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z + 1))) { tiltX = -0.28; oz = 0.22; }
+      let flameOx = 0;
+      let flameOz = 0;
+      if (isSolidVoxel(getVoxel(this.world, t.x - 1, t.y, t.z))) { tiltZ = -0.28; ox = -0.22; flameOx = -0.14; }
+      else if (isSolidVoxel(getVoxel(this.world, t.x + 1, t.y, t.z))) { tiltZ = 0.28; ox = 0.22; flameOx = 0.14; }
+      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z - 1))) { tiltX = 0.28; oz = -0.22; flameOz = -0.14; }
+      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z + 1))) { tiltX = -0.28; oz = 0.22; flameOz = 0.14; }
+      this.torchOffsets.push({ ox: flameOx, oz: flameOz });
 
       this.dummy.rotation.set(tiltX, 0, tiltZ);
       this.dummy.scale.set(1, 1, 1);
@@ -1804,12 +2008,9 @@ export class SurvivalEngine {
       const i = indices[k];
       const t = list[i];
       if (!t) continue;
-      let ox = 0;
-      let oz = 0;
-      if (isSolidVoxel(getVoxel(this.world, t.x - 1, t.y, t.z))) ox = -0.14;
-      else if (isSolidVoxel(getVoxel(this.world, t.x + 1, t.y, t.z))) ox = 0.14;
-      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z - 1))) oz = -0.14;
-      else if (isSolidVoxel(getVoxel(this.world, t.x, t.y, t.z + 1))) oz = 0.14;
+      const off = this.torchOffsets[i];
+      const ox = off ? off.ox : 0;
+      const oz = off ? off.oz : 0;
       const flick = 0.88 + Math.sin(this.elapsed * 9.5 + i * 2.1) * 0.14;
       this.dummy.rotation.set(0, this.elapsed * 1.4 + i, 0);
       this.dummy.position.set(t.x + 0.5 + ox, t.y + 0.72, t.z + 0.5 + oz);
@@ -2447,6 +2648,18 @@ export class SurvivalEngine {
       const bid = VOXEL_TO_BLOCK[voxel];
       const soundFam = bid ? BLOCK_MAP[bid].sound : 'wood';
       const pHex = voxel === VOXEL_BED ? 0xd9423a : bid ? BLOCK_MAP[bid].particleHex : 0xff9d3b;
+      if (voxel === BLOCK_TO_VOXEL.chest) {
+        const stored = this.playerChests[key];
+        if (stored && stored.length > 0) {
+          let returned = 0;
+          for (const stSlot of stored) {
+            addItemToInventory(this.hotbar, this.bag, stSlot.id, stSlot.count, stSlot.tier);
+            returned += stSlot.count;
+          }
+          this.pushToast(`Đã thu lại ${returned} món đồ từ rương`);
+        }
+        delete this.playerChests[key];
+      }
       this.mutateVoxel(x, y, z, VOXEL_AIR);
       this.audio.playBlock(soundFam, 'break');
       this.spawnParticles(x + 0.5, y + 0.5, z + 0.5, pHex, 11, 3.8);
@@ -2481,11 +2694,25 @@ export class SurvivalEngine {
       const { x, y, z, voxel } = hit;
       if (voxel === BLOCK_TO_VOXEL.chest) {
         const key = editKey(x, y, z);
-        if (this.openedChests.has(key)) {
-          this.pushToast('Rương này đã trống');
+        const isPlayerPlaced =
+          Object.prototype.hasOwnProperty.call(this.playerChests, key) ||
+          this.edits[key] === BLOCK_TO_VOXEL.chest;
+        if (isPlayerPlaced || this.openedChests.has(key)) {
+          if (!this.playerChests[key]) {
+            this.playerChests[key] = [];
+          }
           this.audio.playUiTick();
+          this.callbacks.onOpenChest({
+            key,
+            items: [],
+            autoCollected: false,
+            isStorage: true,
+            isPlayerChest: isPlayerPlaced,
+            storageItems: cloneBag(this.playerChests[key]),
+          });
         } else {
           this.openedChests.add(key);
+          this.playerChests[key] = [];
           const structKind = getChestStructureKind(this.world, x, y, z);
           const loot = generateChestLoot(x * 31 + z * 17 + this.world.config.seed, structKind);
           for (const item of loot) {
@@ -2495,7 +2722,14 @@ export class SurvivalEngine {
           this.audio.playCraft();
           this.spawnParticles(x + 0.5, y + 0.9, z + 0.5, 0xf5c443, 16, 4.0);
           this.pushToast(`Đã tự thu: ${summary}`);
-          this.callbacks.onOpenChest({ key, items: loot, autoCollected: true });
+          this.callbacks.onOpenChest({
+            key,
+            items: loot,
+            autoCollected: true,
+            isStorage: false,
+            isPlayerChest: false,
+            storageItems: [],
+          });
         }
         this.syncViewmodel();
         this.hudDirty = true;
@@ -2580,6 +2814,11 @@ export class SurvivalEngine {
     }
 
     if (this.mutateVoxel(tx, ty, tz, placeV)) {
+      if (heldId === 'chest') {
+        const chestKey = editKey(tx, ty, tz);
+        this.playerChests[chestKey] = [];
+        this.openedChests.add(chestKey);
+      }
       if (this.record.mode === 'survival') {
         held.count -= 1;
         if (held.count <= 0) this.hotbar[this.selectedSlot] = null;
@@ -2591,6 +2830,8 @@ export class SurvivalEngine {
       this.spawnParticles(tx + 0.5, ty + 0.5, tz + 0.5, pHex, 6, 2.2);
       if (isBed) {
         this.pushToast('Đã đặt giường · Chạm vào giường khi tối để ngủ');
+      } else if (heldId === 'chest') {
+        this.pushToast('Đã đặt rương · Chạm vào để cất / lấy đồ');
       }
       this.syncViewmodel();
       this.hudDirty = true;
@@ -3092,12 +3333,20 @@ export class SurvivalEngine {
   private updatePlayer(dt: number): void {
     // Arrow keys: on Smart TV remote, Up/Down walk and Left/Right turn for 1-hand play;
     // on desktop keyboard, WASD walks and Arrows steer the camera.
+    const kb = this.settings.keybinds;
     const lookSpd = 2.1 * this.settings.sensitivity;
-    if (this.keys.has('ArrowLeft')) this.yaw = wrapAngle(this.yaw + lookSpd * dt);
-    if (this.keys.has('ArrowRight')) this.yaw = wrapAngle(this.yaw - lookSpd * dt);
-    if (!this.isTv) {
-      if (this.keys.has('ArrowUp')) this.pitch = clamp(this.pitch + lookSpd * 0.78 * dt, -1.42, 1.42);
-      if (this.keys.has('ArrowDown')) this.pitch = clamp(this.pitch - lookSpd * 0.78 * dt, -1.42, 1.42);
+    const customArrowBound =
+      kb.forward.startsWith('Arrow') ||
+      kb.backward.startsWith('Arrow') ||
+      kb.left.startsWith('Arrow') ||
+      kb.right.startsWith('Arrow');
+    if (!customArrowBound) {
+      if (this.keys.has('ArrowLeft')) this.yaw = wrapAngle(this.yaw + lookSpd * dt);
+      if (this.keys.has('ArrowRight')) this.yaw = wrapAngle(this.yaw - lookSpd * dt);
+      if (!this.isTv) {
+        if (this.keys.has('ArrowUp')) this.pitch = clamp(this.pitch + lookSpd * 0.78 * dt, -1.42, 1.42);
+        if (this.keys.has('ArrowDown')) this.pitch = clamp(this.pitch - lookSpd * 0.78 * dt, -1.42, 1.42);
+      }
     }
     if (this.touchTurnX !== 0) {
       this.yaw = wrapAngle(this.yaw - this.touchTurnX * lookSpd * dt);
@@ -3110,10 +3359,10 @@ export class SurvivalEngine {
 
     let fwd = this.touchMoveY + gp.moveY;
     let strafe = this.touchMoveX + gp.moveX;
-    if (this.keys.has('KeyW') || (this.isTv && this.keys.has('ArrowUp'))) fwd += 1;
-    if (this.keys.has('KeyS') || (this.isTv && this.keys.has('ArrowDown'))) fwd -= 1;
-    if (this.keys.has('KeyD')) strafe += 1;
-    if (this.keys.has('KeyA')) strafe -= 1;
+    if (this.keys.has(kb.forward) || (this.isTv && !customArrowBound && this.keys.has('ArrowUp'))) fwd += 1;
+    if (this.keys.has(kb.backward) || (this.isTv && !customArrowBound && this.keys.has('ArrowDown'))) fwd -= 1;
+    if (this.keys.has(kb.right)) strafe += 1;
+    if (this.keys.has(kb.left)) strafe -= 1;
 
     const len = Math.hypot(fwd, strafe);
     if (len > 1) {
@@ -3121,7 +3370,11 @@ export class SurvivalEngine {
       strafe /= len;
     }
 
-    const sprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint) && fwd > 0.2;
+    const sprintKeyDown =
+      this.keys.has(kb.sprint) ||
+      (kb.sprint === 'ShiftLeft' && this.keys.has('ShiftRight')) ||
+      gp.sprint;
+    const sprint = (sprintKeyDown || this.sprintToggle) && fwd > 0.2;
     const baseSpeed = this.flying ? 10.5 : this.inWater ? 3.4 : sprint ? 7.2 : 5.1;
 
     const fx = -Math.sin(this.yaw);
@@ -3134,7 +3387,7 @@ export class SurvivalEngine {
 
     if (this.flying) {
       let dy = 0;
-      if (this.keys.has('Space')) dy += 7.5 * dt;
+      if (this.keys.has(kb.jump)) dy += 7.5 * dt;
       if (this.keys.has('KeyC') || this.keys.has('ControlLeft')) dy -= 7.5 * dt;
       const res = moveWithCollisions(
         this.world, this.px, this.py, this.pz, dx, dy, dz, 0, PLAYER_HALF_W, PLAYER_HEIGHT, false,
@@ -3158,7 +3411,7 @@ export class SurvivalEngine {
         this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
       }
 
-      if (this.inWater && (this.keys.has('Space') || this.jumpBufferTimer > 0)) {
+      if (this.inWater && (this.keys.has(kb.jump) || this.jumpBufferTimer > 0)) {
         this.vy = 4.6;
         this.jumpBufferTimer = 0;
       } else if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
@@ -3336,12 +3589,18 @@ export class SurvivalEngine {
       FOG_TMP.copy(SKY_DUSK).lerp(SKY_NIGHT, (t - 0.75) / 0.04);
     }
 
-    const activeBiome = getBiomeAtWorld(
-      this.world,
-      this.phase === 'menu' ? this.world.panoramaCenter.x : this.px,
-      this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz,
-    );
-    const biomeCfg = BIOME_SPAWN_CONFIG[activeBiome];
+    const bx = Math.floor((this.phase === 'menu' ? this.world.panoramaCenter.x : this.px) / 4);
+    const bz = Math.floor((this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz) / 4);
+    if (bx !== this.cachedBiomeX || bz !== this.cachedBiomeZ) {
+      this.cachedBiomeX = bx;
+      this.cachedBiomeZ = bz;
+      this.cachedBiomeId = getBiomeAtWorld(
+        this.world,
+        this.phase === 'menu' ? this.world.panoramaCenter.x : this.px,
+        this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz,
+      );
+    }
+    const biomeCfg = BIOME_SPAWN_CONFIG[this.cachedBiomeId];
     if (biomeCfg.fogTintStrength > 0) {
       FOG_BIOME_TMP.setHex(biomeCfg.fogTintHex);
       FOG_TMP.lerp(FOG_BIOME_TMP, biomeCfg.fogTintStrength * (0.45 + dayFactor * 0.55));
@@ -3386,9 +3645,15 @@ export class SurvivalEngine {
     this.hemiLight.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayFactor);
     this.hemiLight.intensity = 0.58 + dayFactor * 1.18;
 
-    // Player cave/torch lantern light (disabled in menu panorama so no invisible glow orb appears)
-    const surf = findSurfaceY(this.world, this.px, this.pz);
-    const underground = this.py < surf - 1.5;
+    // Player cave/torch lantern light (cached surface lookup avoids per-frame column scans)
+    const sxI = Math.floor(this.px);
+    const szI = Math.floor(this.pz);
+    if (sxI !== this.cachedSurfX || szI !== this.cachedSurfZ) {
+      this.cachedSurfX = sxI;
+      this.cachedSurfZ = szI;
+      this.cachedSurfY = findSurfaceY(this.world, this.px, this.pz);
+    }
+    const underground = this.py < this.cachedSurfY - 1.5;
     const holdingTorch = this.hotbar[this.selectedSlot]?.id === 'torch';
     this.playerLight.position.set(this.px, this.py + 1.35, this.pz);
     this.playerLight.intensity =
@@ -3400,7 +3665,7 @@ export class SurvivalEngine {
             ? 2.05
             : (1 - dayFactor) * 1.35 + 0.18;
 
-    // Place up to 3 nearest torch point lights around camera
+    // Place up to 3 nearest torch point lights around camera (throttled & zero-GC)
     const refX = this.camera.position.x;
     const refY = this.camera.position.y;
     const refZ = this.camera.position.z;
@@ -3408,20 +3673,53 @@ export class SurvivalEngine {
     if (torches.length === 0) {
       for (const tl of this.torchLights) tl.intensity = 0;
     } else {
-      const nearest = torches
-        .map((to) => ({
-          to,
-          d2: (to.x + 0.5 - refX) ** 2 + (to.y + 0.7 - refY) ** 2 + (to.z + 0.5 - refZ) ** 2,
-        }))
-        .sort((a, b) => a.d2 - b.d2);
-      for (let i = 0; i < MAX_TORCH_LIGHTS; i++) {
-        const tl = this.torchLights[i];
-        const entry = nearest[i];
-        if (entry && entry.d2 < 360) {
-          tl.position.set(entry.to.x + 0.5, entry.to.y + 0.85, entry.to.z + 0.5);
-          tl.intensity = 1.85 + Math.sin(this.elapsed * 8.4 + i * 2.5) * 0.2;
-        } else {
-          tl.intensity = 0;
+      this.torchLightTimer -= dt;
+      const moved =
+        Math.abs(refX - this.lastTorchCamX) +
+        Math.abs(refY - this.lastTorchCamY) +
+        Math.abs(refZ - this.lastTorchCamZ);
+      if (this.torchLightTimer <= 0 || moved > 0.75 || Number.isNaN(this.lastTorchCamX)) {
+        this.torchLightTimer = 0.18;
+        this.lastTorchCamX = refX;
+        this.lastTorchCamY = refY;
+        this.lastTorchCamZ = refZ;
+        const bestIdx = [-1, -1, -1];
+        const bestD2 = [360, 360, 360];
+        for (let i = 0; i < torches.length; i++) {
+          const to = torches[i];
+          const dx = to.x + 0.5 - refX;
+          const dy = to.y + 0.7 - refY;
+          const dz = to.z + 0.5 - refZ;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 >= bestD2[2]) continue;
+          if (d2 < bestD2[0]) {
+            bestD2[2] = bestD2[1]; bestIdx[2] = bestIdx[1];
+            bestD2[1] = bestD2[0]; bestIdx[1] = bestIdx[0];
+            bestD2[0] = d2; bestIdx[0] = i;
+          } else if (d2 < bestD2[1]) {
+            bestD2[2] = bestD2[1]; bestIdx[2] = bestIdx[1];
+            bestD2[1] = d2; bestIdx[1] = i;
+          } else {
+            bestD2[2] = d2; bestIdx[2] = i;
+          }
+        }
+        for (let i = 0; i < MAX_TORCH_LIGHTS; i++) {
+          const tl = this.torchLights[i];
+          const idx = bestIdx[i];
+          if (idx >= 0) {
+            const to = torches[idx];
+            tl.position.set(to.x + 0.5, to.y + 0.85, to.z + 0.5);
+            tl.intensity = 1.85;
+          } else {
+            tl.intensity = 0;
+          }
+        }
+      } else {
+        for (let i = 0; i < MAX_TORCH_LIGHTS; i++) {
+          const tl = this.torchLights[i];
+          if (tl.intensity > 0) {
+            tl.intensity = 1.85 + Math.sin(this.elapsed * 8.4 + i * 2.5) * 0.2;
+          }
         }
       }
     }
@@ -3560,6 +3858,15 @@ export class SurvivalEngine {
   private tick(): void {
     if (this.disposed || !this.renderer) return;
     const now = performance.now();
+    // Respect user-selectable FPS limit (60 / 90 / 120 FPS) without reducing graphics quality
+    if (!this.isSoftwareGl && this.lastRenderMs > 0) {
+      const minFrameMs = 1000 / Math.max(30, this.settings.fpsLimit || 60);
+      if (now - this.lastRenderMs < minFrameMs - 1.5) {
+        this.scheduleNextFrame();
+        return;
+      }
+    }
+    this.lastRenderMs = now;
     const rawDt = (now - this.lastFrameMs) / 1000;
     this.lastFrameMs = now;
     const dt = this.isSoftwareGl ? Math.min(0.08, Math.max(0.025, rawDt)) : Math.min(0.05, Math.max(0.001, rawDt));
@@ -3679,17 +3986,20 @@ export class SurvivalEngine {
     this.keys.add(code);
 
     if (!isNew) return;
-    if (code === 'Space' || (this.isTv && (code === 'Digit0' || kc === 403))) {
+    const kb = this.settings.keybinds;
+    if (code === kb.jump || (this.isTv && (code === 'Digit0' || kc === 403))) {
       this.triggerJump();
-    } else if (code === 'KeyF' || kc === 404) {
+    } else if (code === kb.use || kc === 404) {
       this.triggerUse();
-    } else if (code === 'KeyV' || kc === 406) {
+    } else if (code === kb.drop) {
+      this.dropHotbarItem(this.selectedSlot, e.shiftKey);
+    } else if (code === kb.camera || kc === 406) {
       this.toggleCameraView();
-    } else if (code === 'KeyE' || kc === 405) {
+    } else if (code === kb.bag || kc === 405) {
       e.preventDefault();
       this.callbacks.onOpenBag('bag');
     } else if (
-      code === 'KeyP' ||
+      code === kb.pause ||
       code === 'Escape' ||
       code === 'Backspace' ||
       e.key === 'GoBack' ||

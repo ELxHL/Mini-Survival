@@ -10,6 +10,7 @@ import {
   Mountain,
   Play,
   Plus,
+  RotateCcw,
   Settings,
   Trash2,
   Volume2,
@@ -18,10 +19,16 @@ import {
 } from 'lucide-react';
 import {
   BIOME_LABELS,
+  DEFAULT_KEYBINDS,
+  formatKeyLabel,
+  KEYBIND_LIST,
   makeRandomSeedText,
   SIZE_LABELS,
+  type DeviceMode,
+  type FpsLimit,
   type GameSettings,
   type GraphicsQuality,
+  type KeybindAction,
   type SavedWorldRecord,
   type TouchMode,
 } from '../game/survivalState';
@@ -648,10 +655,48 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const ref = useRef<HTMLDivElement | null>(null);
-  useTvSpatialNav(ref, true, onClose);
+  const [listeningAction, setListeningAction] = useState<KeybindAction | null>(null);
+  useTvSpatialNav(ref, !listeningAction, onClose);
 
   const set = <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     onChange({ ...settings, [key]: value });
+  };
+
+  useEffect(() => {
+    if (!listeningAction) return;
+    const onCaptureKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const code = e.code || e.key;
+      if (!code || code === 'Escape') {
+        setListeningAction(null);
+        return;
+      }
+      const nextBinds = { ...settings.keybinds };
+      const prevCode = nextBinds[listeningAction];
+      for (const item of KEYBIND_LIST) {
+        if (item.action !== listeningAction && nextBinds[item.action] === code) {
+          nextBinds[item.action] = prevCode;
+        }
+      }
+      nextBinds[listeningAction] = code;
+      onChange({ ...settings, keybinds: nextBinds });
+      setListeningAction(null);
+    };
+    window.addEventListener('keydown', onCaptureKey, true);
+    return () => window.removeEventListener('keydown', onCaptureKey, true);
+  }, [listeningAction, onChange, settings]);
+
+  const applyDeviceMode = (mode: DeviceMode) => {
+    if (mode === 'mobile') {
+      onChange({ ...settings, deviceMode: mode, touchMode: 'on', tvDpad: false, tvScale: false });
+    } else if (mode === 'tv') {
+      onChange({ ...settings, deviceMode: mode, touchMode: 'off', tvDpad: true, tvScale: true });
+    } else if (mode === 'pc') {
+      onChange({ ...settings, deviceMode: mode, touchMode: 'off', tvDpad: false, tvScale: false });
+    } else {
+      onChange({ ...settings, deviceMode: mode, touchMode: 'auto' });
+    }
   };
 
   return (
@@ -661,7 +706,8 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-heading"
-        className="mc-panel rounded-lg w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden"
+        data-testid="settings-modal"
+        className="mc-panel rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#f2e8d2]/14">
           <h2 id="settings-heading" className="font-display text-lg font-bold text-[#faf5e6]">
@@ -678,11 +724,57 @@ export function SettingsModal({
         </div>
 
         <div className="terra-scroll flex-1 overflow-y-auto p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+          {/* Device Mode Preset */}
+          <div className="sm:col-span-2">
+            <span className="block text-xs font-semibold text-[#d9d0bc] mb-1">Chế độ thiết bị</span>
+            <div className="grid grid-cols-4 gap-1.5" data-testid="device-mode-group">
+              {([
+                ['auto', 'Tự động'],
+                ['mobile', 'Điện thoại'],
+                ['tv', 'Tivi'],
+                ['pc', 'PC'],
+              ] as Array<[DeviceMode, string]>).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  aria-pressed={settings.deviceMode === val}
+                  onClick={() => applyDeviceMode(val)}
+                  className={`h-9 px-2 rounded-md text-xs font-bold ${
+                    settings.deviceMode === val ? 'mc-btn-amber' : 'mc-btn'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* FPS Limit */}
+          <div>
+            <span className="block text-xs font-semibold text-[#d9d0bc] mb-1">Giới hạn FPS</span>
+            <div className="grid grid-cols-3 gap-1.5" data-testid="fps-limit-group">
+              {([60, 90, 120] as FpsLimit[]).map((fps) => (
+                <button
+                  key={fps}
+                  type="button"
+                  aria-pressed={settings.fpsLimit === fps}
+                  onClick={() => set('fpsLimit', fps)}
+                  className={`h-9 px-2 rounded-md text-xs font-bold tabular-nums ${
+                    settings.fpsLimit === fps ? 'mc-btn-amber' : 'mc-btn'
+                  }`}
+                >
+                  {fps} FPS
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Graphics Quality */}
           <div>
             <span className="block text-xs font-semibold text-[#d9d0bc] mb-1">Đồ hoạ</span>
             <div className="grid grid-cols-2 gap-1.5">
               {([
-                ['low', 'Nhẹ (iPhone 6s)'],
+                ['low', 'Tiêu chuẩn'],
                 ['high', 'Cao (Bóng đổ)'],
               ] as Array<[GraphicsQuality, string]>).map(([val, label]) => (
                 <button
@@ -697,6 +789,31 @@ export function SettingsModal({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Chunk Load Distance (1 - 10) */}
+          <div className="sm:col-span-2">
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="chunk-slider" className="text-xs font-semibold text-[#d9d0bc]">
+                Khoảng cách tải chunk (giữ nguyên đồ hoạ)
+              </label>
+              <span
+                data-testid="chunk-distance-value"
+                className="text-xs font-mono text-[#f4c14b] tabular-nums"
+              >
+                {settings.chunkDistance} chunk ({settings.chunkDistance * 16}m)
+              </span>
+            </div>
+            <input
+              id="chunk-slider"
+              type="range"
+              min={1}
+              max={10}
+              step={1}
+              value={settings.chunkDistance}
+              onChange={(e) => set('chunkDistance', Number(e.target.value))}
+              className="terra-slider w-full"
+            />
           </div>
 
           <div>
@@ -721,7 +838,7 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="sm:col-span-2">
+          <div>
             <div className="flex items-center justify-between mb-1">
               <label htmlFor="sens-slider" className="text-xs font-semibold text-[#d9d0bc]">
                 Độ nhạy xoay góc nhìn
@@ -795,13 +912,60 @@ export function SettingsModal({
             </span>
           </button>
 
+          {/* Customizable Keyboard Bindings (A-Z, 0-9, Space, Shift, Arrows...) */}
+          <div className="sm:col-span-2 rounded-md bg-[#131814] border border-[#3e463d] p-3">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div>
+                <span className="text-xs font-bold text-[#faf5e6]">Chỉnh nút bàn phím</span>
+                <span className="block text-[11px] text-[#afa794]">
+                  Bấm vào nút cần đổi rồi nhấn phím bất kỳ (A–Z, 0–9, Space, Shift, mũi tên…). Esc để hủy.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setListeningAction(null);
+                  set('keybinds', { ...DEFAULT_KEYBINDS });
+                }}
+                className="mc-btn h-8 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Mặc định</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5" data-testid="keybinds-grid">
+              {KEYBIND_LIST.map(({ action, label }) => {
+                const isListening = listeningAction === action;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    data-testid={`keybind-${action}`}
+                    onClick={() => setListeningAction(isListening ? null : action)}
+                    className={`h-9 px-2.5 rounded-md text-xs font-semibold flex items-center justify-between gap-1.5 ${
+                      isListening ? 'mc-btn-amber' : 'mc-btn'
+                    }`}
+                  >
+                    <span className="truncate">{label}</span>
+                    <span
+                      className={`font-mono font-bold px-1.5 py-0.5 rounded-sm text-[11px] shrink-0 ${
+                        isListening
+                          ? 'bg-[#171a13]/20 text-[#171a13]'
+                          : 'bg-[#0e120f] text-[#f4c14b]'
+                      }`}
+                    >
+                      {isListening ? 'Nhấn…' : formatKeyLabel(settings.keybinds[action])}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="sm:col-span-2 rounded-md bg-[#131814] border border-[#3e463d] p-2.5 text-[11px] text-[#c7bfa9] leading-relaxed">
-            <strong className="text-[#faf5e6]">Điều khiển:</strong> Điện thoại: chạm để đặt/mở/đánh,
-            giữ lâu vào khối để đào, vuốt để xoay · Máy tính: WASD di chuyển, chuột xoay, giữ chuột
-            trái đào, chuột phải/F đặt/mở, E túi đồ, V đổi góc nhìn, 1–9 chọn ô ·{' '}
-            <strong className="text-[#faf5e6]">Remote TV:</strong> ▲ ▼ đi tiến/lùi, ◀ ▶ xoay, bấm OK
-            đặt/mở, giữ OK đào, 0/Đỏ nhảy, Ch± hoặc 1–9 đổi ô, Vàng túi đồ, Back tạm dừng (hoặc bật
-            Nút di chuyển TV 4 nút ở trên để bấm/giữ trực tiếp trên màn hình bằng con trỏ remote).
+            <strong className="text-[#faf5e6]">Gợi ý:</strong> Điện thoại chạm để đặt/mở/đánh, giữ lâu
+            để đào, vuốt để xoay · PC chọn 1–9 đổi ô, cuộn chuột đổi ô, chuột trái giữ để đào, chuột phải
+            đặt/mở · Remote TV: ▲ ▼ đi, ◀ ▶ xoay, OK đặt/mở, giữ OK đào, 0/Đỏ nhảy, Ch± đổi ô, Vàng túi đồ.
           </div>
         </div>
 

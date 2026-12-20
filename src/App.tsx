@@ -25,6 +25,7 @@ import {
   loadSettings,
   makeRandomSeedText,
   pickRandomBiome,
+  resolveDeviceProfile,
   saveSettings,
   saveWorldRecord,
   type ActiveChestModalState,
@@ -89,8 +90,14 @@ export default function App() {
 
   const canFullscreen =
     typeof document !== 'undefined' && Boolean(document.documentElement.requestFullscreen);
+  const deviceProfile = resolveDeviceProfile(settings.deviceMode, isTouchDevice, isTvDevice);
+  const activeIsTv = deviceProfile.isTv;
   const showTouch =
-    settings.touchMode === 'on' ? true : settings.touchMode === 'off' ? false : isTouchDevice;
+    settings.touchMode === 'on'
+      ? true
+      : settings.touchMode === 'off'
+        ? false
+        : deviceProfile.isMobile;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SurvivalEngine | null>(null);
@@ -254,15 +261,16 @@ export default function App() {
     engineRef.current?.updateSettings(next);
   }, []);
 
-  // Global mute toggle (M) & E key to close bag
+  // Global mute toggle (M) & customizable bag key to close bag
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || showSettings) return;
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+      const bagCode = settingsRef.current.keybinds?.bag || 'KeyE';
       if (e.code === 'KeyM') {
         handleUpdateSettings({ ...settingsRef.current, muted: !settingsRef.current.muted });
-      } else if (e.code === 'KeyE' && showBag && screenRef.current === 'playing') {
+      } else if (e.code === bagCode && showBag && screenRef.current === 'playing') {
         e.preventDefault();
         setShowBag(false);
         engineRef.current?.setPhase('playing');
@@ -270,7 +278,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showBag, handleUpdateSettings]);
+  }, [showBag, showSettings, handleUpdateSettings]);
 
   const startWorld = useCallback((record: SavedWorldRecord, reloadIfDifferent = true) => {
     if (document.activeElement instanceof HTMLElement) {
@@ -454,7 +462,7 @@ export default function App() {
       {!webglError && screen === 'title' && !showSettings && !showHtmlModal && (
         <MainMenu
           hasSavedWorld={savedWorlds.length > 0}
-          isTv={isTvDevice}
+          isTv={activeIsTv}
           onQuickPlay={handleQuickPlay}
           onRandomWorld={handleRandomWorld}
           onOpenWorlds={() => {
@@ -505,7 +513,7 @@ export default function App() {
           muted={settings.muted}
           showTouch={showTouch}
           showTvDpad={settings.tvDpad}
-          isTv={isTvDevice}
+          isTv={activeIsTv}
           isFullscreen={isFullscreen}
           canFullscreen={canFullscreen}
           onSelectSlot={(i) => engineRef.current?.selectSlot(i)}
@@ -540,12 +548,31 @@ export default function App() {
           onUse={() => engineRef.current?.triggerUse()}
           onJump={() => engineRef.current?.triggerJump()}
           onToggleFly={() => engineRef.current?.toggleFly()}
+          onToggleSprint={() => engineRef.current?.toggleSprint()}
         />
       )}
 
       {!webglError && screen === 'playing' && chestLoot && (
         <ChestLootModal
           chest={chestLoot}
+          hud={hud}
+          onDeposit={(source, index, all) => {
+            const eng = engineRef.current;
+            if (!eng) return;
+            const nextItems = eng.depositToChest(chestLoot.key, source, index, all);
+            setChestLoot((prev) => (prev ? { ...prev, storageItems: nextItems } : null));
+          }}
+          onWithdraw={(chestIndex, all) => {
+            const eng = engineRef.current;
+            if (!eng) return;
+            const nextItems = eng.withdrawFromChest(chestLoot.key, chestIndex, all);
+            setChestLoot((prev) => (prev ? { ...prev, storageItems: nextItems } : null));
+          }}
+          onSwitchToStorage={() => {
+            setChestLoot((prev) =>
+              prev ? { ...prev, isStorage: true, storageItems: prev.storageItems ?? [] } : null,
+            );
+          }}
           onClose={() => {
             setChestLoot(null);
             persistCurrentWorld();
@@ -562,6 +589,8 @@ export default function App() {
           onSelectSlot={(i) => engineRef.current?.selectSlot(i)}
           onEquipBagItem={(idx) => engineRef.current?.equipBagItem(idx)}
           onEquipCreativeAsset={(id, tier) => engineRef.current?.equipCreativeAsset(id, tier)}
+          onDropHotbarItem={(slotIdx, all) => engineRef.current?.dropHotbarItem(slotIdx, all)}
+          onDropBagItem={(bagIdx, all) => engineRef.current?.dropBagItem(bagIdx, all)}
           onCraft={(key) => {
             engineRef.current?.craftByKey(key);
           }}

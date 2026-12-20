@@ -31,6 +31,9 @@ export interface ActiveChestModalState {
   key: string;
   items: Array<{ id: AssetId; count: number }>;
   autoCollected: boolean;
+  isStorage?: boolean;
+  isPlayerChest?: boolean;
+  storageItems?: InventorySlot[];
 }
 
 export const TOOL_MAX_DURABILITY: Record<ToolTier, number> = {
@@ -90,15 +93,105 @@ export interface SavedWorldRecord {
   bag: InventorySlot[];
   edits: Record<string, number>;
   openedChests: string[];
+  playerChests?: Record<string, InventorySlot[]>;
   furnace?: FurnaceState;
 }
 
 export type GraphicsQuality = 'low' | 'high';
 export type TouchMode = 'auto' | 'on' | 'off';
+export type FpsLimit = 60 | 90 | 120;
+export type DeviceMode = 'auto' | 'mobile' | 'tv' | 'pc';
+
+export type KeybindAction =
+  | 'forward'
+  | 'backward'
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'sprint'
+  | 'use'
+  | 'drop'
+  | 'bag'
+  | 'camera'
+  | 'pause';
+
+export type KeyBindings = Record<KeybindAction, string>;
+
+export const DEFAULT_KEYBINDS: KeyBindings = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  sprint: 'ShiftLeft',
+  use: 'KeyF',
+  drop: 'KeyQ',
+  bag: 'KeyE',
+  camera: 'KeyV',
+  pause: 'KeyP',
+};
+
+export const KEYBIND_LIST: ReadonlyArray<{ action: KeybindAction; label: string }> = [
+  { action: 'forward', label: 'Đi tiến' },
+  { action: 'backward', label: 'Đi lùi' },
+  { action: 'left', label: 'Đi trái' },
+  { action: 'right', label: 'Đi phải' },
+  { action: 'jump', label: 'Nhảy' },
+  { action: 'sprint', label: 'Chạy nhanh' },
+  { action: 'use', label: 'Đặt / Mở' },
+  { action: 'drop', label: 'Vứt đồ' },
+  { action: 'bag', label: 'Túi đồ' },
+  { action: 'camera', label: 'Góc nhìn' },
+  { action: 'pause', label: 'Tạm dừng' },
+];
+
+export function formatKeyLabel(code: string): string {
+  if (!code) return '—';
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3);
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code === 'Space') return 'Space';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
+  if (code === 'ControlLeft' || code === 'ControlRight') return 'Ctrl';
+  if (code === 'AltLeft' || code === 'AltRight') return 'Alt';
+  if (code === 'ArrowUp') return '↑';
+  if (code === 'ArrowDown') return '↓';
+  if (code === 'ArrowLeft') return '←';
+  if (code === 'ArrowRight') return '→';
+  if (code === 'Enter' || code === 'NumpadEnter') return 'Enter';
+  if (code === 'Escape') return 'Esc';
+  if (code === 'Backspace') return 'Back';
+  if (code === 'Tab') return 'Tab';
+  if (code === 'Minus') return '-';
+  if (code === 'Equal') return '=';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
+  if (code === 'Comma') return ',';
+  if (code === 'Period') return '.';
+  if (code === 'Slash') return '/';
+  if (code === 'Semicolon') return ';';
+  if (code === 'Quote') return "'";
+  return code;
+}
+
+export function normalizeKeybinds(raw?: Partial<KeyBindings> | null): KeyBindings {
+  const out: KeyBindings = { ...DEFAULT_KEYBINDS };
+  if (!raw || typeof raw !== 'object') return out;
+  for (const item of KEYBIND_LIST) {
+    const val = raw[item.action];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      out[item.action] = val.trim();
+    }
+  }
+  return out;
+}
 
 export interface GameSettings {
   graphics: GraphicsQuality;
   touchMode: TouchMode;
+  deviceMode: DeviceMode;
+  fpsLimit: FpsLimit;
+  chunkDistance: number; // 1 .. 10
+  keybinds: KeyBindings;
   tvScale: boolean;
   tvDpad: boolean;
   sensitivity: number; // 0.4 .. 2.0
@@ -110,6 +203,10 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   graphics: 'low',
   touchMode: 'auto',
+  deviceMode: 'auto',
+  fpsLimit: 60,
+  chunkDistance: 3,
+  keybinds: { ...DEFAULT_KEYBINDS },
   tvScale: false,
   tvDpad: false,
   sensitivity: 1.0,
@@ -117,6 +214,32 @@ export const DEFAULT_SETTINGS: GameSettings = {
   dayCycle: true,
   muted: false,
 };
+
+export function normalizeFpsLimit(raw: unknown): FpsLimit {
+  const n = Number(raw);
+  if (n === 120) return 120;
+  if (n === 90) return 90;
+  return 60;
+}
+
+export function clampChunkDistance(raw: unknown, fallback = 3): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(1, Math.min(10, n));
+}
+
+export function resolveDeviceProfile(
+  mode: DeviceMode,
+  autoIsTouch: boolean,
+  autoIsTv: boolean,
+): { isTv: boolean; isMobile: boolean; isPc: boolean } {
+  if (mode === 'tv') return { isTv: true, isMobile: false, isPc: false };
+  if (mode === 'mobile') return { isTv: false, isMobile: true, isPc: false };
+  if (mode === 'pc') return { isTv: false, isMobile: false, isPc: true };
+  if (autoIsTv) return { isTv: true, isMobile: false, isPc: false };
+  if (autoIsTouch) return { isTv: false, isMobile: true, isPc: false };
+  return { isTv: false, isMobile: false, isPc: true };
+}
 
 const TV_UA_RE =
   /Tizen|Web0S|webOS|SMART-TV|SmartTV|Smart-TV|Android TV|AndroidTV|GoogleTV|BRAVIA|AFT[A-Z]|HbbTV|NetCast|Viera|Aquos|Philips|Opera TV|Vewd|MiBOX|MiTV|SHIELD|TCL|Hisense|VIDAA|CrKey|Roku|InettvBrowser|Large Screen|Xbox|PlayStation|Nintendo/i;
@@ -435,6 +558,102 @@ export function consumeItemFromInventory(
   return true;
 }
 
+export function addSlotToContainer(list: InventorySlot[], slot: InventorySlot): void {
+  const stackable = !isToolId(slot.id);
+  if (stackable) {
+    for (const existing of list) {
+      if (existing.id === slot.id) {
+        existing.count += slot.count;
+        return;
+      }
+    }
+  }
+  list.push(normalizeSlotDurability({ ...slot }));
+}
+
+export function addSlotToInventory(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  slot: InventorySlot,
+): void {
+  const stackable = !isToolId(slot.id);
+  if (stackable) {
+    addItemToInventory(hotbar, bag, slot.id, slot.count, slot.tier);
+    return;
+  }
+  const copy = normalizeSlotDurability({ ...slot });
+  const emptyIdx = hotbar.findIndex((s) => s === null);
+  if (emptyIdx !== -1) {
+    hotbar[emptyIdx] = copy;
+    return;
+  }
+  bag.push(copy);
+}
+
+export function dropItemFromHotbar(
+  hotbar: Array<InventorySlot | null>,
+  slotIdx: number,
+  amount: 'one' | 'all' = 'one',
+): InventorySlot | null {
+  if (slotIdx < 0 || slotIdx >= hotbar.length) return null;
+  const cur = hotbar[slotIdx];
+  if (!cur) return null;
+  const take = amount === 'all' || isToolId(cur.id) ? cur.count : 1;
+  const dropped: InventorySlot = { ...cur, count: take };
+  cur.count -= take;
+  if (cur.count <= 0) {
+    hotbar[slotIdx] = null;
+  }
+  return dropped;
+}
+
+export function dropItemFromBag(
+  bag: InventorySlot[],
+  bagIdx: number,
+  amount: 'one' | 'all' = 'one',
+): InventorySlot | null {
+  if (bagIdx < 0 || bagIdx >= bag.length) return null;
+  const cur = bag[bagIdx];
+  if (!cur) return null;
+  const take = amount === 'all' || isToolId(cur.id) ? cur.count : 1;
+  const dropped: InventorySlot = { ...cur, count: take };
+  cur.count -= take;
+  if (cur.count <= 0) {
+    bag.splice(bagIdx, 1);
+  }
+  return dropped;
+}
+
+export function depositSlotToChest(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  chestItems: InventorySlot[],
+  source: 'hotbar' | 'bag',
+  index: number,
+  amount: 'one' | 'all' = 'one',
+): InventorySlot | null {
+  const taken =
+    source === 'hotbar'
+      ? dropItemFromHotbar(hotbar, index, amount)
+      : dropItemFromBag(bag, index, amount);
+  if (!taken) return null;
+  addSlotToContainer(chestItems, taken);
+  return taken;
+}
+
+export function withdrawSlotFromChest(
+  hotbar: Array<InventorySlot | null>,
+  bag: InventorySlot[],
+  chestItems: InventorySlot[],
+  chestIndex: number,
+  amount: 'one' | 'all' = 'one',
+): InventorySlot | null {
+  const taken = dropItemFromBag(chestItems, chestIndex, amount);
+  if (!taken) return null;
+  addSlotToInventory(hotbar, bag, taken);
+  return taken;
+}
+
 export function canCraftRecipe(
   recipe: CraftRecipe,
   hotbar: Array<InventorySlot | null>,
@@ -632,6 +851,7 @@ export function createWorldRecord(params: {
     bag: inv.bag,
     edits: {},
     openedChests: [],
+    playerChests: {},
     furnace: createInitialFurnaceState(),
   };
 }
@@ -645,15 +865,26 @@ export function listSavedWorlds(): SavedWorldRecord[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return (parsed as SavedWorldRecord[])
-      .map((w) => ({
-        ...w,
-        biome: w.biome in BIOME_LABELS ? w.biome : 'random',
-        bedSpawn: w.bedSpawn ?? null,
-        hotbar: Array.isArray(w.hotbar)
-          ? w.hotbar.map((s) => (s ? normalizeSlotDurability(s) : null))
-          : [],
-        bag: Array.isArray(w.bag) ? w.bag.map((s) => normalizeSlotDurability(s)) : [],
-      }))
+      .map((w) => {
+        const cleanChests: Record<string, InventorySlot[]> = {};
+        if (w.playerChests && typeof w.playerChests === 'object') {
+          for (const [k, items] of Object.entries(w.playerChests)) {
+            if (Array.isArray(items)) {
+              cleanChests[k] = items.map((s) => normalizeSlotDurability(s));
+            }
+          }
+        }
+        return {
+          ...w,
+          biome: w.biome in BIOME_LABELS ? w.biome : 'random',
+          bedSpawn: w.bedSpawn ?? null,
+          playerChests: cleanChests,
+          hotbar: Array.isArray(w.hotbar)
+            ? w.hotbar.map((s) => (s ? normalizeSlotDurability(s) : null))
+            : [],
+          bag: Array.isArray(w.bag) ? w.bag.map((s) => normalizeSlotDurability(s)) : [],
+        };
+      })
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   } catch {
     return [];
@@ -692,17 +923,35 @@ export function deleteWorldRecord(id: string): SavedWorldRecord[] {
 export function loadSettings(): GameSettings {
   const isTv = detectTvDevice();
   const base: GameSettings = isTv
-    ? { ...DEFAULT_SETTINGS, tvScale: true, tvDpad: true, graphics: 'low' }
-    : { ...DEFAULT_SETTINGS };
+    ? {
+        ...DEFAULT_SETTINGS,
+        tvScale: true,
+        tvDpad: true,
+        graphics: 'low',
+        chunkDistance: 2,
+        keybinds: { ...DEFAULT_KEYBINDS },
+      }
+    : { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
   const st = safeStorage();
   if (!st) return base;
   try {
     const raw = st.getItem(SETTINGS_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const dm: DeviceMode =
+      parsed.deviceMode === 'mobile' ||
+      parsed.deviceMode === 'tv' ||
+      parsed.deviceMode === 'pc' ||
+      parsed.deviceMode === 'auto'
+        ? parsed.deviceMode
+        : 'auto';
     return {
       ...base,
       ...parsed,
+      deviceMode: dm,
+      fpsLimit: normalizeFpsLimit(parsed.fpsLimit ?? base.fpsLimit),
+      chunkDistance: clampChunkDistance(parsed.chunkDistance ?? base.chunkDistance, base.chunkDistance),
+      keybinds: normalizeKeybinds(parsed.keybinds),
       sensitivity: Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity ?? 1.0))),
     };
   } catch {

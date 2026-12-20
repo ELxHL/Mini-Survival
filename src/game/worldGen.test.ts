@@ -23,6 +23,7 @@ import {
   VOXEL_TORCH,
 } from './worldGen';
 import {
+  clampChunkDistance,
   CRAFT_RECIPES,
   craftRecipe,
   createInitialFurnaceState,
@@ -31,11 +32,22 @@ import {
   createWorldRecord,
   countItem,
   damageToolSlot,
+  DEFAULT_KEYBINDS,
+  DEFAULT_SETTINGS,
+  depositSlotToChest,
+  dropItemFromBag,
+  dropItemFromHotbar,
+  formatKeyLabel,
   generateChestLoot,
   getBlockBreakTime,
   isPlaceableItem,
+  normalizeFpsLimit,
+  normalizeKeybinds,
+  resolveDeviceProfile,
   stepFurnace,
   voxelDropItem,
+  withdrawSlotFromChest,
+  type InventorySlot,
 } from './survivalState';
 import {
   BIOME_SPAWN_CONFIG,
@@ -397,3 +409,86 @@ test('v0.2 config, loot tables, bow/shield recipes, and mob restrictions are con
   assert.equal(countItem(inv.hotbar, inv.bag, 'bow'), 1);
   assert.equal(countItem(inv.hotbar, inv.bag, 'shield'), 1);
 });
+
+test('settings helpers clamp FPS (60/90/120), chunk distance (1-10), device mode, and keybinds', () => {
+  assert.equal(DEFAULT_SETTINGS.fpsLimit, 60);
+  assert.equal(normalizeFpsLimit(60), 60);
+  assert.equal(normalizeFpsLimit(90), 90);
+  assert.equal(normalizeFpsLimit(120), 120);
+  assert.equal(normalizeFpsLimit(240), 60);
+
+  assert.equal(clampChunkDistance(0), 1);
+  assert.equal(clampChunkDistance(1), 1);
+  assert.equal(clampChunkDistance(7), 7);
+  assert.equal(clampChunkDistance(10), 10);
+  assert.equal(clampChunkDistance(99), 10);
+  assert.equal(clampChunkDistance(Number.NaN, 3), 3);
+
+  assert.deepEqual(resolveDeviceProfile('tv', false, false), { isTv: true, isMobile: false, isPc: false });
+  assert.deepEqual(resolveDeviceProfile('mobile', false, true), { isTv: false, isMobile: true, isPc: false });
+  assert.deepEqual(resolveDeviceProfile('pc', true, true), { isTv: false, isMobile: false, isPc: true });
+  assert.deepEqual(resolveDeviceProfile('auto', true, false), { isTv: false, isMobile: true, isPc: false });
+
+  assert.equal(formatKeyLabel('KeyW'), 'W');
+  assert.equal(formatKeyLabel('Digit5'), '5');
+  assert.equal(formatKeyLabel('ShiftLeft'), 'Shift');
+  assert.equal(formatKeyLabel('ArrowUp'), '↑');
+  assert.equal(formatKeyLabel('Space'), 'Space');
+
+  const custom = normalizeKeybinds({ forward: 'ArrowUp', drop: 'KeyG' });
+  assert.equal(custom.forward, 'ArrowUp');
+  assert.equal(custom.drop, 'KeyG');
+  assert.equal(custom.left, DEFAULT_KEYBINDS.left);
+});
+
+test('drop item and player chest storage round-trip without free loot or lost durability', () => {
+  const rec = createWorldRecord({
+    name: 'Kho Đồ',
+    seedText: 'chest-1',
+    mode: 'survival',
+    biome: 'plains',
+    size: 'small',
+    caves: true,
+    structures: true,
+  });
+  assert.deepEqual(rec.playerChests, {});
+
+  const inv = createStarterInventory('survival');
+  inv.hotbar[0] = { id: 'oak_plank', count: 5 };
+  inv.bag.push({ id: 'stone', count: 4 });
+  const wornPick = createToolSlot('pickaxe', 'iron');
+  wornPick.durability = 77;
+  inv.bag.push(wornPick);
+
+  const d1 = dropItemFromHotbar(inv.hotbar, 0, 'one');
+  assert.equal(d1?.count, 1);
+  assert.equal(inv.hotbar[0]?.count, 4);
+
+  const d2 = dropItemFromBag(inv.bag, 0, 'one');
+  assert.equal(d2?.id, 'stone');
+  assert.equal(inv.bag[0].count, 3);
+
+  const chest: InventorySlot[] = [];
+  // Deposit 1 plank, then remaining 3 planks (stacks cleanly inside chest)
+  assert.ok(depositSlotToChest(inv.hotbar, inv.bag, chest, 'hotbar', 0, 'one'));
+  assert.ok(depositSlotToChest(inv.hotbar, inv.bag, chest, 'hotbar', 0, 'all'));
+  assert.equal(inv.hotbar[0], null);
+  assert.equal(chest.length, 1);
+  assert.equal(chest[0].count, 4);
+
+  // Deposit worn iron pickaxe and withdraw it back — durability must be preserved
+  assert.ok(depositSlotToChest(inv.hotbar, inv.bag, chest, 'bag', 1, 'all'));
+  assert.equal(chest.length, 2);
+  assert.equal(chest[1].durability, 77);
+
+  assert.ok(withdrawSlotFromChest(inv.hotbar, inv.bag, chest, 1, 'all'));
+  const restored = inv.hotbar.find((s) => s !== null);
+  assert.ok(restored);
+  assert.equal(restored.id, 'pickaxe');
+  assert.equal(restored.durability, 77);
+
+  assert.ok(withdrawSlotFromChest(inv.hotbar, inv.bag, chest, 0, 'all'));
+  assert.equal(chest.length, 0);
+  assert.equal(countItem(inv.hotbar, inv.bag, 'oak_plank'), 4);
+});
+
