@@ -178,7 +178,7 @@ export function MainMenu({
           </h1>
         </div>
         <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#f6e4b8] hud-text-shadow">
-          Sinh tồn 3D · 7 quần xã sinh vật · Map 3.000m ngẫu nhiên
+          Sinh tồn 3D · 11 quần xã sinh vật · Map 3.000m ngẫu nhiên
         </p>
       </header>
 
@@ -539,6 +539,10 @@ export function CreateWorldScreen({
                       'plains',
                       'forest',
                       'birch_forest',
+                      'swamp',
+                      'jungle',
+                      'taiga',
+                      'basalt_highlands',
                       'desert',
                       'mountains',
                       'tundra',
@@ -550,12 +554,12 @@ export function CreateWorldScreen({
                       type="button"
                       aria-pressed={biome === b}
                       onClick={() => setBiome(b)}
-                      className={`px-2 py-1.5 rounded-md text-left flex items-center justify-between gap-1 ${
+                      className={`px-2 py-1 rounded-md text-left flex items-center justify-between gap-1 ${
                         biome === b ? 'mc-btn-amber' : 'mc-btn'
                       }`}
                     >
-                      <span className="text-[11px] sm:text-xs font-bold truncate">{BIOME_LABELS[b].name}</span>
-                      {biome === b && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      <span className="text-[11px] font-bold truncate">{BIOME_LABELS[b].name}</span>
+                      {biome === b && <Check className="w-3 h-3 shrink-0" />}
                     </button>
                   ))}
                 </div>

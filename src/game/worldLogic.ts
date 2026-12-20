@@ -141,7 +141,7 @@ export function createInitialIsland(): WorldGrid {
     }
   }
 
-  // Expose classic dirt, cobblestone, and rich ore veins along the front & right cliff rim
+  // Expose classic dirt, cobblestone, v0.2 blocks, and rich ore veins along the cliff rim
   set(-2, 0, 2, 'dirt');
   set(-1, 0, 3, 'emerald_ore');
   set(0, 0, 3, 'cobblestone');
@@ -152,6 +152,10 @@ export function createInitialIsland(): WorldGrid {
   set(3, 0, -1, 'emerald_ore');
   set(-3, 0, 0, 'coal_ore');
   set(-3, 0, 1, 'emerald_ore');
+  set(0, 0, 2, 'mud');
+  set(1, 0, 2, 'basalt');
+  set(2, 0, 1, 'mossy_stone_brick');
+  set(-1, 0, -3, 'spruce_log');
 
   // Layer 1: lush grass meadow (leaving pond basin & stepped ore ledges open)
   for (let x = -3; x <= 3; x++) {

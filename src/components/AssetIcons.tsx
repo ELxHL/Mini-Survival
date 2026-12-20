@@ -454,6 +454,143 @@ export function AssetIcon({
         </svg>
       );
 
+    case 'basalt':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 3.2 31.2 10.6v14.8L18 32.8 4.8 25.4V10.6Z" fill="#141814" stroke="#141814" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M5.6 11.4 18 18.2v13.6L5.6 24.9Z" fill="#3a3f47" />
+          <path d="M30.4 11.4 18 18.2v13.6l12.4-6.9Z" fill="#262a30" />
+          <path d="M18 4.2 30.4 11.4 18 18.2 5.6 11.4Z" fill="#525964" />
+          <path d="M10 15.5v11M14.5 18v11M22 17v10M26.5 14v11" stroke="#1f2328" strokeWidth="1.2" opacity="0.7" />
+        </svg>
+      );
+
+    case 'mossy_stone_brick':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 3.2 31.2 10.6v14.8L18 32.8 4.8 25.4V10.6Z" fill="#141814" stroke="#141814" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M5.6 11.4 18 18.2v13.6L5.6 24.9Z" fill="#7c8079" />
+          <path d="M30.4 11.4 18 18.2v13.6l12.4-6.9Z" fill="#5b5f59" />
+          <path d="M18 4.2 30.4 11.4 18 18.2 5.6 11.4Z" fill="#92968d" />
+          <path d="M5.6 16.5 18 23.3 30.4 16.5M5.6 21.2 18 28 30.4 21.2" stroke="#3c4239" strokeWidth="1.1" />
+          <circle cx="9.8" cy="18.2" r="2.2" fill="#4f8545" opacity="0.88" />
+          <circle cx="14.5" cy="24.2" r="1.9" fill="#5c964f" opacity="0.88" />
+          <circle cx="24" cy="19.5" r="2.1" fill="#43733a" opacity="0.85" />
+          <circle cx="17.8" cy="10.8" r="2.5" fill="#5c964f" opacity="0.72" />
+        </svg>
+      );
+
+    case 'mud':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 3.2 31.2 10.6v14.8L18 32.8 4.8 25.4V10.6Z" fill="#141814" stroke="#141814" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M5.6 11.4 18 18.2v13.6L5.6 24.9Z" fill="#4e3d32" />
+          <path d="M30.4 11.4 18 18.2v13.6l12.4-6.9Z" fill="#382c24" />
+          <path d="M18 4.2 30.4 11.4 18 18.2 5.6 11.4Z" fill="#5e4b3c" />
+          <ellipse cx="14" cy="10.8" rx="3.2" ry="1.6" fill="#4e7540" opacity="0.78" />
+          <ellipse cx="22.8" cy="12.2" rx="2.8" ry="1.4" fill="#426636" opacity="0.7" />
+          <circle cx="11" cy="22.2" r="1.2" fill="#2d231c" />
+          <circle cx="23.5" cy="24.2" r="1.3" fill="#261d17" />
+        </svg>
+      );
+
+    case 'spruce_log':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 3.2 31.2 10.6v14.8L18 32.8 4.8 25.4V10.6Z" fill="#141814" stroke="#141814" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M5.6 11.4 18 18.2v13.6L5.6 24.9Z" fill="#4d321f" />
+          <path d="M30.4 11.4 18 18.2v13.6l12.4-6.9Z" fill="#362214" />
+          <path d="M18 4.2 30.4 11.4 18 18.2 5.6 11.4Z" fill="#704a30" />
+          <ellipse cx="18" cy="11.2" rx="7.2" ry="4" fill="#9c6c43" stroke="#4f331f" strokeWidth="1" />
+          <ellipse cx="18" cy="11.2" rx="3.6" ry="2" fill="none" stroke="#614026" strokeWidth="0.9" />
+          <path d="M9 15.5v11M13.5 18v11M22.5 18v11M27 15.5v11" stroke="#2a1a10" strokeWidth="1.2" />
+        </svg>
+      );
+
+    case 'spider':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M10 18 4 13M10 20 3.5 21M11 22 5 27M26 18 32 13M26 20 32.5 21M25 22 31 27" stroke="#2a222b" strokeWidth="2.6" strokeLinecap="round" />
+          <ellipse cx="18" cy="14" rx="7" ry="5.5" fill="#2c242e" stroke="#141814" strokeWidth="1.8" />
+          <rect x="11.5" y="16" width="13" height="9" rx="4" fill="#382d3b" stroke="#141814" strokeWidth="1.8" />
+          <circle cx="14.5" cy="20.5" r="1.7" fill="#ff3342" />
+          <circle cx="21.5" cy="20.5" r="1.7" fill="#ff3342" />
+          <circle cx="17" cy="22" r="1.1" fill="#ff6670" />
+          <circle cx="19" cy="22" r="1.1" fill="#ff6670" />
+        </svg>
+      );
+
+    case 'creeper':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <rect x="11" y="21" width="14" height="10" rx="2" fill="#3e9c35" stroke="#141814" strokeWidth="1.7" />
+          <rect x="8.5" y="6.5" width="19" height="16.5" rx="3.4" fill="#52bd48" stroke="#141814" strokeWidth="1.9" />
+          <rect x="11.8" y="11" width="4.4" height="4.2" rx="0.8" fill="#141814" />
+          <rect x="19.8" y="11" width="4.4" height="4.2" rx="0.8" fill="#141814" />
+          <rect x="15.6" y="15" width="4.8" height="4.8" rx="0.7" fill="#141814" />
+          <rect x="13" y="17.8" width="2.8" height="4" rx="0.6" fill="#141814" />
+          <rect x="20.2" y="17.8" width="2.8" height="4" rx="0.6" fill="#141814" />
+        </svg>
+      );
+
+    case 'wraith':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 5c6.2 0 10.5 4.8 10.5 11.5L30 29l-4.5-2.5L22 30.5 18 27l-4 3.5-3.5-4L6 29l1.5-12.5C7.5 9.8 11.8 5 18 5Z" fill="#203047" stroke="#141814" strokeWidth="1.9" strokeLinejoin="round" />
+          <ellipse cx="18" cy="14.5" rx="6.2" ry="5.5" fill="#101824" />
+          <ellipse cx="15.2" cy="14.8" rx="1.9" ry="1.2" fill="#63e2ff" />
+          <ellipse cx="20.8" cy="14.8" rx="1.9" ry="1.2" fill="#63e2ff" />
+          <circle cx="15.2" cy="14.8" r="0.7" fill="#e6fcff" />
+          <circle cx="20.8" cy="14.8" r="0.7" fill="#e6fcff" />
+        </svg>
+      );
+
+    case 'golem':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <rect x="6" y="16" width="24" height="14" rx="3" fill="#6f7572" stroke="#141814" strokeWidth="1.9" />
+          <rect x="11" y="6.5" width="14" height="12" rx="2.8" fill="#7c827f" stroke="#141814" strokeWidth="1.9" />
+          <path d="M11 9.5c2-1.8 12-1.8 14 0v2H11Z" fill="#4f7d48" />
+          <rect x="13.8" y="13" width="3" height="2" rx="0.5" fill="#5bffca" />
+          <rect x="19.2" y="13" width="3" height="2" rx="0.5" fill="#5bffca" />
+          <polygon points="18,19.5 21.5,23 18,26.5 14.5,23" fill="#35db99" stroke="#1a4f38" strokeWidth="1" />
+        </svg>
+      );
+
+    case 'wolf':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <polygon points="10.5,12 8,5 14.5,9.5" fill="#7b858e" stroke="#141814" strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="25.5,12 28,5 21.5,9.5" fill="#7b858e" stroke="#141814" strokeWidth="1.5" strokeLinejoin="round" />
+          <rect x="8.5" y="10.5" width="19" height="17" rx="5.5" fill="#adb5bd" stroke="#141814" strokeWidth="1.9" />
+          <rect x="12.5" y="18.5" width="11" height="7" rx="3" fill="#e9ecef" stroke="#141814" strokeWidth="1.3" />
+          <rect x="16" y="19.8" width="4" height="2.8" rx="1.2" fill="#1b1f24" />
+          <circle cx="13.5" cy="15.2" r="1.4" fill="#14171c" />
+          <circle cx="22.5" cy="15.2" r="1.4" fill="#14171c" />
+          <rect x="10.5" y="27.2" width="15" height="3.2" rx="1.4" fill="#c94234" stroke="#141814" strokeWidth="1.2" />
+        </svg>
+      );
+
+    case 'bow':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M12 6C23 8 27 16 25 29" fill="none" stroke="#141814" strokeWidth="6.2" strokeLinecap="round" />
+          <path d="M12 6C23 8 27 16 25 29" fill="none" stroke="#8f5b2e" strokeWidth="3.6" strokeLinecap="round" />
+          <path d="M12 6 25 29" stroke="#f0e8d4" strokeWidth="1.5" />
+          <path d="M8 28 27 9" stroke="#6e4728" strokeWidth="2.4" strokeLinecap="round" />
+          <polygon points="29,7 22,9.5 26.5,14" fill="#cfd6de" stroke="#141814" strokeWidth="1" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case 'shield':
+      return (
+        <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+          <path d="M18 4 30 8.5v9.8C30 25.5 24.4 30.2 18 32.8 11.6 30.2 6 25.5 6 18.3V8.5Z" fill="#9a6838" stroke="#141814" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M18 4 30 8.5v9.8C30 25.5 24.4 30.2 18 32.8 11.6 30.2 6 25.5 6 18.3V8.5Z" fill="none" stroke="#cfd6de" strokeWidth="2.6" opacity="0.9" />
+          <circle cx="18" cy="17.5" r="3.6" fill="#e6ecf2" stroke="#2c333b" strokeWidth="1.4" />
+        </svg>
+      );
+
     default:
       return isBlockId(id) ? <BlockIcon id={id} className={className} /> : null;
   }

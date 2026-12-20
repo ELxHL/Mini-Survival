@@ -27,8 +27,8 @@ import {
 } from './worldLogic';
 import { generateStandaloneHtml } from './exportHtml';
 
-test('block & unified catalog contain 24 blocks, 8 NPCs, 4 tools (5 tiers), 5 items (41 total)', () => {
-  assert.equal(BLOCK_LIST.length, 24);
+test('block & unified catalog contain 28 blocks, 13 NPCs, 4 tools (5 tiers), 8 items (53 total)', () => {
+  assert.equal(BLOCK_LIST.length, 28);
   assert.deepEqual(
     BLOCK_LIST.slice(0, 4).map((b) => b.id),
     ['grass', 'dirt', 'oak_log', 'leaves'],
@@ -36,22 +36,22 @@ test('block & unified catalog contain 24 blocks, 8 NPCs, 4 tools (5 tiers), 5 it
   assert.deepEqual([...CORE_FOUR_BLOCKS], ['grass', 'dirt', 'oak_log', 'leaves']);
   const ids = new Set(BLOCK_LIST.map((b) => b.id));
   const keys = new Set(BLOCK_LIST.map((b) => b.key));
-  assert.equal(ids.size, 24);
+  assert.equal(ids.size, 28);
   assert.deepEqual(
     [...keys].sort((a, b) => a - b),
-    Array.from({ length: 24 }, (_, i) => i + 1),
+    Array.from({ length: 28 }, (_, i) => i + 1),
   );
   for (const b of BLOCK_LIST) {
     assert.equal(BLOCK_MAP[b.id].name, b.name);
     assert.ok(b.shortName.length > 0);
   }
 
-  assert.equal(NPC_LIST.length, 8);
+  assert.equal(NPC_LIST.length, 13);
   assert.equal(TOOL_LIST.length, 4);
   assert.equal(TOOL_TIERS.length, 5);
-  assert.equal(ITEM_LIST.length, 6);
-  assert.equal(ALL_ASSETS.length, 42);
-  assert.equal(new Set(ALL_ASSETS.map((a) => a.id)).size, 42);
+  assert.equal(ITEM_LIST.length, 8);
+  assert.equal(ALL_ASSETS.length, 53);
+  assert.equal(new Set(ALL_ASSETS.map((a) => a.id)).size, 53);
   assert.equal(getToolDisplayName('pickaxe', 'stone'), 'Cúp Đá');
   assert.equal(getToolDisplayName('axe', 'wood'), 'Rìu Gỗ');
   assert.equal(getToolDisplayName('sword', 'gold'), 'Kiếm Vàng');
@@ -90,7 +90,7 @@ test('getPlacementCoord snaps slanted normals to dominant cardinal axis', () => 
   );
 });
 
-test('createInitialIsland is deterministic, stays in bounds, and includes all 24 block types', () => {
+test('createInitialIsland is deterministic, stays in bounds, and includes all 28 block types', () => {
   const a = createInitialIsland();
   const b = createInitialIsland();
   assert.equal(a.size, b.size);

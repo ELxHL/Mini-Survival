@@ -10,14 +10,19 @@ export type NpcId =
   | 'cow'
   | 'zombie'
   | 'skeleton'
-  | 'slime';
+  | 'slime'
+  | 'spider'
+  | 'creeper'
+  | 'wraith'
+  | 'golem'
+  | 'wolf';
 export type NpcGroup = 'hero' | 'villager' | 'animal' | 'monster';
 export type AnimState = 'idle' | 'walk' | 'action';
 
 export type ToolId = 'pickaxe' | 'axe' | 'sword' | 'shovel';
 export type ToolTier = 'wood' | 'stone' | 'iron' | 'gold' | 'diamond';
 
-export type ItemId = 'torch' | 'apple' | 'potion' | 'compass' | 'bread' | 'bed';
+export type ItemId = 'torch' | 'apple' | 'potion' | 'compass' | 'bread' | 'bed' | 'bow' | 'shield';
 export type EntityId = NpcId | ToolId | ItemId;
 export type AssetId = BlockId | EntityId;
 
@@ -251,6 +256,59 @@ export const NPC_LIST: readonly AssetDef[] = [
     layersNote: 'Vỏ thạch trong suốt · Lõi nhân & bọt khí · Đôi mắt bóng sáng',
     accentHex: '#5fd45b',
   },
+  {
+    id: 'spider',
+    category: 'npc',
+    group: 'monster',
+    key: 9,
+    name: 'Nhện Hang',
+    shortName: 'Nhện',
+    materialNote: 'Thân thấp đen ánh tím, 8 chân khớp nhanh nhẹn & mắt đỏ rực trong bóng tối',
+    layersNote: 'Đầu bụng bóng · Bốn cặp chân khớp · Cụm mắt đỏ phát sáng',
+    accentHex: '#b33b42',
+  },
+  {
+    id: 'creeper',
+    category: 'npc',
+    group: 'monster',
+    name: 'Creeper',
+    shortName: 'Creeper',
+    materialNote: 'Thân xanh rêu lốm đốm, áp sát sẽ nhấp nháy phình to rồi phát nổ',
+    layersNote: 'Đầu nét buồn · Thân cao 4 chân · Hiệu ứng chớp trắng khi kích nổ',
+    accentHex: '#50b848',
+  },
+  {
+    id: 'wraith',
+    category: 'npc',
+    group: 'monster',
+    name: 'Bóng Ma',
+    shortName: 'Bóng ma',
+    materialNote: 'Lơ lửng chậm rãi trong đêm tối, áo choàng rách sẫm & đôi mắt xanh ma mị',
+    layersNote: 'Mũ trùm rách · Đuôi khói bay · Đôi mắt phát sáng xanh lam',
+    accentHex: '#5bc7f2',
+  },
+  {
+    id: 'golem',
+    category: 'npc',
+    group: 'monster',
+    key: 10,
+    name: 'Golem Đá',
+    shortName: 'Golem',
+    materialNote: 'Mini-Boss trấn giữ Ngục Tối & Đền Rừng Cổ, thân đá rêu khổng lồ & lõi ngọc phát sáng',
+    layersNote: 'Vai đá rêu rộng · Lõi tinh thể ngọc · Hai tay nặng nện đất',
+    accentHex: '#35db99',
+  },
+  {
+    id: 'wolf',
+    category: 'npc',
+    group: 'animal',
+    key: 11,
+    name: 'Sói Hoang',
+    shortName: 'Sói',
+    materialNote: 'Sinh vật trung lập ở Rừng Thông & Rừng Sồi — cho ăn táo/bánh mì để đi theo hỗ trợ',
+    layersNote: 'Bộ lông xám bạc · Tai nhọn & mõm · Đuôi xù chuyển động',
+    accentHex: '#a9b4bd',
+  },
 ];
 
 export const TOOL_LIST: readonly AssetDef[] = [
@@ -357,6 +415,26 @@ export const ITEM_LIST: readonly AssetDef[] = [
     layersNote: 'Khung gỗ sồi · Nệm & chăn len đỏ · Gối bông trắng',
     accentHex: '#d9423a',
   },
+  {
+    id: 'bow',
+    category: 'item',
+    key: 7,
+    name: 'Cung Tên',
+    shortName: 'Cung',
+    materialNote: 'Cung gỗ sồi uốn cong & dây căng bắn tên tầm xa chống Creeper và quái nhanh',
+    layersNote: 'Thân cung cong gỗ sồi · Bọc da cầm tay · Dây cung & mũi tên',
+    accentHex: '#c48f50',
+  },
+  {
+    id: 'shield',
+    category: 'item',
+    key: 8,
+    name: 'Khiên Cơ Bản',
+    shortName: 'Khiên',
+    materialNote: 'Khiên gỗ viền sắt giảm sát thương cận chiến & chống sốc vụ nổ Creeper',
+    layersNote: 'Tấm gỗ sồi dày · Viền thép rèn · Chốt tròn đồng tâm',
+    accentHex: '#8d99a6',
+  },
 ];
 
 export const ALL_ASSETS: readonly AssetDef[] = [
@@ -413,7 +491,12 @@ export function isNpcId(id: string): id is NpcId {
     id === 'cow' ||
     id === 'zombie' ||
     id === 'skeleton' ||
-    id === 'slime'
+    id === 'slime' ||
+    id === 'spider' ||
+    id === 'creeper' ||
+    id === 'wraith' ||
+    id === 'golem' ||
+    id === 'wolf'
   );
 }
 
@@ -430,6 +513,8 @@ export function isEntityId(id: string): id is EntityId {
     id === 'potion' ||
     id === 'compass' ||
     id === 'bread' ||
-    id === 'bed'
+    id === 'bed' ||
+    id === 'bow' ||
+    id === 'shield'
   );
 }

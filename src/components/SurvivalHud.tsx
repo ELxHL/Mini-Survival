@@ -332,7 +332,11 @@ export function SurvivalHud({
             touchMoved.current = false;
             touchHoldActive.current = false;
             try {
+              try {
               e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore browsers without pointer capture
+            }
             } catch {
               // Ignore browsers without pointer capture
             }

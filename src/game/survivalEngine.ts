@@ -46,6 +46,13 @@ import {
 } from './survivalState';
 import { createTextureLibrary, type TextureLibrary } from './textures';
 import {
+  BIOME_SPAWN_CONFIG,
+  CREEPER_CONFIG,
+  EQUIPMENT_STATS,
+  MOB_STATS,
+  pickWeightedMob,
+} from './v02Config';
+import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
   CHUNK_SIZE,
@@ -58,11 +65,13 @@ import {
   findSurfaceY,
   generateWorld,
   getBiomeAtWorld,
+  getChestStructureKind,
   getVoxel,
   inWorldBounds,
   isBreakableVoxel,
   isNaturalGroundVoxel,
   isSolidVoxel,
+  isTorchVoxel,
   isVoxelExposed,
   localIndex,
   moveWithCollisions,
@@ -73,6 +82,8 @@ import {
   VOXEL_BED,
   VOXEL_BEDROCK,
   VOXEL_COUNT,
+  VOXEL_RED_TORCH,
+  VOXEL_SOUL_TORCH,
   VOXEL_TO_BLOCK,
   VOXEL_TORCH,
   VOXEL_WATER,
@@ -163,6 +174,8 @@ interface MobActor {
   alive: boolean;
   animOffset: number;
   strafeDir: 1 | -1;
+  creeperFuse?: number;
+  tamed?: boolean;
 }
 
 interface ArrowProjectile {
@@ -175,6 +188,8 @@ interface ArrowProjectile {
   vz: number;
   life: number;
   active: boolean;
+  fromPlayer: boolean;
+  damage: number;
 }
 
 interface Particle {
@@ -221,6 +236,7 @@ const CLOUD_DAY = new THREE.Color(0xffffff);
 const CLOUD_TWILIGHT = new THREE.Color(0xffe0c4);
 const CLOUD_NIGHT = new THREE.Color(0x546c8a);
 const FOG_TMP = new THREE.Color();
+const FOG_BIOME_TMP = new THREE.Color();
 const SUN_DAY = new THREE.Color(0xfff8e6);
 const SUN_DAWN = new THREE.Color(0xffc992);
 const SUN_MOON = new THREE.Color(0xaecbff);
@@ -429,6 +445,13 @@ export class SurvivalEngine {
   private torchCoalMesh: THREE.InstancedMesh | null = null;
   private torchFlameOuterMesh: THREE.InstancedMesh | null = null;
   private torchFlameInnerMesh: THREE.InstancedMesh | null = null;
+  private torchSoulOuterMesh: THREE.InstancedMesh | null = null;
+  private torchSoulInnerMesh: THREE.InstancedMesh | null = null;
+  private torchRedOuterMesh: THREE.InstancedMesh | null = null;
+  private torchRedInnerMesh: THREE.InstancedMesh | null = null;
+  private torchWarmIndices: number[] = [];
+  private torchSoulIndices: number[] = [];
+  private torchRedIndices: number[] = [];
 
   private cloudGeo = new THREE.BoxGeometry(1, 1, 1);
   private cloudMesh: THREE.InstancedMesh | null = null;
@@ -493,10 +516,11 @@ export class SurvivalEngine {
 
   // Player physics
   private px = 0.5;
-  private py = 14;
+  private py = 31;
   private pz = 0.5;
   private vy = 0;
   private yaw = 0.08;
+  private bowCooldown = 0;
   private pitch = -0.05;
   private stepSmoothY = 0;
   private bedSpawn: { x: number; y: number; z: number } | null = null;
@@ -745,7 +769,7 @@ export class SurvivalEngine {
       g.add(shaft, tip);
       g.visible = false;
       this.arrowGroup.add(g);
-      this.arrows.push({ mesh: g, x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, life: 0, active: false });
+      this.arrows.push({ mesh: g, x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, life: 0, active: false, fromPlayer: false, damage: 2 });
     }
 
     // Shared soft radial contact shadow disc for 3P player & mobs (grounds actors without GPU shadow maps)
@@ -848,7 +872,7 @@ export class SurvivalEngine {
       }
       this.world.panoramaCenter = {
         x: this.px,
-        y: Math.max(11, this.py + 0.5),
+        y: Math.max(this.world.waterLevel + 1, this.py + 0.5),
         z: this.pz,
       };
     } else {
@@ -1272,28 +1296,53 @@ export class SurvivalEngine {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
 
-    // 1. Direct tap on mob → attack!
+    // 1. Direct tap on mob → feed wolf if holding apple/bread, otherwise attack!
     const tappedMob = this.findMobAtScreen(clientX, clientY);
-    if (tappedMob && this.attackCooldown <= 0) {
+    if (tappedMob) {
       const held = this.hotbar[this.selectedSlot];
-      const dmg = getAttackDamage(held);
-      this.swingTimer = 0.28;
-      this.attackCooldown = 0.34;
-      this.hitstopTimer = 0.032;
-      this.damageMob(tappedMob, dmg, tappedMob.x - this.px, tappedMob.z - this.pz);
-      this.consumeToolDurability(1);
+      if (
+        tappedMob.id === 'wolf' &&
+        !tappedMob.tamed &&
+        held &&
+        (held.id === 'apple' || held.id === 'bread')
+      ) {
+        this.tameWolf(tappedMob, held);
+        return;
+      }
+      if (this.attackCooldown <= 0) {
+        const dmg = getAttackDamage(held);
+        this.swingTimer = 0.28;
+        this.attackCooldown = 0.34;
+        this.hitstopTimer = 0.032;
+        this.damageMob(tappedMob, dmg, tappedMob.x - this.px, tappedMob.z - this.pz);
+        this.consumeToolDurability(1);
+        return;
+      }
+    }
+
+    // 2. If holding bow and aiming past close functional blocks, shoot arrow!
+    const heldNow = this.hotbar[this.selectedSlot];
+    const hit = this.raycastFromScreen(clientX, clientY);
+    const isFunctionalBlock =
+      hit &&
+      (hit.voxel === BLOCK_TO_VOXEL.chest ||
+        hit.voxel === BLOCK_TO_VOXEL.crafting_table ||
+        hit.voxel === BLOCK_TO_VOXEL.furnace ||
+        hit.voxel === VOXEL_BED ||
+        hit.voxel === BLOCK_TO_VOXEL.tnt);
+    if (heldNow && heldNow.id === 'bow' && !isFunctionalBlock) {
+      this.firePlayerArrow(clientX, clientY);
       return;
     }
 
-    // 2. Direct raycast hit from exact tap coordinate
-    const hit = this.raycastFromScreen(clientX, clientY);
+    // 3. Direct raycast hit from exact tap coordinate
     if (hit) {
       this.aimHit = hit;
       this.performUseOrPlace(hit);
       return;
     }
 
-    // 3. Fallback: eat/drink if holding food
+    // 4. Fallback: eat/drink if holding food
     this.performUseOrPlace(null);
   }
 
@@ -1381,6 +1430,8 @@ export class SurvivalEngine {
     let aimLabel = '';
     if (this.aimHit) {
       if (this.aimHit.voxel === VOXEL_TORCH) aimLabel = 'Đuốc Sáng';
+      else if (this.aimHit.voxel === VOXEL_SOUL_TORCH) aimLabel = 'Đuốc Linh Hồn';
+      else if (this.aimHit.voxel === VOXEL_RED_TORCH) aimLabel = 'Đuốc Hầm Ngục';
       else if (this.aimHit.voxel === VOXEL_BED) {
         aimLabel = isNightTime(this.timeOfDay) ? 'Giường Ngủ (Ngủ)' : 'Giường Ngủ (Lưu hồi sinh)';
       } else if (this.aimHit.voxel === VOXEL_BEDROCK) aimLabel = 'Đá Nền';
@@ -1485,7 +1536,7 @@ export class SurvivalEngine {
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
           const idx = localIndex(lx, y, lz);
           const v = data[idx];
-          if (v !== VOXEL_AIR && v !== VOXEL_TORCH && isVoxelExposed(this.world, baseWx + lx, y, wz)) {
+          if (v !== VOXEL_AIR && !isTorchVoxel(v) && isVoxelExposed(this.world, baseWx + lx, y, wz)) {
             buckets[v].push(idx);
           }
         }
@@ -1503,14 +1554,14 @@ export class SurvivalEngine {
     }
     if (onlyIds) {
       for (const v of onlyIds) {
-        if (v >= 1 && v < VOXEL_COUNT && v !== VOXEL_TORCH) {
+        if (v >= 1 && v < VOXEL_COUNT && !isTorchVoxel(v)) {
           this.rebuildVoxelMesh(v);
         }
       }
       return;
     }
     for (let v = 1; v < VOXEL_COUNT; v++) {
-      if (v === VOXEL_TORCH) continue;
+      if (isTorchVoxel(v)) continue;
       this.rebuildVoxelMesh(v);
     }
   }
@@ -1620,11 +1671,11 @@ export class SurvivalEngine {
     if (prevV === nextV) return false;
 
     const dirtyIds = new Set<number>();
-    if (prevV !== VOXEL_AIR && prevV !== VOXEL_TORCH) dirtyIds.add(prevV);
-    if (nextV !== VOXEL_AIR && nextV !== VOXEL_TORCH) dirtyIds.add(nextV);
+    if (prevV !== VOXEL_AIR && !isTorchVoxel(prevV)) dirtyIds.add(prevV);
+    if (nextV !== VOXEL_AIR && !isTorchVoxel(nextV)) dirtyIds.add(nextV);
     for (const [dx, dy, dz] of NEIGHBOR_DIRS) {
       const nv = getVoxel(this.world, x + dx, y + dy, z + dz);
-      if (nv !== VOXEL_AIR && nv !== VOXEL_TORCH) dirtyIds.add(nv);
+      if (nv !== VOXEL_AIR && !isTorchVoxel(nv)) dirtyIds.add(nv);
     }
 
     setVoxel(this.world, x, y, z, nextV);
@@ -1645,9 +1696,9 @@ export class SurvivalEngine {
     }
 
     this.syncAllVoxelMeshes(dirtyIds);
-    if (prevV === VOXEL_TORCH || nextV === VOXEL_TORCH || prevV === BLOCK_TO_VOXEL.chest || nextV === BLOCK_TO_VOXEL.chest) {
+    if (isTorchVoxel(prevV) || isTorchVoxel(nextV) || prevV === BLOCK_TO_VOXEL.chest || nextV === BLOCK_TO_VOXEL.chest) {
       rebuildTorchAndChestLists(this.world);
-      if (prevV === VOXEL_TORCH || nextV === VOXEL_TORCH) {
+      if (isTorchVoxel(prevV) || isTorchVoxel(nextV)) {
         this.rebuildTorches();
       }
     }
@@ -1666,24 +1717,37 @@ export class SurvivalEngine {
     disposeMesh(this.torchCoalMesh);
     disposeMesh(this.torchFlameOuterMesh);
     disposeMesh(this.torchFlameInnerMesh);
+    disposeMesh(this.torchSoulOuterMesh);
+    disposeMesh(this.torchSoulInnerMesh);
+    disposeMesh(this.torchRedOuterMesh);
+    disposeMesh(this.torchRedInnerMesh);
     this.torchStickMesh = null;
     this.torchCoalMesh = null;
     this.torchFlameOuterMesh = null;
     this.torchFlameInnerMesh = null;
+    this.torchSoulOuterMesh = null;
+    this.torchSoulInnerMesh = null;
+    this.torchRedOuterMesh = null;
+    this.torchRedInnerMesh = null;
+    this.torchWarmIndices = [];
+    this.torchSoulIndices = [];
+    this.torchRedIndices = [];
 
     const list = this.world.torches;
     if (list.length === 0) return;
 
     this.torchStickMesh = new THREE.InstancedMesh(this.torchStickGeo, this.worldMats.torchWood, list.length);
     this.torchCoalMesh = new THREE.InstancedMesh(this.torchCoalGeo, this.worldMats.torchCoal, list.length);
-    this.torchFlameOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.torchFlameOuter, list.length);
-    this.torchFlameInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.torchFlameInner, list.length);
 
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
+      const tv = getVoxel(this.world, t.x, t.y, t.z);
+      if (tv === VOXEL_SOUL_TORCH) this.torchSoulIndices.push(i);
+      else if (tv === VOXEL_RED_TORCH) this.torchRedIndices.push(i);
+      else this.torchWarmIndices.push(i);
+
       const cx = t.x + 0.5;
       const cz = t.z + 0.5;
-      // Subtle tilt away from adjacent wall if mounted beside one
       let tiltX = 0;
       let tiltZ = 0;
       let ox = 0;
@@ -1704,7 +1768,24 @@ export class SurvivalEngine {
       this.torchCoalMesh.setMatrixAt(i, this.dummy.matrix);
     }
 
-    for (const m of [this.torchStickMesh, this.torchCoalMesh, this.torchFlameOuterMesh, this.torchFlameInnerMesh]) {
+    const activeMeshes: THREE.InstancedMesh[] = [this.torchStickMesh, this.torchCoalMesh];
+    if (this.torchWarmIndices.length > 0) {
+      this.torchFlameOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.torchFlameOuter, this.torchWarmIndices.length);
+      this.torchFlameInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.torchFlameInner, this.torchWarmIndices.length);
+      activeMeshes.push(this.torchFlameOuterMesh, this.torchFlameInnerMesh);
+    }
+    if (this.torchSoulIndices.length > 0) {
+      this.torchSoulOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.soulTorchFlameOuter, this.torchSoulIndices.length);
+      this.torchSoulInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.soulTorchFlameInner, this.torchSoulIndices.length);
+      activeMeshes.push(this.torchSoulOuterMesh, this.torchSoulInnerMesh);
+    }
+    if (this.torchRedIndices.length > 0) {
+      this.torchRedOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.redTorchFlameOuter, this.torchRedIndices.length);
+      this.torchRedInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.redTorchFlameInner, this.torchRedIndices.length);
+      activeMeshes.push(this.torchRedOuterMesh, this.torchRedInnerMesh);
+    }
+
+    for (const m of activeMeshes) {
       m.frustumCulled = false;
       m.instanceMatrix.needsUpdate = true;
       this.worldGroup.add(m);
@@ -1712,11 +1793,17 @@ export class SurvivalEngine {
     this.animateTorchFlames();
   }
 
-  private animateTorchFlames(): void {
-    if (!this.torchFlameOuterMesh || !this.torchFlameInnerMesh) return;
+  private animateFlamePair(
+    indices: number[],
+    outer: THREE.InstancedMesh | null,
+    inner: THREE.InstancedMesh | null,
+  ): void {
+    if (!outer || !inner || indices.length === 0) return;
     const list = this.world.torches;
-    for (let i = 0; i < list.length; i++) {
+    for (let k = 0; k < indices.length; k++) {
+      const i = indices[k];
       const t = list[i];
+      if (!t) continue;
       let ox = 0;
       let oz = 0;
       if (isSolidVoxel(getVoxel(this.world, t.x - 1, t.y, t.z))) ox = -0.14;
@@ -1728,15 +1815,21 @@ export class SurvivalEngine {
       this.dummy.position.set(t.x + 0.5 + ox, t.y + 0.72, t.z + 0.5 + oz);
       this.dummy.scale.set(0.95, flick, 0.95);
       this.dummy.updateMatrix();
-      this.torchFlameOuterMesh.setMatrixAt(i, this.dummy.matrix);
+      outer.setMatrixAt(k, this.dummy.matrix);
 
       this.dummy.position.set(t.x + 0.5 + ox, t.y + 0.69, t.z + 0.5 + oz);
       this.dummy.scale.set(0.9, flick * 1.08, 0.9);
       this.dummy.updateMatrix();
-      this.torchFlameInnerMesh.setMatrixAt(i, this.dummy.matrix);
+      inner.setMatrixAt(k, this.dummy.matrix);
     }
-    this.torchFlameOuterMesh.instanceMatrix.needsUpdate = true;
-    this.torchFlameInnerMesh.instanceMatrix.needsUpdate = true;
+    outer.instanceMatrix.needsUpdate = true;
+    inner.instanceMatrix.needsUpdate = true;
+  }
+
+  private animateTorchFlames(): void {
+    this.animateFlamePair(this.torchWarmIndices, this.torchFlameOuterMesh, this.torchFlameInnerMesh);
+    this.animateFlamePair(this.torchSoulIndices, this.torchSoulOuterMesh, this.torchSoulInnerMesh);
+    this.animateFlamePair(this.torchRedIndices, this.torchRedOuterMesh, this.torchRedInnerMesh);
   }
 
   private rebuildOceanBorder(): void {
@@ -1799,17 +1892,8 @@ export class SurvivalEngine {
   // ===========================================================================
   private spawnMobFromDef(sp: WorldMobSpawn): void {
     if (!this.entityRes) return;
-    const specs: Record<NpcId, { scale: number; hp: number; halfW: number; h: number }> = {
-      player: { scale: 1.28, hp: 20, halfW: 0.3, h: 1.7 },
-      villager: { scale: 1.22, hp: 16, halfW: 0.3, h: 1.7 },
-      sheep: { scale: 1.08, hp: 8, halfW: 0.38, h: 1.0 },
-      pig: { scale: 1.02, hp: 8, halfW: 0.4, h: 0.9 },
-      cow: { scale: 1.18, hp: 10, halfW: 0.46, h: 1.25 },
-      zombie: { scale: 1.26, hp: 14, halfW: 0.32, h: 1.72 },
-      skeleton: { scale: 1.26, hp: 12, halfW: 0.3, h: 1.72 },
-      slime: { scale: 1.05, hp: 10, halfW: 0.42, h: 0.92 },
-    };
-    const spec = specs[sp.id];
+    const stat = MOB_STATS[sp.id];
+    const spec = { scale: stat.scale, hp: stat.hp, halfW: stat.halfW, h: stat.h };
     const ix = Math.floor(sp.x);
     const iz = Math.floor(sp.z);
     let sy = sp.y;
@@ -1940,14 +2024,10 @@ export class SurvivalEngine {
       // STRICT LIGHT-LEVEL RULE: Hostiles ONLY spawn where effective light level === 0!
       if (computeLightLevel(this.world, ix, sy + 1, iz, nightNow) !== 0) continue;
 
-      const pickPool: NpcId[] = ['zombie', 'skeleton', 'slime'];
-      const id = pickPool[Math.floor(Math.random() * pickPool.length)];
-      const spec =
-        id === 'zombie'
-          ? { scale: 1.26, hp: 14, halfW: 0.32, h: 1.72 }
-          : id === 'skeleton'
-            ? { scale: 1.26, hp: 12, halfW: 0.3, h: 1.72 }
-            : { scale: 1.05, hp: 10, halfW: 0.42, h: 0.92 };
+      const biome = getBiomeAtWorld(this.world, ix, iz);
+      const id = pickWeightedMob(BIOME_SPAWN_CONFIG[biome].nightMobWeights, Math.random());
+      const stat = MOB_STATS[id];
+      const spec = { scale: stat.scale, hp: stat.hp, halfW: stat.halfW, h: stat.h };
 
       const mesh = createEntityGroup(id, this.entityRes, 'diamond');
       mesh.scale.setScalar(spec.scale);
@@ -2052,6 +2132,14 @@ export class SurvivalEngine {
         g.scale.setScalar(0.26);
         g.position.set(0.0, -0.13, 0.0);
         g.rotation.set(0.12, -1.02, -0.18);
+      } else if (slot.id === 'bow') {
+        g.scale.setScalar(0.32);
+        g.position.set(0.02, -0.08, -0.04);
+        g.rotation.set(0.08, -0.42, 0.14);
+      } else if (slot.id === 'shield') {
+        g.scale.setScalar(0.34);
+        g.position.set(-0.04, -0.06, -0.02);
+        g.rotation.set(0.08, 0.25, 0.0);
       } else {
         g.scale.setScalar(0.24);
         g.position.set(0.0, -0.09, 0.0);
@@ -2121,28 +2209,46 @@ export class SurvivalEngine {
     if (any) this.particleMesh.instanceMatrix.needsUpdate = true;
   }
 
-  private explodeAt(cx: number, cy: number, cz: number): void {
-    const r = 2.8;
+  private explodeAt(
+    cx: number,
+    cy: number,
+    cz: number,
+    opts?: { radius?: number; maxBlocksBroken?: number; maxDmg?: number; label?: string; protectContainers?: boolean },
+  ): void {
+    const r = opts?.radius ?? 2.8;
+    const maxBlocks = opts?.maxBlocksBroken ?? 64;
+    const maxDmg = opts?.maxDmg ?? 9;
+    const protectContainers = opts?.protectContainers ?? false;
     const ir = Math.ceil(r);
+    const chestV = BLOCK_TO_VOXEL.chest;
+    const candidates: Array<{ bx: number; by: number; bz: number; d: number }> = [];
     for (let dy = -ir; dy <= ir; dy++) {
       for (let dz = -ir; dz <= ir; dz++) {
         for (let dx = -ir; dx <= ir; dx++) {
-          if (Math.hypot(dx, dy, dz) > r) continue;
+          const d = Math.hypot(dx, dy, dz);
+          if (d > r) continue;
           const bx = cx + dx;
           const by = cy + dy;
           const bz = cz + dz;
           const v = getVoxel(this.world, bx, by, bz);
-          if (isBreakableVoxel(v)) {
-            this.mutateVoxel(bx, by, bz, VOXEL_AIR);
-          }
+          if (!isBreakableVoxel(v)) continue;
+          if (protectContainers && (v === chestV || v === VOXEL_BED || v === VOXEL_BEDROCK)) continue;
+          candidates.push({ bx, by, bz, d });
         }
       }
     }
+    candidates.sort((a, b) => a.d - b.d);
+    let broken = 0;
+    for (const c of candidates) {
+      if (broken >= maxBlocks) break;
+      if (this.mutateVoxel(c.bx, c.by, c.bz, VOXEL_AIR)) broken++;
+    }
+
     this.spawnParticles(cx + 0.5, cy + 0.5, cz + 0.5, 0xff7a22, 18, 7.2);
     this.spawnParticles(cx + 0.5, cy + 0.5, cz + 0.5, 0xffe484, 12, 5.5);
     this.audio.playExplosion();
     this.trauma = Math.min(1, this.trauma + 0.68);
-    this.pushToast('Bùm! Đã kích nổ TNT');
+    this.pushToast(opts?.label ?? 'Bùm! Đã kích nổ TNT');
 
     for (const m of this.mobs) {
       if (!m.alive) continue;
@@ -2154,8 +2260,9 @@ export class SurvivalEngine {
 
     if (this.record.mode === 'survival') {
       const pd = Math.hypot(this.px - (cx + 0.5), this.py - (cy + 0.5), this.pz - (cz + 0.5));
-      if (pd < 4.0) {
-        this.damagePlayer(Math.min(8, Math.round(9 * (1 - pd / 4.4))));
+      if (pd < r + 1.5) {
+        const raw = Math.max(1, Math.min(maxDmg, Math.round((maxDmg + 1) * (1 - pd / (r + 1.9)))));
+        this.damagePlayer(raw, true);
       }
     }
   }
@@ -2207,11 +2314,12 @@ export class SurvivalEngine {
   private damageMob(mob: MobActor, amount: number, kx: number, kz: number): void {
     mob.hp -= amount;
     mob.hitFlash = 0.16;
-    mob.aggro = mob.hostile;
+    if (mob.hostile) mob.aggro = true;
     const kl = Math.hypot(kx, kz) || 1;
-    mob.vx = (kx / kl) * 4.8;
-    mob.vz = (kz / kl) * 4.8;
-    mob.vy = 4.2;
+    const kbScale = mob.id === 'golem' ? 0.35 : 1;
+    mob.vx = (kx / kl) * 4.8 * kbScale;
+    mob.vz = (kz / kl) * 4.8 * kbScale;
+    mob.vy = 4.2 * (mob.id === 'golem' ? 0.55 : 1);
     mob.grounded = false;
     this.audio.playHit();
     this.spawnParticles(mob.x, mob.y + mob.height * 0.6, mob.z, mob.hostile ? 0x9ce870 : 0xffd5b8, 8, 3.6);
@@ -2220,27 +2328,44 @@ export class SurvivalEngine {
       mob.alive = false;
       mob.koTimer = 0.55;
       this.mobsDefeated++;
-      this.spawnParticles(mob.x, mob.y + mob.height * 0.5, mob.z, 0xf7f2e4, 14, 4.2);
-      if (mob.hostile) {
-        const drop: AssetId =
-          mob.id === 'slime' ? 'emerald_ore' : mob.id === 'skeleton' ? 'torch' : 'iron_ore';
-        const cnt = mob.id === 'skeleton' ? 2 : 1;
-        addItemToInventory(this.hotbar, this.bag, drop, cnt);
-        this.pushToast(`Hạ ${ASSET_MAP[mob.id].name} · +${cnt} ${ASSET_MAP[drop].shortName}`);
-      } else {
-        const drop: AssetId = mob.id === 'sheep' ? 'bread' : 'apple';
-        addItemToInventory(this.hotbar, this.bag, drop, 1);
+      this.spawnParticles(mob.x, mob.y + mob.height * 0.5, mob.z, 0xf7f2e4, mob.id === 'golem' ? 24 : 14, 4.6);
+      const drops = MOB_STATS[mob.id].drops;
+      const gained: string[] = [];
+      for (const d of drops) {
+        if (d.chance !== undefined && Math.random() > d.chance) continue;
+        addItemToInventory(this.hotbar, this.bag, d.id, d.count);
+        gained.push(`+${d.count} ${ASSET_MAP[d.id].shortName}`);
+      }
+      if (gained.length > 0 && (mob.hostile || MOB_STATS[mob.id].boss)) {
+        this.pushToast(`Hạ ${ASSET_MAP[mob.id].name} · ${gained.join(', ')}`);
       }
       this.hudDirty = true;
     }
   }
 
-  private damagePlayer(amount: number): void {
+  private getShieldReduction(isBlast: boolean): number {
+    const held = this.hotbar[this.selectedSlot];
+    if (held && held.id === 'shield') {
+      return isBlast ? EQUIPMENT_STATS.shield.blastReduction : EQUIPMENT_STATS.shield.activeMeleeReduction;
+    }
+    const carriesShield = this.hotbar.some((s) => s && s.id === 'shield');
+    if (carriesShield) {
+      return isBlast ? EQUIPMENT_STATS.shield.blastReduction * 0.72 : EQUIPMENT_STATS.shield.passiveMeleeReduction;
+    }
+    return 0;
+  }
+
+  private damagePlayer(amount: number, isBlast = false): void {
     if (this.record.mode !== 'survival' || this.invulnTimer > 0 || this.phase !== 'playing') return;
-    this.hp = Math.max(0, this.hp - amount);
-    this.hurtAlpha = 0.85;
+    const red = this.getShieldReduction(isBlast);
+    const finalDmg = Math.max(1, Math.round(amount * (1 - red)));
+    this.hp = Math.max(0, this.hp - finalDmg);
+    this.hurtAlpha = red > 0 ? 0.45 : 0.85;
     this.invulnTimer = 0.65;
-    this.trauma = Math.min(1, this.trauma + 0.34);
+    this.trauma = Math.min(1, this.trauma + (red > 0 ? 0.16 : 0.34));
+    if (red > 0 && (isBlast || amount >= 3)) {
+      this.pushToast(isBlast ? 'Khiên đỡ sát thương nổ!' : 'Khiên đỡ đòn!');
+    }
     this.audio.playHurt();
     this.hudDirty = true;
 
@@ -2361,7 +2486,8 @@ export class SurvivalEngine {
           this.audio.playUiTick();
         } else {
           this.openedChests.add(key);
-          const loot = generateChestLoot(x * 31 + z * 17 + this.world.config.seed);
+          const structKind = getChestStructureKind(this.world, x, y, z);
+          const loot = generateChestLoot(x * 31 + z * 17 + this.world.config.seed, structKind);
           for (const item of loot) {
             addItemToInventory(this.hotbar, this.bag, item.id, item.count);
           }
@@ -2408,7 +2534,13 @@ export class SurvivalEngine {
 
     if (!held) return;
 
-    // 2. Eat food / drink potion
+    // 2. Shoot player bow
+    if (held.id === 'bow') {
+      this.firePlayerArrow();
+      return;
+    }
+
+    // 3. Eat food / drink potion
     const food = getFoodRestore(held.id);
     if (food && (this.hp < 20 || this.hunger < 20 || this.record.mode === 'creative')) {
       this.hp = Math.min(20, this.hp + food.hp);
@@ -2466,8 +2598,67 @@ export class SurvivalEngine {
   }
 
   // ===========================================================================
-  // Mob AI & Projectiles (3 Distinct Hostile Archetypes)
+  // Mob AI, Wolf Taming & Projectiles (v0.2 Roster)
   // ===========================================================================
+  private tameWolf(wolf: MobActor, held: InventorySlot): void {
+    wolf.tamed = true;
+    wolf.aggro = false;
+    if (this.record.mode === 'survival') {
+      held.count -= 1;
+      if (held.count <= 0) this.hotbar[this.selectedSlot] = null;
+    }
+    this.audio.playEat();
+    this.spawnParticles(wolf.x, wolf.y + 0.9, wolf.z, 0xff7b8a, 10, 2.8);
+    this.pushToast('Sói Hoang đã đi theo bảo vệ bạn!');
+    this.syncViewmodel();
+    this.hudDirty = true;
+  }
+
+  private firePlayerArrow(screenX?: number, screenY?: number): void {
+    if (this.bowCooldown > 0) return;
+    const slot = this.arrows.find((a) => !a.active);
+    if (!slot) return;
+    let ox = this.px;
+    let oy = this.py + EYE_HEIGHT - 0.1;
+    let oz = this.pz;
+    let dir = this.getLookDir();
+    if (screenX !== undefined && screenY !== undefined && this.renderer?.domElement) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.pointerNdc.set(
+          ((screenX - rect.left) / rect.width) * 2 - 1,
+          -((screenY - rect.top) / rect.height) * 2 + 1,
+        );
+        this.pointerRaycaster.setFromCamera(this.pointerNdc, this.camera);
+        ox = this.pointerRaycaster.ray.origin.x;
+        oy = this.pointerRaycaster.ray.origin.y;
+        oz = this.pointerRaycaster.ray.origin.z;
+        dir = {
+          x: this.pointerRaycaster.ray.direction.x,
+          y: this.pointerRaycaster.ray.direction.y,
+          z: this.pointerRaycaster.ray.direction.z,
+        };
+      }
+    }
+    const speed = EQUIPMENT_STATS.bow.speed;
+    slot.active = true;
+    slot.fromPlayer = true;
+    slot.damage = EQUIPMENT_STATS.bow.damage;
+    slot.x = ox + dir.x * 0.45;
+    slot.y = oy + dir.y * 0.45;
+    slot.z = oz + dir.z * 0.45;
+    slot.vx = dir.x * speed;
+    slot.vy = dir.y * speed + 1.1;
+    slot.vz = dir.z * speed;
+    slot.life = EQUIPMENT_STATS.bow.maxLifeSec;
+    slot.mesh.position.set(slot.x, slot.y, slot.z);
+    slot.mesh.lookAt(slot.x + slot.vx, slot.y + slot.vy, slot.z + slot.vz);
+    slot.mesh.visible = true;
+    this.bowCooldown = EQUIPMENT_STATS.bow.cooldownSec;
+    this.swingTimer = 0.22;
+    this.audio.playSwing();
+  }
+
   private fireArrow(mob: MobActor, tx: number, ty: number, tz: number): void {
     const slot = this.arrows.find((a) => !a.active);
     if (!slot) return;
@@ -2480,6 +2671,8 @@ export class SurvivalEngine {
     const len = Math.hypot(dx, dy, dz) || 1;
     const speed = 11.5;
     slot.active = true;
+    slot.fromPlayer = false;
+    slot.damage = 2;
     slot.x = ox;
     slot.y = oy;
     slot.z = oz;
@@ -2497,7 +2690,7 @@ export class SurvivalEngine {
     for (const a of this.arrows) {
       if (!a.active) continue;
       a.life -= dt;
-      a.vy -= 5.2 * dt;
+      a.vy -= (a.fromPlayer ? EQUIPMENT_STATS.bow.gravity : 5.2) * dt;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       a.z += a.vz * dt;
@@ -2505,16 +2698,32 @@ export class SurvivalEngine {
       a.mesh.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
 
       const hitBlock = isSolidVoxel(getVoxel(this.world, Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)));
-      const hitPlayer =
-        this.phase === 'playing' &&
-        Math.hypot(a.x - this.px, a.z - this.pz) < 0.55 &&
-        a.y >= this.py &&
-        a.y <= this.py + PLAYER_HEIGHT;
-
-      if (hitPlayer) {
-        this.damagePlayer(2);
+      let hitEntity = false;
+      if (a.fromPlayer) {
+        for (const m of this.mobs) {
+          if (!m.alive) continue;
+          if (
+            Math.hypot(a.x - m.x, a.z - m.z) < m.halfW + 0.42 &&
+            a.y >= m.y - 0.1 &&
+            a.y <= m.y + m.height + 0.2
+          ) {
+            this.damageMob(m, a.damage, a.vx, a.vz);
+            hitEntity = true;
+            break;
+          }
+        }
+      } else {
+        const hitPlayer =
+          this.phase === 'playing' &&
+          Math.hypot(a.x - this.px, a.z - this.pz) < 0.55 &&
+          a.y >= this.py &&
+          a.y <= this.py + PLAYER_HEIGHT;
+        if (hitPlayer) {
+          this.damagePlayer(a.damage);
+          hitEntity = true;
+        }
       }
-      if (a.life <= 0 || hitBlock || hitPlayer) {
+      if (a.life <= 0 || hitBlock || hitEntity) {
         a.active = false;
         a.mesh.visible = false;
       }
@@ -2558,7 +2767,7 @@ export class SurvivalEngine {
         this.setMobFlash(m, m.hitFlash > 0);
         const squash = 1 + Math.sin((m.hitFlash / 0.16) * Math.PI) * 0.14;
         m.mesh.scale.set(m.baseScale * squash, m.baseScale / squash, m.baseScale * squash);
-      } else if (m.flashed) {
+      } else if (m.flashed && !(m.id === 'creeper' && m.creeperFuse && m.creeperFuse > 0)) {
         this.setMobFlash(m, false);
         m.mesh.scale.setScalar(m.baseScale);
       }
@@ -2570,38 +2779,70 @@ export class SurvivalEngine {
       const dzP = this.pz - m.z;
       const distP = Math.hypot(dxP, dzP);
       const yawToP = Math.atan2(-dxP, -dzP);
+      const stat = MOB_STATS[m.id];
 
       let moveX = 0;
       let moveZ = 0;
       let anim: AnimState = 'idle';
 
-      if (m.hostile && canHostileAttack && (m.aggro || (distP < 10.5 && Math.abs(dyP) < 5))) {
+      // Tamed wolf follows player and attacks nearby hostiles
+      if (m.id === 'wolf' && m.tamed && this.phase === 'playing') {
+        let prey: MobActor | null = null;
+        let preyDist = 11.5;
+        for (const other of this.mobs) {
+          if (!other.alive || !other.hostile) continue;
+          const d = Math.hypot(other.x - m.x, other.z - m.z);
+          if (d < preyDist) {
+            preyDist = d;
+            prey = other;
+          }
+        }
+        if (prey) {
+          const pdx = prey.x - m.x;
+          const pdz = prey.z - m.z;
+          m.yaw = Math.atan2(-pdx, -pdz);
+          if (preyDist < 1.6 && m.attackCooldown <= 0) {
+            this.damageMob(prey, stat.damage, pdx, pdz);
+            m.attackCooldown = 1.05;
+            anim = 'action';
+          } else {
+            moveX = -Math.sin(m.yaw) * stat.speed;
+            moveZ = -Math.cos(m.yaw) * stat.speed;
+            anim = 'walk';
+          }
+        } else if (distP > 3.6) {
+          m.yaw = yawToP;
+          moveX = -Math.sin(m.yaw) * (stat.speed * 0.92);
+          moveZ = -Math.cos(m.yaw) * (stat.speed * 0.92);
+          anim = 'walk';
+        }
+      } else if (m.hostile && canHostileAttack && (m.aggro || (distP < stat.aggroRange && Math.abs(dyP) < 5.5))) {
         m.aggro = true;
-        if (distP > 18) m.aggro = false;
+        if (distP > stat.aggroRange + 7) {
+          m.aggro = false;
+          if (m.id === 'creeper') m.creeperFuse = 0;
+        }
         m.yaw = yawToP;
 
         if (m.id === 'zombie') {
-          // Chaser + windup melee lunge
           if (m.windupTimer > 0) {
             m.windupTimer -= dt;
             anim = 'action';
             if (m.windupTimer <= 0) {
               m.vx = -Math.sin(m.yaw) * 4.2;
               m.vz = -Math.cos(m.yaw) * 4.2;
-              if (distP < 2.25 && Math.abs(dyP) < 1.8) this.damagePlayer(2);
+              if (distP < 2.25 && Math.abs(dyP) < 1.8) this.damagePlayer(stat.damage);
               m.attackCooldown = 1.25;
             }
           } else if (distP < 1.9 && m.attackCooldown <= 0) {
             m.windupTimer = 0.42;
             anim = 'action';
           } else {
-            const spd = 2.35;
-            moveX = -Math.sin(m.yaw) * spd;
-            moveZ = -Math.cos(m.yaw) * spd;
+            moveX = -Math.sin(m.yaw) * stat.speed;
+            moveZ = -Math.cos(m.yaw) * stat.speed;
             anim = 'walk';
           }
         } else if (m.id === 'skeleton') {
-          // Kiting mid-range archer with telegraphed bow draw
           if (m.windupTimer > 0) {
             m.windupTimer -= dt;
             anim = 'action';
@@ -2614,10 +2855,100 @@ export class SurvivalEngine {
             m.windupTimer = 0.85;
             anim = 'action';
           } else {
-            const spd = 2.1;
             const fwd = distP < 5.2 ? -1 : distP > 9.5 ? 1 : 0;
-            moveX = (-Math.sin(m.yaw) * fwd + Math.cos(m.yaw) * m.strafeDir * 0.65) * spd;
-            moveZ = (-Math.cos(m.yaw) * fwd - Math.sin(m.yaw) * m.strafeDir * 0.65) * spd;
+            moveX = (-Math.sin(m.yaw) * fwd + Math.cos(m.yaw) * m.strafeDir * 0.65) * stat.speed;
+            moveZ = (-Math.cos(m.yaw) * fwd - Math.sin(m.yaw) * m.strafeDir * 0.65) * stat.speed;
+            anim = 'walk';
+          }
+        } else if (m.id === 'spider') {
+          if (m.windupTimer > 0) {
+            m.windupTimer -= dt;
+            anim = 'action';
+            if (m.windupTimer <= 0 && m.grounded) {
+              m.vy = 5.2;
+              m.vx = -Math.sin(m.yaw) * 6.0;
+              m.vz = -Math.cos(m.yaw) * 6.0;
+              m.grounded = false;
+              m.attackCooldown = 1.1;
+              if (distP < 2.2 && Math.abs(dyP) < 1.6) this.damagePlayer(stat.damage);
+            }
+          } else if (distP < 3.4 && m.grounded && m.attackCooldown <= 0) {
+            m.windupTimer = 0.24;
+            anim = 'action';
+          } else {
+            moveX = -Math.sin(m.yaw) * stat.speed;
+            moveZ = -Math.cos(m.yaw) * stat.speed;
+            anim = 'walk';
+          }
+        } else if (m.id === 'creeper') {
+          const fuse = m.creeperFuse ?? 0;
+          if (fuse > 0) {
+            if (distP > CREEPER_CONFIG.cancelDist) {
+              m.creeperFuse = 0;
+              this.setMobFlash(m, false);
+              m.mesh.scale.setScalar(m.baseScale);
+            } else {
+              const nextFuse = fuse - dt;
+              m.creeperFuse = nextFuse;
+              const prog = 1 - Math.max(0, nextFuse) / CREEPER_CONFIG.fuseSec;
+              const blinkOn = Math.sin(this.elapsed * (16 + prog * 28)) > 0;
+              this.setMobFlash(m, blinkOn);
+              const swell = 1 + prog * 0.22;
+              m.mesh.scale.set(m.baseScale * swell, m.baseScale * (1 + prog * 0.08), m.baseScale * swell);
+              anim = 'action';
+              if (nextFuse <= 0) {
+                m.alive = false;
+                m.koTimer = 0;
+                m.mesh.visible = false;
+                m.shadow.visible = false;
+                needsPrune = true;
+                this.explodeAt(Math.floor(m.x), Math.floor(m.y + 0.5), Math.floor(m.z), {
+                  radius: CREEPER_CONFIG.blastRadius,
+                  maxBlocksBroken: CREEPER_CONFIG.maxBlocksBroken,
+                  maxDmg: CREEPER_CONFIG.playerMaxDmg,
+                  label: 'Bùm! Creeper phát nổ!',
+                  protectContainers: true,
+                });
+                continue;
+              }
+            }
+          } else if (distP < CREEPER_CONFIG.triggerDist && Math.abs(dyP) < 2.4) {
+            m.creeperFuse = CREEPER_CONFIG.fuseSec;
+            this.pushToast('⚠ Creeper đang nạp nổ!');
+            this.audio.playUiTick();
+            anim = 'action';
+          } else {
+            moveX = -Math.sin(m.yaw) * stat.speed;
+            moveZ = -Math.cos(m.yaw) * stat.speed;
+            anim = 'walk';
+          }
+        } else if (m.id === 'wraith') {
+          moveX = -Math.sin(m.yaw) * stat.speed;
+          moveZ = -Math.cos(m.yaw) * stat.speed;
+          anim = 'walk';
+          if (distP < 1.85 && Math.abs(dyP) < 2.1 && m.attackCooldown <= 0) {
+            this.damagePlayer(stat.damage);
+            m.attackCooldown = 1.65;
+            anim = 'action';
+          }
+        } else if (m.id === 'golem') {
+          if (m.windupTimer > 0) {
+            m.windupTimer -= dt;
+            anim = 'action';
+            if (m.windupTimer <= 0) {
+              this.spawnParticles(m.x, m.y + 0.25, m.z, 0x9aa4ab, 16, 4.8);
+              this.trauma = Math.min(1, this.trauma + 0.28);
+              if (distP < 3.1 && Math.abs(dyP) < 2.2) {
+                this.damagePlayer(stat.damage);
+              }
+              m.attackCooldown = 1.9;
+            }
+          } else if (distP < 2.55 && m.attackCooldown <= 0) {
+            m.windupTimer = 0.58;
+            anim = 'action';
+          } else {
+            moveX = -Math.sin(m.yaw) * stat.speed;
+            moveZ = -Math.cos(m.yaw) * stat.speed;
             anim = 'walk';
           }
         } else {
@@ -2637,10 +2968,15 @@ export class SurvivalEngine {
             anim = 'action';
           } else if (!m.grounded) {
             anim = 'walk';
-            if (distP < 1.5 && Math.abs(dyP) < 1.3) this.damagePlayer(2);
+            if (distP < 1.5 && Math.abs(dyP) < 1.3) this.damagePlayer(stat.damage);
           }
         }
       } else {
+        if (m.id === 'creeper' && m.creeperFuse && m.creeperFuse > 0) {
+          m.creeperFuse = 0;
+          this.setMobFlash(m, false);
+          m.mesh.scale.setScalar(m.baseScale);
+        }
         // Peaceful wander & villager wave
         m.stateTimer -= dt;
         if (m.stateTimer <= 0) {
@@ -2653,7 +2989,7 @@ export class SurvivalEngine {
           anim = 'action';
         } else if (m.moving) {
           m.yaw = m.wanderYaw;
-          const spd = m.id === 'cow' ? 1.05 : 1.35;
+          const spd = m.id === 'cow' ? 1.05 : m.id === 'wolf' ? 1.9 : 1.35;
           moveX = -Math.sin(m.yaw) * spd;
           moveZ = -Math.cos(m.yaw) * spd;
           anim = 'walk';
@@ -2691,7 +3027,8 @@ export class SurvivalEngine {
         m.vy = Math.max(m.vy, 3.2);
       }
 
-      m.mesh.position.set(m.x, m.y, m.z);
+      const hoverY = m.id === 'wraith' ? 0.36 + Math.sin(this.elapsed * 3.4 + m.animOffset) * 0.14 : 0;
+      m.mesh.position.set(m.x, m.y + hoverY, m.z);
       m.mesh.rotation.y = m.yaw + Math.PI;
       m.shadow.visible = m.grounded;
       if (m.grounded) m.shadow.position.set(m.x, m.y + 0.018, m.z);
@@ -2965,7 +3302,7 @@ export class SurvivalEngine {
         if (this.dawnBurnTimer <= 0) {
           this.dawnBurnTimer = 1.25;
           for (const m of this.mobs) {
-            if (!m.alive || !m.hostile || m.id === 'slime') continue;
+            if (!m.alive || !m.hostile || m.id === 'slime' || m.id === 'spider' || m.id === 'golem') continue;
             if (computeLightLevel(this.world, m.x, m.y + 1, m.z, false) >= 10) {
               m.hp -= 4;
               this.spawnParticles(m.x, m.y + m.height * 0.7, m.z, 0xff9338, 6, 2.4);
@@ -2999,6 +3336,17 @@ export class SurvivalEngine {
       FOG_TMP.copy(SKY_DUSK).lerp(SKY_NIGHT, (t - 0.75) / 0.04);
     }
 
+    const activeBiome = getBiomeAtWorld(
+      this.world,
+      this.phase === 'menu' ? this.world.panoramaCenter.x : this.px,
+      this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz,
+    );
+    const biomeCfg = BIOME_SPAWN_CONFIG[activeBiome];
+    if (biomeCfg.fogTintStrength > 0) {
+      FOG_BIOME_TMP.setHex(biomeCfg.fogTintHex);
+      FOG_TMP.lerp(FOG_BIOME_TMP, biomeCfg.fogTintStrength * (0.45 + dayFactor * 0.55));
+    }
+
     (this.scene.background as THREE.Color).copy(FOG_TMP);
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(FOG_TMP);
@@ -3016,16 +3364,16 @@ export class SurvivalEngine {
     const cz = this.phase === 'menu' ? this.world.panoramaCenter.z : this.pz;
     const orbitR = 115;
     const sx = cx + Math.cos(angle) * orbitR;
-    const sy = 18 + sinA * orbitR;
+    const sy = 28 + sinA * orbitR;
     const sz = cz - 26;
     this.sunMesh.position.set(sx, sy, sz);
-    this.moonMesh.position.set(cx - Math.cos(angle) * orbitR, 18 - sinA * orbitR, cz - 26);
+    this.moonMesh.position.set(cx - Math.cos(angle) * orbitR, 28 - sinA * orbitR, cz - 26);
 
     const isDay = sinA >= 0;
     const lx = isDay ? cx + Math.cos(angle) * 38 : cx - Math.cos(angle) * 38;
-    const ly = 26 + Math.abs(sinA) * 42;
-    this.sunLight.position.set(lx, Math.max(28, ly), cz - 14);
-    this.sunLight.target.position.set(cx, 12, cz);
+    const ly = 42 + Math.abs(sinA) * 42;
+    this.sunLight.position.set(lx, Math.max(44, ly), cz - 14);
+    this.sunLight.target.position.set(cx, this.world.waterLevel + 2, cz);
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.color
       .copy(isDay ? SUN_DAY : SUN_MOON)
@@ -3221,6 +3569,7 @@ export class SurvivalEngine {
     } else if (this.phase !== 'paused') {
       this.elapsed += dt;
       if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+      if (this.bowCooldown > 0) this.bowCooldown = Math.max(0, this.bowCooldown - dt);
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       if (this.hurtAlpha > 0) {
         this.hurtAlpha = Math.max(0, this.hurtAlpha - dt * 2.2);

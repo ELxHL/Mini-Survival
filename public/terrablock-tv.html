@@ -318,9 +318,9 @@
 
       /* ---- Constants & Blocks (zero optional chaining / nullish coalescing for old TVs) ---- */
       var CHUNK = 16;
-      var WH = 24;
+      var WH = 56;
       var HALF_WORLD = 768;
-      var WATER_Y = 7;
+      var WATER_Y = 26;
       var DAY_SEC = 600; // 5 phút sáng / 5 phút tối
       var SAVE_KEY = 'terrablock_tv_save_v1';
       var HOTBAR_N = 9;
@@ -368,12 +368,12 @@
       ];
 
       var BIOMES = [
-        { id: 0, name: 'Đồng bằng',     top: GRASS, sub: DIRT, base: 10, amp: 2.2, tree: 0.012 },
-        { id: 1, name: 'Rừng sồi',      top: GRASS, sub: DIRT, base: 11, amp: 2.8, tree: 0.048 },
-        { id: 2, name: 'Rừng bạch dương', top: GRASS, sub: DIRT, base: 11, amp: 2.4, tree: 0.042, birch: true },
-        { id: 3, name: 'Sa mạc',        top: SAND,  sub: SAND, base: 10, amp: 2.0, tree: 0.0 },
-        { id: 4, name: 'Băng nguyên',   top: SNOW,  sub: DIRT, base: 11, amp: 2.2, tree: 0.018 },
-        { id: 5, name: 'Núi cao',       top: STONE, sub: STONE, base: 13, amp: 4.8, tree: 0.008 }
+        { id: 0, name: 'Đồng bằng',     top: GRASS, sub: DIRT, base: 29, amp: 2.2, tree: 0.012 },
+        { id: 1, name: 'Rừng sồi',      top: GRASS, sub: DIRT, base: 30, amp: 2.8, tree: 0.048 },
+        { id: 2, name: 'Rừng bạch dương', top: GRASS, sub: DIRT, base: 30, amp: 2.4, tree: 0.042, birch: true },
+        { id: 3, name: 'Sa mạc',        top: SAND,  sub: SAND, base: 29, amp: 2.0, tree: 0.0 },
+        { id: 4, name: 'Băng nguyên',   top: SNOW,  sub: DIRT, base: 30, amp: 2.2, tree: 0.018 },
+        { id: 5, name: 'Núi cao',       top: STONE, sub: STONE, base: 32, amp: 4.8, tree: 0.008 }
       ];
 
       /* ---- Seeded Noise ---- */
@@ -591,7 +591,7 @@
       var chunks = {};
       var mobs = [];
 
-      var px = 0.5, py = 13, pz = 0.5, vy = 0, yaw = 0, pitch = -0.05;
+      var px = 0.5, py = 32, pz = 0.5, vy = 0, yaw = 0, pitch = -0.05;
       var grounded = false, stepSmoothY = 0, elapsed = 0;
       var keys = {};
       var enterDownMs = 0, mining = false, mineKey = '', mineProg = 0;
@@ -620,7 +620,7 @@
         var riv = Math.abs(noise2(wx / 64, wz / 64, seedNum + 91) - 0.5);
         var h = b.base + (h1 + h2 - 0.7) * b.amp * 2;
         if (riv < 0.045) h -= (0.045 - riv) * 75;
-        return Math.max(3, Math.min(WH - 5, Math.round(h)));
+        return Math.max(18, Math.min(WH - 8, Math.round(h)));
       }
 
       function generateChunkData(cx, cz) {
@@ -637,18 +637,31 @@
               else if (y < h - 2) {
                 id = STONE;
                 var r = hash2(wx * 31 + y, wz * 17 - y, seedNum + 503);
-                if (y <= 5 && r < 0.014) id = DIAMOND;
-                else if (y <= 8 && r < 0.032) id = GOLD;
-                else if (y <= 11 && r < 0.068) id = IRON;
-                else if (r < 0.115) id = COAL;
+                if (y <= 12 && r < 0.014) id = DIAMOND;
+                else if (y <= 19 && r < 0.032) id = GOLD;
+                else if (y <= 26 && r < 0.068) id = IRON;
+                else if (y <= 34 && r < 0.115) id = COAL;
               } else if (y < h) {
                 id = h <= WATER_Y + 1 ? SAND : b.sub;
               } else if (y === h) {
-                id = h <= WATER_Y ? SAND : (b.id === 5 && h >= 16 ? SNOW : b.top);
+                id = h <= WATER_Y ? SAND : (b.id === 5 && h >= 36 ? SNOW : b.top);
               } else if (y <= WATER_Y) {
                 id = WATER;
               }
               data[(lx * CHUNK + lz) * WH + y] = id;
+            }
+            // Fast deterministic underground cave carving (safe for old TV CPUs)
+            var caveBand = noise2(wx / 18, wz / 18, seedNum + 701);
+            var caveShift = noise2(wx / 29, wz / 29, seedNum + 733);
+            var caveMaxY = Math.min(h - 3, WATER_Y + 6);
+            if (caveBand > 0.34 && caveBand < 0.66) {
+              for (var cy = 2; cy <= caveMaxY; cy++) {
+                var cWave = Math.sin(wx * 0.19 + cy * 0.27 + caveShift * 6.283) * Math.cos(wz * 0.19 - cy * 0.23 + caveBand * 6.283);
+                var cChamber = Math.abs(cy - (6 + Math.floor(caveShift * 14)));
+                if (cWave > 0.56 || (cChamber <= 1 && caveBand > 0.44 && caveBand < 0.56)) {
+                  data[(lx * CHUNK + lz) * WH + cy] = AIR;
+                }
+              }
             }
             // Trees & pumpkins
             if (h > WATER_Y + 1 && lx >= 2 && lx <= CHUNK - 3 && lz >= 2 && lz <= CHUNK - 3) {

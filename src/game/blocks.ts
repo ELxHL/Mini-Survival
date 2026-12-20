@@ -22,7 +22,11 @@ export type BlockId =
   | 'brick'
   | 'bookshelf'
   | 'pumpkin'
-  | 'tnt';
+  | 'tnt'
+  | 'basalt'
+  | 'mossy_stone_brick'
+  | 'mud'
+  | 'spruce_log';
 
 export type SoundFamily = 'earth' | 'stone' | 'wood' | 'foliage' | 'glass';
 
@@ -302,6 +306,50 @@ export const BLOCK_LIST: readonly BlockDef[] = [
     particleHex: 0xd9362b,
     accentHex: '#e64236',
     sound: 'earth',
+  },
+  {
+    id: 'basalt',
+    key: 25,
+    name: 'Đá Bazan',
+    shortName: 'Bazan',
+    materialNote: 'Đá núi lửa đen sẫm rắn chắc vùng Cao Nguyên Bazan',
+    layersNote: 'Khối bazan sẫm vát cạnh · Khe rạn mảnh ánh khoáng',
+    particleHex: 0x3b4048,
+    accentHex: '#4f5661',
+    sound: 'stone',
+  },
+  {
+    id: 'mossy_stone_brick',
+    key: 26,
+    name: 'Gạch Đá Rêu',
+    shortName: 'Đá rêu',
+    materialNote: 'Gạch đá cổ phủ rêu xanh ẩm dùng trong Đền Rừng & Ngục Tối',
+    layersNote: 'Hàng gạch cổ xẻ so le · Rêu xanh bám khe mạch vữa',
+    particleHex: 0x5c7356,
+    accentHex: '#6c8a62',
+    sound: 'stone',
+  },
+  {
+    id: 'mud',
+    key: 27,
+    name: 'Đất Bùn',
+    shortName: 'Bùn',
+    materialNote: 'Đất bùn ẩm sẫm màu rải rêu xanh đặc trưng Đầm Lầy Rêu',
+    layersNote: 'Đất bùn mịn sẫm · Sỏi nhỏ & lớp rêu ẩm bề mặt',
+    particleHex: 0x4d3f35,
+    accentHex: '#635043',
+    sound: 'earth',
+  },
+  {
+    id: 'spruce_log',
+    key: 28,
+    name: 'Gỗ Thông',
+    shortName: 'Thông',
+    materialNote: 'Vỏ gỗ thông sẫm màu xù xì & lõi gỗ nâu đỏ ấm',
+    layersNote: 'Vỏ thông rãnh sâu · Lõi gỗ vân vòng sẫm',
+    particleHex: 0x4a3121,
+    accentHex: '#66432d',
+    sound: 'wood',
   },
 ] as const;
 

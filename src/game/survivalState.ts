@@ -9,13 +9,15 @@ import {
 } from './catalog';
 import {
   hashSeedString,
+  isTorchVoxel,
   VOXEL_BED,
-  VOXEL_TORCH,
   VOXEL_TO_BLOCK,
   type BiomePreset,
   type SurvivalMode,
   type WorldSize,
+  type WorldStructureMarker,
 } from './worldGen';
+import { STRUCTURE_LOOT_TABLES } from './v02Config';
 
 export interface InventorySlot {
   id: AssetId;
@@ -138,6 +140,10 @@ export const BIOME_LABELS: Record<BiomePreset, { name: string; desc: string }> =
   mountains: { name: 'Núi tuyết', desc: 'Đỉnh núi cao phủ tuyết & mỏ ngọc lục bảo' },
   tundra: { name: 'Băng nguyên', desc: 'Đồng tuyết trải dài & hồ băng trong suốt' },
   highlands: { name: 'Cao nguyên đỏ', desc: 'Vách gạch đỏ bậc thang & giàu quặng vàng' },
+  swamp: { name: 'Đầm Lầy Rêu', desc: 'Đất bùn, cây liễu rủ, bí ngô & nhiều Slime ban đêm' },
+  jungle: { name: 'Rừng Nhiệt Đới', desc: 'Cây cổ thụ nhiều tầng, dây leo & Đền Rừng Cổ' },
+  basalt_highlands: { name: 'Cao Nguyên Bazan', desc: 'Đá đen hiểm trở, giàu Sắt & Vàng, ít Kim cương lộ thiên' },
+  taiga: { name: 'Rừng Thông Sương Mù', desc: 'Thông sẫm màu, sương nhẹ, sói hoang & nhà gỗ thợ săn' },
 };
 
 export const SIZE_LABELS: Record<WorldSize, { name: string; desc: string }> = {
@@ -161,12 +167,15 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   // Basic
   { key: 'plank_oak', out: { id: 'oak_plank', count: 4 }, inputs: [{ id: 'oak_log', count: 1 }], group: 'basic' },
   { key: 'plank_birch', out: { id: 'oak_plank', count: 4 }, inputs: [{ id: 'birch_log', count: 1 }], group: 'basic' },
+  { key: 'plank_spruce', out: { id: 'oak_plank', count: 4 }, inputs: [{ id: 'spruce_log', count: 1 }], group: 'basic' },
   { key: 'torch', out: { id: 'torch', count: 4 }, inputs: [{ id: 'coal_ore', count: 1 }, { id: 'oak_plank', count: 1 }], group: 'basic' },
   { key: 'crafting_table', out: { id: 'crafting_table', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'basic' },
   { key: 'furnace', out: { id: 'furnace', count: 1 }, inputs: [{ id: 'cobblestone', count: 6 }], group: 'basic' },
   { key: 'chest', out: { id: 'chest', count: 1 }, inputs: [{ id: 'oak_plank', count: 6 }], group: 'basic' },
   { key: 'bed', out: { id: 'bed', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }, { id: 'leaves', count: 3 }], group: 'basic' },
   { key: 'bread', out: { id: 'bread', count: 2 }, inputs: [{ id: 'leaves', count: 3 }, { id: 'oak_plank', count: 1 }], group: 'basic' },
+  { key: 'bow', out: { id: 'bow', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }, { id: 'leaves', count: 2 }], group: 'tool' },
+  { key: 'shield', out: { id: 'shield', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }, { id: 'iron_ore', count: 2 }], group: 'tool' },
 
   // Tools across all 5 tiers
   { key: 'pick_wood', out: { id: 'pickaxe', tier: 'wood', count: 1 }, inputs: [{ id: 'oak_plank', count: 3 }], group: 'tool' },
@@ -191,6 +200,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
 
   // Building blocks
   { key: 'stone_brick', out: { id: 'stone_brick', count: 4 }, inputs: [{ id: 'cobblestone', count: 4 }], group: 'build' },
+  { key: 'mossy_stone_brick', out: { id: 'mossy_stone_brick', count: 4 }, inputs: [{ id: 'stone_brick', count: 2 }, { id: 'leaves', count: 2 }], group: 'build' },
   { key: 'brick', out: { id: 'brick', count: 4 }, inputs: [{ id: 'dirt', count: 2 }, { id: 'cobblestone', count: 2 }], group: 'build' },
   { key: 'glass', out: { id: 'glass', count: 4 }, inputs: [{ id: 'sand', count: 4 }], group: 'build' },
   { key: 'bookshelf', out: { id: 'bookshelf', count: 1 }, inputs: [{ id: 'oak_plank', count: 4 }], group: 'build' },
@@ -211,6 +221,7 @@ export const SMELT_RECIPES: readonly SmeltRecipe[] = [
   { key: 'sand_glass', inputId: 'sand', outputId: 'glass', outputCount: 1, durationSec: 2.2, label: 'Cát → Kính' },
   { key: 'oak_coal', inputId: 'oak_log', outputId: 'coal_ore', outputCount: 2, durationSec: 2.8, label: 'Gỗ Sồi → Than ×2' },
   { key: 'birch_coal', inputId: 'birch_log', outputId: 'coal_ore', outputCount: 2, durationSec: 2.8, label: 'Bạch Dương → Than ×2' },
+  { key: 'spruce_coal', inputId: 'spruce_log', outputId: 'coal_ore', outputCount: 2, durationSec: 2.8, label: 'Gỗ Thông → Than ×2' },
   { key: 'stone_brick_smelt', inputId: 'stone', outputId: 'stone_brick', outputCount: 2, durationSec: 2.2, label: 'Đá → Gạch Đá ×2' },
   { key: 'dirt_brick', inputId: 'dirt', outputId: 'brick', outputCount: 1, durationSec: 2.6, label: 'Đất → Gạch Đỏ' },
   { key: 'leaves_bread', inputId: 'leaves', outputId: 'bread', outputCount: 1, durationSec: 2.4, label: 'Lá Cây → Bánh Mì' },
@@ -221,6 +232,7 @@ export const FUEL_VALUES: Readonly<Partial<Record<AssetId, number>>> = {
   coal_ore: 8,
   oak_log: 3,
   birch_log: 3,
+  spruce_log: 3,
   oak_plank: 2,
 };
 
@@ -326,6 +338,8 @@ export function createStarterInventory(mode: SurvivalMode): {
       ...BLOCK_LIST.map((b) => ({ id: b.id as AssetId, count: 64 })),
       { id: 'torch', count: 64 },
       { id: 'bed', count: 16 },
+      { id: 'bow', count: 1 },
+      { id: 'shield', count: 1 },
       { id: 'apple', count: 16 },
       { id: 'bread', count: 16 },
       { id: 'potion', count: 8 },
@@ -448,7 +462,7 @@ export function craftRecipe(
 }
 
 export function voxelDropItem(voxel: number): AssetId | null {
-  if (voxel === VOXEL_TORCH) return 'torch';
+  if (isTorchVoxel(voxel)) return 'torch';
   if (voxel === VOXEL_BED) return 'bed';
   const b = VOXEL_TO_BLOCK[voxel];
   if (!b) return null;
@@ -484,13 +498,13 @@ export function getPreferredTool(voxel: number): ToolId | null {
   const id = VOXEL_TO_BLOCK[voxel];
   if (!id) return null;
   const stoneLike: BlockId[] = [
-    'stone', 'cobblestone', 'stone_brick', 'brick', 'furnace',
+    'stone', 'cobblestone', 'stone_brick', 'mossy_stone_brick', 'brick', 'furnace', 'basalt',
     'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'emerald_ore',
   ];
   const woodLike: BlockId[] = [
-    'oak_log', 'birch_log', 'oak_plank', 'crafting_table', 'chest', 'bookshelf', 'pumpkin',
+    'oak_log', 'birch_log', 'spruce_log', 'oak_plank', 'crafting_table', 'chest', 'bookshelf', 'pumpkin',
   ];
-  const earthLike: BlockId[] = ['grass', 'dirt', 'sand', 'snow'];
+  const earthLike: BlockId[] = ['grass', 'dirt', 'mud', 'sand', 'snow'];
   if (stoneLike.includes(id)) return 'pickaxe';
   if (woodLike.includes(id)) return 'axe';
   if (earthLike.includes(id)) return 'shovel';
@@ -503,7 +517,7 @@ export function getBlockBreakTime(
   mode: SurvivalMode,
 ): number {
   if (mode === 'creative') return 0.06;
-  if (voxel === VOXEL_TORCH) return 0.08;
+  if (isTorchVoxel(voxel)) return 0.08;
   if (voxel === VOXEL_BED) return 0.28;
   const id = VOXEL_TO_BLOCK[voxel];
   if (!id) return 999;
@@ -517,15 +531,15 @@ export function getBlockBreakTime(
         ? 3.2
         : id === 'gold_ore'
           ? 2.5
-          : id === 'iron_ore' || id === 'furnace'
+          : id === 'iron_ore' || id === 'furnace' || id === 'basalt'
             ? 2.1
-            : id === 'stone_brick' || id === 'brick' || id === 'cobblestone'
+            : id === 'stone_brick' || id === 'mossy_stone_brick' || id === 'brick' || id === 'cobblestone'
               ? 1.9
               : 1.6;
   } else if (preferred === 'axe') {
     hardness = id === 'chest' || id === 'crafting_table' ? 1.45 : 1.15;
   } else if (preferred === 'shovel') {
-    hardness = 0.58;
+    hardness = id === 'mud' ? 0.65 : 0.58;
   } else if (id === 'leaves' || id === 'glass' || id === 'tnt') {
     hardness = 0.24;
   }
@@ -551,30 +565,20 @@ export function isPlaceableItem(id: AssetId): boolean {
   return id === 'torch' || id === 'bed' || isBlockId(id);
 }
 
-export function generateChestLoot(seed: number): Array<{ id: AssetId; count: number }> {
-  const pick = Math.abs(seed) % 3;
-  if (pick === 0) {
-    return [
-      { id: 'diamond_ore', count: 2 },
-      { id: 'torch', count: 6 },
-      { id: 'apple', count: 3 },
-      { id: 'iron_ore', count: 4 },
-    ];
-  }
-  if (pick === 1) {
-    return [
-      { id: 'gold_ore', count: 4 },
-      { id: 'emerald_ore', count: 2 },
-      { id: 'bread', count: 4 },
-      { id: 'tnt', count: 2 },
-    ];
-  }
-  return [
-    { id: 'iron_ore', count: 5 },
-    { id: 'coal_ore', count: 6 },
-    { id: 'potion', count: 2 },
-    { id: 'oak_plank', count: 12 },
-  ];
+export function generateChestLoot(
+  seed: number,
+  kind: WorldStructureMarker['kind'] | 'default' = 'default',
+): Array<{ id: AssetId; count: number }> {
+  const table =
+    kind === 'jungle_temple' ||
+    kind === 'dungeon' ||
+    kind === 'witch_hut' ||
+    kind === 'outpost' ||
+    kind === 'desert_oasis'
+      ? STRUCTURE_LOOT_TABLES[kind]
+      : STRUCTURE_LOOT_TABLES.default;
+  const pick = Math.abs(seed) % table.length;
+  return table[pick].map((item) => ({ id: item.id, count: item.count }));
 }
 
 // =============================================================================

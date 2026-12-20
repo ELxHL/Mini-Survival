@@ -15,6 +15,10 @@ export interface WorldMaterialLibrary {
   torchCoal: THREE.MeshStandardMaterial;
   torchFlameOuter: THREE.MeshBasicMaterial;
   torchFlameInner: THREE.MeshBasicMaterial;
+  soulTorchFlameOuter: THREE.MeshBasicMaterial;
+  soulTorchFlameInner: THREE.MeshBasicMaterial;
+  redTorchFlameOuter: THREE.MeshBasicMaterial;
+  redTorchFlameInner: THREE.MeshBasicMaterial;
   ocean: THREE.MeshStandardMaterial;
   cloud: THREE.MeshBasicMaterial;
   arrowShaft: THREE.MeshStandardMaterial;
@@ -949,6 +953,77 @@ export function createWorldMaterials(
   materials[BLOCK_TO_VOXEL.tnt] = [
     tntSide, tntSide, tntTop, tntTop, tntSide, tntSide,
   ];
+
+  // v0.2 materials: basalt (reusing textures.basalt), mossy_stone_brick, mud, spruce_log
+  const basaltMat = makeStdFromPair(textures.basalt, {
+    roughness: 0.88,
+    metalness: 0.08,
+    bevel: 0.82,
+    bumpScale: 0.032,
+  });
+  const mossyBrickMat = makeStdFromPair(textures.brick, {
+    roughness: 0.88,
+    bevel: 0.84,
+    overlay: (ctx, s) => {
+      paintBrickCourses(ctx, s, '#3f4739', '#252923', '#dfe6d8', 4, 2, 719);
+      const rand = seededRand(9941);
+      for (let i = 0; i < 36; i++) {
+        const mx = rand() * s;
+        const my = rand() * s;
+        const mr = (0.04 + rand() * 0.09) * s;
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+        g.addColorStop(0, 'rgba(66, 128, 52, 0.72)');
+        g.addColorStop(0.6, 'rgba(54, 108, 44, 0.42)');
+        g.addColorStop(1, 'rgba(54, 108, 44, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+  });
+  const mudMat = makeStdFromPair(textures.dirt, {
+    roughness: 0.9,
+    bevel: 0.72,
+    overlay: (ctx, s) => {
+      ctx.fillStyle = 'rgba(30, 22, 16, 0.48)';
+      ctx.fillRect(0, 0, s, s);
+      const rand = seededRand(6173);
+      for (let i = 0; i < 20; i++) {
+        const mx = rand() * s;
+        const my = rand() * s;
+        const mr = (0.05 + rand() * 0.08) * s;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(68, 106, 52, 0.34)' : 'rgba(22, 18, 14, 0.25)';
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+  });
+  const spruceBarkMat = makeStdFromPair(textures.bark, {
+    roughness: 0.9,
+    bevel: 0.76,
+    bumpScale: 0.036,
+    overlay: (ctx, s) => {
+      ctx.fillStyle = 'rgba(28, 15, 8, 0.46)';
+      ctx.fillRect(0, 0, s, s);
+    },
+  });
+  const spruceEndMat = makeStdFromPair(textures.woodEnd, {
+    roughness: 0.86,
+    bevel: 0.88,
+    overlay: (ctx, s) => {
+      ctx.fillStyle = 'rgba(46, 26, 12, 0.36)';
+      ctx.fillRect(0, 0, s, s);
+    },
+  });
+
+  materials[BLOCK_TO_VOXEL.basalt] = basaltMat;
+  materials[BLOCK_TO_VOXEL.mossy_stone_brick] = mossyBrickMat;
+  materials[BLOCK_TO_VOXEL.mud] = mudMat;
+  materials[BLOCK_TO_VOXEL.spruce_log] = [
+    spruceBarkMat, spruceBarkMat, spruceEndMat, spruceEndMat, spruceBarkMat, spruceBarkMat,
+  ];
   materials[VOXEL_WATER] = water;
   materials[VOXEL_BEDROCK] = bedrock;
 
@@ -987,6 +1062,18 @@ export function createWorldMaterials(
   const torchFlameInner = reg(
     new THREE.MeshBasicMaterial({ color: 0xfff3ad }),
   );
+  const soulTorchFlameOuter = reg(
+    new THREE.MeshBasicMaterial({ color: 0x2ec7ff }),
+  );
+  const soulTorchFlameInner = reg(
+    new THREE.MeshBasicMaterial({ color: 0xd1f7ff }),
+  );
+  const redTorchFlameOuter = reg(
+    new THREE.MeshBasicMaterial({ color: 0xff3b3b }),
+  );
+  const redTorchFlameInner = reg(
+    new THREE.MeshBasicMaterial({ color: 0xffb8a8 }),
+  );
   const cloud = reg(
     new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -1011,6 +1098,10 @@ export function createWorldMaterials(
     torchCoal,
     torchFlameOuter,
     torchFlameInner,
+    soulTorchFlameOuter,
+    soulTorchFlameInner,
+    redTorchFlameOuter,
+    redTorchFlameInner,
     ocean,
     cloud,
     arrowShaft,

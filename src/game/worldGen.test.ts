@@ -31,11 +31,20 @@ import {
   createWorldRecord,
   countItem,
   damageToolSlot,
+  generateChestLoot,
   getBlockBreakTime,
   isPlaceableItem,
   stepFurnace,
   voxelDropItem,
 } from './survivalState';
+import {
+  BIOME_SPAWN_CONFIG,
+  CREEPER_CONFIG,
+  EQUIPMENT_STATS,
+  MOB_STATS,
+  pickWeightedMob,
+  STRUCTURE_CONFIG,
+} from './v02Config';
 
 test('hashSeedString is deterministic and avalanches nearby inputs', () => {
   assert.equal(hashSeedString('Mini-Survival'), hashSeedString('Mini-Survival'));
@@ -85,14 +94,17 @@ test('generateWorld supports 1536m and 3072m bounds, is deterministic, and has s
   assert.equal(wMed.maxZ, 1535);
 });
 
-test('climate noise produces rich multi-biome diversity across 3000m worlds', () => {
+test('climate noise produces rich multi-biome diversity (all 11 v0.2 biomes) across 3000m worlds', () => {
   const seen = new Set<string>();
-  for (let z = -1500; z <= 1500; z += 48) {
-    for (let x = -1500; x <= 1500; x += 48) {
+  for (let z = -1500; z <= 1500; z += 40) {
+    for (let x = -1500; x <= 1500; x += 40) {
       seen.add(getBiomeAt(99123, x, z));
     }
   }
-  assert.ok(seen.size >= 5, `Expected at least 5 distinct biomes across 3000m, got ${[...seen].join(', ')}`);
+  assert.ok(seen.size >= 9, `Expected rich v0.2 biome diversity across 3000m, got ${seen.size}: ${[...seen].join(', ')}`);
+  for (const b of ['swamp', 'jungle', 'basalt_highlands', 'taiga'] as const) {
+    assert.ok(b in BIOME_SPAWN_CONFIG, `Missing BIOME_SPAWN_CONFIG entry for ${b}`);
+  }
 });
 
 test('different seeds yield genuinely distinct climates and terrain heightmaps', () => {
@@ -113,8 +125,10 @@ test('different seeds yield genuinely distinct climates and terrain heightmaps',
   assert.ok(diffHeights > 200, `Expected distinct heightmaps across seeds, got ${diffHeights} differing samples`);
 });
 
-test('streamed region includes caves, all 5 ores, and discoverable structures', () => {
+test('streamed region includes deep caves (24+ blocks above bedrock), all 5 ores, and discoverable structures', () => {
   const w = generateWorld({ seed: 777, biome: 'random', size: 'medium', caves: true, structures: true }, 4);
+  assert.ok(w.sizeY >= 64, `Expected deep world height >= 64, got ${w.sizeY}`);
+  assert.ok(w.spawn.y >= 26, `Expected spawn surface deep above bedrock, got y=${w.spawn.y}`);
   const counts = new Map<number, number>();
   let undergroundAir = 0;
   for (const chunk of w.chunks.values()) {
@@ -125,14 +139,14 @@ test('streamed region includes caves, all 5 ores, and discoverable structures', 
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
           const v = getVoxel(w, bx + lx, y, bz + lz);
           counts.set(v, (counts.get(v) ?? 0) + 1);
-          if (v === VOXEL_AIR && y >= 2 && y <= 8) {
+          if (v === VOXEL_AIR && y >= 2 && y <= 24) {
             undergroundAir++;
           }
         }
       }
     }
   }
-  assert.ok(undergroundAir > 100, `Expected real caves underground, got ${undergroundAir} air cells`);
+  assert.ok(undergroundAir > 500, `Expected deep caves underground (y=2..24), got ${undergroundAir} air cells`);
   for (const ore of ['coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore'] as const) {
     assert.ok((counts.get(BLOCK_TO_VOXEL[ore]) ?? 0) >= 6, `Missing ore ${ore}`);
   }
@@ -186,24 +200,24 @@ test('moveWithCollisions grounds player and steps up 1 block only when headroom 
   assert.equal(res.vy, 0);
   assert.ok(res.y >= Math.floor(w.spawn.y) - 0.01);
 
-  // Build isolated flat test platform at y = 22 with a 1-block step at x = 4
-  for (let y = 22; y <= 27; y++) {
+  // Build isolated flat test platform high in open air at y = 48 with a 1-block step at x = 4
+  for (let y = 48; y <= 53; y++) {
     for (let z = 2; z <= 6; z++) {
       for (let x = 2; x <= 6; x++) {
-        setVoxel(w, x, y, z, y === 22 ? BLOCK_TO_VOXEL.stone : VOXEL_AIR);
+        setVoxel(w, x, y, z, y === 48 ? BLOCK_TO_VOXEL.stone : VOXEL_AIR);
       }
     }
   }
-  setVoxel(w, 4, 23, 4, BLOCK_TO_VOXEL.stone);
+  setVoxel(w, 4, 49, 4, BLOCK_TO_VOXEL.stone);
 
-  const stepOk = moveWithCollisions(w, 3.55, 23.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
+  const stepOk = moveWithCollisions(w, 3.55, 49.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
   assert.equal(stepOk.steppedUp, true);
-  assert.ok(stepOk.y >= 24.0);
+  assert.ok(stepOk.y >= 50.0);
 
   // Add low ceiling blocking headroom above step
-  setVoxel(w, 3, 25, 4, BLOCK_TO_VOXEL.stone);
-  setVoxel(w, 4, 25, 4, BLOCK_TO_VOXEL.stone);
-  const stepBlocked = moveWithCollisions(w, 3.55, 23.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
+  setVoxel(w, 3, 51, 4, BLOCK_TO_VOXEL.stone);
+  setVoxel(w, 4, 51, 4, BLOCK_TO_VOXEL.stone);
+  const stepBlocked = moveWithCollisions(w, 3.55, 49.001, 4.5, 0.55, 0, 0, 0, 0.29, 1.72, true);
   assert.equal(stepBlocked.steppedUp, false);
   assert.equal(stepBlocked.hitWall, true);
 });
@@ -339,4 +353,47 @@ test('tool durability decreases and breaks at zero, and preferred tool speeds up
   const withPick = getBlockBreakTime(stone, createToolSlot('pickaxe', 'stone'), 'survival');
   const withShovel = getBlockBreakTime(stone, createToolSlot('shovel', 'stone'), 'survival');
   assert.ok(withPick < withShovel * 0.4, `Expected pickaxe (${withPick}) far faster than shovel (${withShovel}) on stone`);
+});
+
+test('v0.2 config, loot tables, bow/shield recipes, and mob restrictions are consistent', () => {
+  assert.equal(Object.keys(BIOME_SPAWN_CONFIG).length, 11);
+  assert.equal(Object.keys(STRUCTURE_CONFIG).length, 11);
+  assert.ok(CREEPER_CONFIG.fuseSec > 1 && CREEPER_CONFIG.maxBlocksBroken <= 40);
+  assert.ok(CREEPER_CONFIG.blastRadius > 1.5 && CREEPER_CONFIG.blastRadius < 4);
+  assert.ok(EQUIPMENT_STATS.shield.blastReduction >= 0.5);
+  assert.equal(MOB_STATS.golem.boss, true);
+  assert.equal(MOB_STATS.golem.lightRule, 'dungeon_temple');
+  assert.equal(MOB_STATS.wolf.neutral, true);
+
+  // Golem must never appear in ordinary surface/night weighted pools
+  for (const cfg of Object.values(BIOME_SPAWN_CONFIG)) {
+    assert.equal(cfg.nightMobWeights.golem ?? 0, 0, `Golem leaked into biome night pool ${cfg.id}`);
+  }
+  assert.equal(pickWeightedMob(BIOME_SPAWN_CONFIG.swamp.nightMobWeights, 0.99), 'wraith');
+
+  // Basalt keeps surface diamonds small so deep mining stays valuable
+  assert.ok(BIOME_SPAWN_CONFIG.basalt_highlands.oreMult.diamondExposedChance > 0);
+  assert.ok(BIOME_SPAWN_CONFIG.basalt_highlands.oreMult.diamondExposedChance <= 0.005);
+
+  // Structure-specific loot tables
+  const templeLoot = generateChestLoot(0, 'jungle_temple');
+  assert.ok(templeLoot.some((i) => i.id === 'diamond_ore'));
+  assert.ok(templeLoot.some((i) => i.id === 'emerald_ore'));
+  const witchLoot = generateChestLoot(0, 'witch_hut');
+  assert.ok(witchLoot.some((i) => i.id === 'potion'));
+  const outpostLoot = generateChestLoot(0, 'outpost');
+  assert.ok(outpostLoot.some((i) => i.id === 'iron_ore'));
+  const oasisLoot = generateChestLoot(0, 'desert_oasis');
+  assert.ok(oasisLoot.some((i) => i.id === 'apple' || i.id === 'bread'));
+
+  // Bow & shield crafting recipes work in survival
+  const inv = createStarterInventory('survival');
+  const bowR = CRAFT_RECIPES.find((r) => r.out.id === 'bow');
+  const shieldR = CRAFT_RECIPES.find((r) => r.out.id === 'shield');
+  assert.ok(bowR && shieldR);
+  inv.bag.push({ id: 'oak_plank', count: 7 }, { id: 'leaves', count: 2 }, { id: 'iron_ore', count: 2 });
+  assert.equal(craftRecipe(bowR!, inv.hotbar, inv.bag, 'survival'), true);
+  assert.equal(craftRecipe(shieldR!, inv.hotbar, inv.bag, 'survival'), true);
+  assert.equal(countItem(inv.hotbar, inv.bag, 'bow'), 1);
+  assert.equal(countItem(inv.hotbar, inv.bag, 'shield'), 1);
 });

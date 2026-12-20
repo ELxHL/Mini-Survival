@@ -4,23 +4,31 @@ import type { NpcId } from './catalog';
 /**
  * Compact 1-byte voxel IDs for fast chunk-streamed generation, collision, and InstancedMesh rendering:
  *   0       = air
- *   1..24   = BLOCK_LIST[id - 1].id
- *   25      = water (non-solid, translucent)
- *   26      = bedrock (indestructible world floor at y = 0)
- *   27      = torch (non-solid glowing 3D prop)
- *   28      = bed (cozy low-profile sleep & respawn block)
+ *   1..28   = BLOCK_LIST[id - 1].id
+ *   29      = water (non-solid, translucent)
+ *   30      = bedrock (indestructible world floor at y = 0)
+ *   31      = torch (non-solid glowing 3D safe-zone prop)
+ *   32      = bed (cozy low-profile sleep & respawn block)
+ *   33      = soul torch (blue eerie dungeon marker torch)
+ *   34      = red torch (red eerie dungeon marker torch)
  */
 export const CHUNK_SIZE = 16;
-export const WORLD_HEIGHT = 32;
-export const WATER_LEVEL = 9;
+export const WORLD_HEIGHT = 64;
+export const WATER_LEVEL = 28;
 export const REGION_CHUNKS = 4; // 64×64m region grid for organic, non-repeating structures
 
 export const VOXEL_AIR = 0;
-export const VOXEL_WATER = 25;
-export const VOXEL_BEDROCK = 26;
-export const VOXEL_TORCH = 27;
-export const VOXEL_BED = 28;
-export const VOXEL_COUNT = 29;
+export const VOXEL_WATER = 29;
+export const VOXEL_BEDROCK = 30;
+export const VOXEL_TORCH = 31;
+export const VOXEL_BED = 32;
+export const VOXEL_SOUL_TORCH = 33;
+export const VOXEL_RED_TORCH = 34;
+export const VOXEL_COUNT = 35;
+
+export function isTorchVoxel(v: number): boolean {
+  return v === VOXEL_TORCH || v === VOXEL_SOUL_TORCH || v === VOXEL_RED_TORCH;
+}
 
 export const BLOCK_TO_VOXEL: Record<BlockId, number> = (() => {
   const map = {} as Record<BlockId, number>;
@@ -64,9 +72,15 @@ const V = {
   BOOKSHELF: BLOCK_TO_VOXEL.bookshelf,
   PUMPKIN: BLOCK_TO_VOXEL.pumpkin,
   TNT: BLOCK_TO_VOXEL.tnt,
+  BASALT: BLOCK_TO_VOXEL.basalt,
+  MOSSY_BRICK: BLOCK_TO_VOXEL.mossy_stone_brick,
+  MUD: BLOCK_TO_VOXEL.mud,
+  SPRUCE_LOG: BLOCK_TO_VOXEL.spruce_log,
   WATER: VOXEL_WATER,
   BEDROCK: VOXEL_BEDROCK,
   TORCH: VOXEL_TORCH,
+  SOUL_TORCH: VOXEL_SOUL_TORCH,
+  RED_TORCH: VOXEL_RED_TORCH,
   BED: VOXEL_BED,
 } as const;
 
@@ -78,7 +92,11 @@ export type BiomeId =
   | 'desert'
   | 'mountains'
   | 'tundra'
-  | 'highlands';
+  | 'highlands'
+  | 'swamp'
+  | 'jungle'
+  | 'basalt_highlands'
+  | 'taiga';
 export type BiomePreset = 'random' | BiomeId;
 export type WorldSize = 'small' | 'medium';
 
@@ -91,7 +109,18 @@ export interface WorldConfig {
 }
 
 export interface WorldStructureMarker {
-  kind: 'village' | 'watchtower' | 'ruin' | 'mine' | 'pyramid' | 'cabin';
+  kind:
+    | 'village'
+    | 'watchtower'
+    | 'ruin'
+    | 'mine'
+    | 'pyramid'
+    | 'cabin'
+    | 'jungle_temple'
+    | 'dungeon'
+    | 'witch_hut'
+    | 'outpost'
+    | 'desert_oasis';
   label: string;
   x: number;
   y: number;
@@ -159,14 +188,14 @@ export interface VoxelRayHit {
 }
 
 export function isSolidVoxel(v: number): boolean {
-  return v !== VOXEL_AIR && v !== VOXEL_WATER && v !== VOXEL_TORCH;
+  return v !== VOXEL_AIR && v !== VOXEL_WATER && !isTorchVoxel(v);
 }
 
 export function isTransparentVoxel(v: number): boolean {
   return (
     v === VOXEL_AIR ||
     v === VOXEL_WATER ||
-    v === VOXEL_TORCH ||
+    isTorchVoxel(v) ||
     v === VOXEL_BED ||
     v === V.GLASS
   );
@@ -177,7 +206,7 @@ export function isBreakableVoxel(v: number): boolean {
 }
 
 export function isNaturalGroundVoxel(v: number): boolean {
-  return v === V.GRASS || v === V.SAND || v === V.SNOW || v === V.DIRT;
+  return v === V.GRASS || v === V.SAND || v === V.SNOW || v === V.DIRT || v === V.MUD || v === V.BASALT;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -327,12 +356,16 @@ export interface TerrainSample {
 }
 
 function classifyBiome(temp: number, hum: number, cont: number): BiomeId {
-  if (cont > 0.66) {
-    return temp > 0.56 ? 'highlands' : 'mountains';
+  if (cont > 0.64) {
+    if (temp > 0.58) return 'basalt_highlands';
+    return temp > 0.43 ? 'highlands' : 'mountains';
   }
-  if (temp < 0.30) return 'tundra';
-  if (temp > 0.64 && hum < 0.48) return 'desert';
-  if (hum > 0.55) {
+  if (temp < 0.28) return 'tundra';
+  if (temp >= 0.28 && temp < 0.43 && hum >= 0.40) return 'taiga';
+  if (temp > 0.62 && hum < 0.46) return 'desert';
+  if (hum > 0.64 && temp >= 0.56) return 'jungle';
+  if (hum > 0.57 && temp >= 0.43 && temp < 0.56) return 'swamp';
+  if (hum > 0.49) {
     return temp >= 0.47 ? 'forest' : 'birch_forest';
   }
   return 'plains';
@@ -392,18 +425,25 @@ export function sampleTerrainColumn(
   // Smooth mountain / plateau lift from continentalness (no harsh vertical cliff seams!)
   const mtnFactor = smooth(clamp((cont - 0.52) / 0.34, 0, 1));
   const desertFactor = smooth(clamp((temp - 0.58) / 0.16, 0, 1)) * smooth(clamp((0.54 - hum) / 0.16, 0, 1));
-  const highlandFactor = mtnFactor * smooth(clamp((temp - 0.48) / 0.16, 0, 1));
+  const highlandFactor = mtnFactor * smooth(clamp((temp - 0.45) / 0.18, 0, 1));
+  const swampFactor = smooth(clamp((hum - 0.54) / 0.12, 0, 1)) * smooth(clamp((0.59 - temp) / 0.12, 0, 1)) * smooth(clamp((temp - 0.40) / 0.12, 0, 1));
 
-  // Gentle rolling base + dunes + alpine peaks + terraced red mesas
+  // Gentle rolling base centered at y=30 (~29 blocks above bedrock for deep multi-tier caves!)
   const dunes = Math.sin(rx * 0.11 + rz * 0.07 + seed * 0.01) * 1.15 + (baseNoise - 0.5) * 3.8;
-  let h = 11.2 + (baseNoise - 0.48) * 6.4;
+  let h = 30.2 + (baseNoise - 0.48) * 6.8;
   h += (dunes - (baseNoise - 0.48) * 4.2) * desertFactor * 0.65;
-  h += mtnFactor * (4.6 + ridge * 9.2);
+  h += mtnFactor * (4.8 + ridge * 10.6);
 
-  // Terraced plateau effect in hot highlands
+  // Low flat marshlands in swamp biome so shallow pools & willow trees form naturally
+  if (swampFactor > 0.1 && mtnFactor < 0.35) {
+    const swampTarget = WATER_LEVEL + 0.6 + (baseNoise - 0.5) * 2.2;
+    h = h * (1 - swampFactor * 0.65) + swampTarget * (swampFactor * 0.65);
+  }
+
+  // Terraced plateau effect in hot highlands / rugged basalt highlands
   if (highlandFactor > 0.15) {
     const stepped = Math.round(h / 2) * 2;
-    h = h * (1 - highlandFactor * 0.55) + stepped * (highlandFactor * 0.55);
+    h = h * (1 - highlandFactor * 0.52) + stepped * (highlandFactor * 0.52);
   }
 
   // Occasional inland basins / lakes
@@ -424,7 +464,7 @@ export function sampleTerrainColumn(
     if (riverDist < 0.021) isRiver = true;
   }
 
-  const height = clamp(Math.round(h), 4, WORLD_HEIGHT - 4);
+  const height = clamp(Math.round(h), 18, WORLD_HEIGHT - 8);
   const isFrozen = biome === 'tundra' || (biome === 'mountains' && temp < 0.36);
   return { biome, height, isRiver, isFrozen, temp, hum, cont };
 }
@@ -477,10 +517,10 @@ export function setVoxel(
   chunk.data[idx] = value;
   chunk.dirtyExposed = true;
 
-  if (prev === VOXEL_TORCH) {
+  if (isTorchVoxel(prev)) {
     chunk.torches = chunk.torches.filter((t) => t.x !== x || t.y !== y || t.z !== z);
   }
-  if (value === VOXEL_TORCH) {
+  if (isTorchVoxel(value)) {
     chunk.torches.push({ x, y, z });
   }
   if (prev === V.CHEST) {
@@ -511,7 +551,7 @@ export function setVoxel(
 export function isVoxelExposed(world: VoxelWorld, x: number, y: number, z: number): boolean {
   const v = getVoxel(world, x, y, z);
   if (v === VOXEL_AIR) return false;
-  if (v === VOXEL_TORCH || v === VOXEL_BED) return true;
+  if (isTorchVoxel(v) || v === VOXEL_BED) return true;
   if (v === VOXEL_WATER) {
     const up = getVoxel(world, x, y + 1, z);
     if (up === VOXEL_AIR) return true;
@@ -581,7 +621,7 @@ export function computeLightLevel(
       let seenLeaves = false;
       for (let cy = iy + 1; cy < world.sizeY; cy++) {
         const v = chunk.data[localIndex(lx, cy, lz)];
-        if (v === VOXEL_AIR || v === VOXEL_WATER || v === VOXEL_TORCH || v === VOXEL_BED || v === V.GLASS) {
+        if (v === VOXEL_AIR || v === VOXEL_WATER || isTorchVoxel(v) || v === VOXEL_BED || v === V.GLASS) {
           continue;
         }
         if (v === V.LEAVES) {
@@ -595,6 +635,8 @@ export function computeLightLevel(
     }
   }
 
+  // Only warm player torches (VOXEL_TORCH) emit spawn-blocking light radius 7.0.
+  // Cursed dungeon blue/red torches glow visually without suppressing dungeon mobs.
   let torchLight = 0;
   const torches = world.torches;
   for (let i = 0; i < torches.length; i++) {
@@ -603,6 +645,8 @@ export function computeLightLevel(
     if (dx > 7 || dx < -7) continue;
     const dz = t.z - iz;
     if (dz > 7 || dz < -7) continue;
+    const tv = getVoxel(world, t.x, t.y, t.z);
+    if (tv !== VOXEL_TORCH) continue;
     const d = Math.hypot(dx, t.y - iy, dz);
     if (d < 7.0) {
       const lv = Math.round((7.0 - d) * 2.4);
@@ -639,8 +683,8 @@ function getRegionStructure(
 ): PlannedStructure | null {
   if (!world.config.structures) return null;
   const h = hash2Int(rx, rz, world.config.seed + 9187);
-  // ~52% of 64×64m regions hold an organic landmark so nature stays wide & unpredictable
-  if ((h % 100) >= 52) return null;
+  // ~58% of 64×64m regions hold an organic landmark so nature stays wide & unpredictable
+  if ((h % 100) >= 58) return null;
 
   const subCx = (h >>> 7) & 3;
   const subCz = (h >>> 9) & 3;
@@ -655,9 +699,10 @@ function getRegionStructure(
   }
 
   const col = sampleTerrainColumn(world.config.seed, wx, wz, world.climateOffsetX, world.climateOffsetZ);
-  if (col.height <= WATER_LEVEL + 1 || col.height >= WORLD_HEIGHT - 10 || col.isRiver) {
+  if (col.biome !== 'swamp' && (col.height <= WATER_LEVEL + 1 || col.height >= WORLD_HEIGHT - 12 || col.isRiver)) {
     return null;
   }
+  if (col.biome === 'swamp' && col.height >= WORLD_HEIGHT - 12) return null;
 
   const roll = (h >>> 17) % 10;
   const variant = (h >>> 21) & 3;
@@ -665,20 +710,70 @@ function getRegionStructure(
   let label = 'Nhà Làng';
 
   if (col.biome === 'desert') {
-    if (roll < 5) {
+    if (roll < 3) {
       kind = 'pyramid';
       label = 'Đền Sa Mạc';
+    } else if (roll < 6) {
+      kind = 'desert_oasis';
+      label = 'Ốc Đảo Sa Mạc';
     } else if (roll < 8) {
+      kind = 'outpost';
+      label = 'Tiền Đồn';
+    } else {
       kind = 'ruin';
       label = 'Tàn Tích Cát';
-    } else {
-      kind = 'watchtower';
-      label = 'Tháp Canh';
     }
-  } else if (col.biome === 'mountains') {
+  } else if (col.biome === 'swamp') {
+    if (roll < 6) {
+      kind = 'witch_hut';
+      label = 'Nhà Phù Thủy';
+    } else if (roll < 8) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else {
+      kind = 'ruin';
+      label = 'Tàn Tích Rêu';
+    }
+  } else if (col.biome === 'jungle') {
+    if (roll < 6) {
+      kind = 'jungle_temple';
+      label = 'Đền Rừng Cổ';
+    } else if (roll < 8) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else {
+      kind = 'cabin';
+      label = 'Nhà Gỗ Rừng';
+    }
+  } else if (col.biome === 'basalt_highlands') {
+    if (roll < 4) {
+      kind = 'outpost';
+      label = 'Tiền Đồn Bazan';
+    } else if (roll < 7) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else {
+      kind = 'mine';
+      label = 'Mỏ Bazan';
+    }
+  } else if (col.biome === 'taiga') {
     if (roll < 5) {
+      kind = 'cabin';
+      label = 'Nhà Thợ Săn';
+    } else if (roll < 8) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else {
       kind = 'mine';
       label = 'Cửa Hầm Mỏ';
+    }
+  } else if (col.biome === 'mountains') {
+    if (roll < 4) {
+      kind = 'mine';
+      label = 'Cửa Hầm Mỏ';
+    } else if (roll < 6) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
     } else if (roll < 8) {
       kind = 'watchtower';
       label = 'Tháp Núi';
@@ -687,32 +782,35 @@ function getRegionStructure(
       label = 'Lều Tuyết';
     }
   } else if (col.biome === 'tundra') {
-    if (roll < 6) {
+    if (roll < 5) {
       kind = 'cabin';
       label = 'Nhà Tuyết';
-    } else if (roll < 8) {
+    } else if (roll < 7) {
       kind = 'watchtower';
       label = 'Tháp Băng';
     } else {
-      kind = 'ruin';
-      label = 'Tàn Tích Cổ';
+      kind = 'dungeon';
+      label = 'Ngục Tối';
     }
   } else if (col.biome === 'highlands') {
-    if (roll < 5) {
-      kind = 'watchtower';
-      label = 'Đồn Cao Nguyên';
-    } else if (roll < 8) {
+    if (roll < 4) {
+      kind = 'outpost';
+      label = 'Tiền Đồn';
+    } else if (roll < 7) {
       kind = 'mine';
       label = 'Mỏ Vàng';
     } else {
-      kind = 'ruin';
-      label = 'Tàn Tích Đỏ';
+      kind = 'watchtower';
+      label = 'Đồn Cao Nguyên';
     }
   } else if (col.biome === 'forest') {
     if (roll < 4) {
       kind = 'cabin';
       label = 'Nhà Gỗ Rừng';
-    } else if (roll < 7) {
+    } else if (roll < 6) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else if (roll < 8) {
       kind = 'mine';
       label = 'Cửa Hầm Mỏ';
     } else {
@@ -721,18 +819,21 @@ function getRegionStructure(
     }
   } else {
     // plains & birch_forest
-    if (roll < 5) {
+    if (roll < 4) {
       kind = 'village';
       label = 'Làng';
+    } else if (roll < 6) {
+      kind = 'outpost';
+      label = 'Tiền Đồn';
     } else if (roll < 7) {
       kind = 'watchtower';
       label = 'Tháp Canh';
     } else if (roll < 9) {
+      kind = 'dungeon';
+      label = 'Ngục Tối';
+    } else {
       kind = 'mine';
       label = 'Cửa Hầm Mỏ';
-    } else {
-      kind = 'ruin';
-      label = 'Tàn Tích Cổ';
     }
   }
 
@@ -764,7 +865,27 @@ export function findNearestStructure(
     }
   }
   if (!best) return null;
-  return { kind: best.kind, label: best.label, x: best.wx, y: 12, z: best.wz };
+  const yApprox = best.kind === 'dungeon' ? 12 : WATER_LEVEL + 3;
+  return { kind: best.kind, label: best.label, x: best.wx, y: yApprox, z: best.wz };
+}
+
+export function getChestStructureKind(
+  world: VoxelWorld,
+  x: number,
+  y: number,
+  z: number,
+): WorldStructureMarker['kind'] | 'default' {
+  for (const s of world.structures) {
+    if (Math.hypot(s.x - x, s.z - z) <= 8 && Math.abs(s.y - y) <= 10) {
+      return s.kind;
+    }
+  }
+  const near = findNearestStructure(world, x, z, 12);
+  if (near) {
+    if (near.kind === 'dungeon' && y < WATER_LEVEL - 6) return 'dungeon';
+    if (near.kind !== 'dungeon' && y >= WATER_LEVEL - 2) return near.kind;
+  }
+  return 'default';
 }
 
 function stampStructure(chunk: WorldChunk, plan: PlannedStructure, baseY: number): void {
@@ -916,9 +1037,153 @@ function stampStructure(chunk: WorldChunk, plan: PlannedStructure, baseY: number
         setL(cx - 1, sy, sz, V.TORCH);
       }
     }
+  } else if (kind === 'jungle_temple') {
+    fillPad(4, V.MOSSY_BRICK, V.MOSSY_BRICK);
+    // Multi-tier mossy stone temple with secret lower TNT trap & treasure vault
+    for (let y = baseY + 1; y <= baseY + 4; y++) {
+      for (let d = -3; d <= 3; d++) {
+        setL(cx - 3, y, cz + d, V.MOSSY_BRICK);
+        setL(cx + 3, y, cz + d, V.MOSSY_BRICK);
+        setL(cx + d, y, cz - 3, V.MOSSY_BRICK);
+        setL(cx + d, y, cz + 3, V.MOSSY_BRICK);
+      }
+      setL(cx - 3, y, cz - 3, V.STONE_BRICK);
+      setL(cx + 3, y, cz - 3, V.STONE_BRICK);
+      setL(cx - 3, y, cz + 3, V.STONE_BRICK);
+      setL(cx + 3, y, cz + 3, V.STONE_BRICK);
+    }
+    // Second stepped tier
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) setL(cx + dx, baseY + 5, cz + dz, V.MOSSY_BRICK);
+    }
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) setL(cx + dx, baseY + 6, cz + dz, V.MOSSY_BRICK);
+    }
+    setL(cx, baseY + 7, cz, V.EMERALD_ORE);
+    // Entrance arch (+Z)
+    setL(cx, baseY + 1, cz + 3, V.AIR);
+    setL(cx, baseY + 2, cz + 3, V.AIR);
+    setL(cx - 1, baseY + 2, cz + 4, V.SOUL_TORCH);
+    setL(cx + 1, baseY + 2, cz + 4, V.SOUL_TORCH);
+    // Trap TNT hidden in doorway flank & secret rear vault chest
+    setL(cx - 2, baseY + 1, cz + 1, V.TNT);
+    setL(cx + 2, baseY + 1, cz + 1, V.TNT);
+    setL(cx, baseY + 1, cz - 1, V.CHEST);
+    setL(cx - 1, baseY + 1, cz - 2, V.EMERALD_ORE);
+    setL(cx + 1, baseY + 1, cz - 2, V.DIAMOND_ORE);
+    setL(cx - 2, baseY + 2, cz - 2, V.RED_TORCH);
+    setL(cx + 2, baseY + 2, cz - 2, V.RED_TORCH);
+  } else if (kind === 'dungeon') {
+    // Deep underground mossy brick dungeon chamber with blue/red cursed torches & treasure chest
+    const dy0 = baseY; // caller passes deep Y (8..15)
+    for (let dz = -4; dz <= 4; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let y = dy0 - 1; y <= dy0 + 5; y++) {
+          const isShell = Math.abs(dx) === 4 || Math.abs(dz) === 4 || y === dy0 - 1 || y === dy0 + 5;
+          setL(cx + dx, y, cz + dz, isShell ? ((dx + dz + y) % 3 === 0 ? V.COBBLE : V.MOSSY_BRICK) : V.AIR);
+        }
+      }
+    }
+    // Decorative mossy pillars inside corners
+    for (const [px, pz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+      setL(cx + px, dy0, cz + pz, V.MOSSY_BRICK);
+      setL(cx + px, dy0 + 1, cz + pz, V.MOSSY_BRICK);
+      setL(cx + px, dy0 + 2, cz + pz, V.MOSSY_BRICK);
+    }
+    // Blue/red eerie dungeon torches
+    setL(cx - 3, dy0 + 2, cz - 3, V.SOUL_TORCH);
+    setL(cx + 3, dy0 + 2, cz - 3, V.RED_TORCH);
+    setL(cx - 3, dy0 + 2, cz + 3, V.RED_TORCH);
+    setL(cx + 3, dy0 + 2, cz + 3, V.SOUL_TORCH);
+    setL(cx, dy0, cz - 2, V.CHEST);
+    setL(cx - 1, dy0, cz - 3, V.EMERALD_ORE);
+    setL(cx + 1, dy0, cz - 3, V.GOLD_ORE);
+  } else if (kind === 'witch_hut') {
+    // Wooden stilt house floating over shallow swamp water
+    const deckY = Math.max(WATER_LEVEL + 2, baseY + 2);
+    for (const [px, pz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+      for (let y = WATER_LEVEL - 2; y < deckY; y++) setL(cx + px, y, cz + pz, V.SPRUCE_LOG);
+    }
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) setL(cx + dx, deckY, cz + dz, V.OAK_PLANK);
+    }
+    for (let y = deckY + 1; y <= deckY + 3; y++) {
+      for (let d = -2; d <= 2; d++) {
+        setL(cx - 2, y, cz + d, V.SPRUCE_LOG);
+        setL(cx + 2, y, cz + d, V.SPRUCE_LOG);
+        setL(cx + d, y, cz - 2, V.SPRUCE_LOG);
+        setL(cx + d, y, cz + 2, V.SPRUCE_LOG);
+      }
+    }
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) setL(cx + dx, deckY + 4, cz + dz, V.OAK_PLANK);
+      for (let dx = -1; dx <= 1; dx++) setL(cx + dx, deckY + 5, cz + dz, V.SPRUCE_LOG);
+    }
+    setL(cx, deckY + 1, cz + 2, V.AIR);
+    setL(cx, deckY + 2, cz + 2, V.AIR);
+    setL(cx - 2, deckY + 2, cz, V.GLASS);
+    setL(cx + 2, deckY + 2, cz, V.GLASS);
+    setL(cx - 1, deckY + 1, cz - 1, V.FURNACE);
+    setL(cx + 1, deckY + 1, cz - 1, V.BOOKSHELF);
+    setL(cx, deckY + 1, cz - 1, V.CHEST);
+    setL(cx, deckY + 2, cz + 3, V.RED_TORCH);
+  } else if (kind === 'outpost') {
+    fillPad(3, V.DIRT, foundationV);
+    const mat = biome === 'basalt_highlands' ? V.BASALT : V.STONE_BRICK;
+    // Watchtower on corner + canvas tent beside it
+    for (let y = baseY + 1; y <= baseY + 6; y++) {
+      for (const [px, pz] of [[-2, -2], [1, -2], [-2, 1], [1, 1]]) {
+        setL(cx + px, y, cz + pz, V.SPRUCE_LOG);
+      }
+    }
+    for (let dz = -2; dz <= 1; dz++) {
+      for (let dx = -2; dx <= 1; dx++) setL(cx + dx, baseY + 4, cz + dz, V.OAK_PLANK);
+    }
+    for (let dz = -2; dz <= 1; dz++) {
+      for (let dx = -2; dx <= 1; dx++) {
+        if (Math.abs(dx + 0.5) >= 1.2 || Math.abs(dz + 0.5) >= 1.2) setL(cx + dx, baseY + 5, cz + dz, mat);
+      }
+    }
+    // Tent side
+    for (let dz = -1; dz <= 2; dz++) {
+      setL(cx + 2, baseY + 1, cz + dz, V.OAK_PLANK);
+      setL(cx + 3, baseY + 1, cz + dz, V.BRICK);
+      setL(cx + 3, baseY + 2, cz + dz, V.BRICK);
+      setL(cx + 2, baseY + 3, cz + dz, V.OAK_PLANK);
+    }
+    setL(cx, baseY + 1, cz - 1, V.CHEST);
+    setL(cx + 1, baseY + 2, cz + 2, V.TORCH);
+    setL(cx - 1, baseY + 6, cz, V.TORCH);
+  } else if (kind === 'desert_oasis') {
+    // Lush small desert water pool ringed by green grass, palm/oak trees & relief chest
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const d = Math.hypot(dx, dz);
+        if (d <= 2.1) {
+          setL(cx + dx, baseY, cz + dz, V.WATER);
+          setL(cx + dx, baseY - 1, cz + dz, V.SAND);
+          for (let y = baseY + 1; y <= baseY + 5; y++) setL(cx + dx, y, cz + dz, V.AIR);
+        } else if (d <= 3.4) {
+          setL(cx + dx, baseY, cz + dz, V.GRASS);
+          for (let y = baseY + 1; y <= baseY + 5; y++) setL(cx + dx, y, cz + dz, V.AIR);
+        }
+      }
+    }
+    // Two shade trees around the oasis
+    for (const [tx, tz] of [[-3, -2], [3, 2]]) {
+      for (let y = 1; y <= 4; y++) setL(cx + tx, baseY + y, cz + tz, V.OAK_LOG);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          setL(cx + tx + dx, baseY + 4, cz + tz + dz, V.LEAVES);
+          setL(cx + tx + dx, baseY + 5, cz + tz + dz, V.LEAVES);
+        }
+      }
+    }
+    setL(cx, baseY + 1, cz + 3, V.CHEST);
+    setL(cx + 1, baseY + 1, cz + 3, V.TORCH);
   } else {
     // Ancient ruin
-    fillPad(2, V.STONE_BRICK, foundationV);
+    fillPad(2, V.MOSSY_BRICK, foundationV);
     const pillars: Array<[number, number, number]> = [
       [-2, -2, 3],
       [2, -2, 2],
@@ -927,7 +1192,7 @@ function stampStructure(chunk: WorldChunk, plan: PlannedStructure, baseY: number
     ];
     for (const [dx, dz, ph] of pillars) {
       for (let y = baseY + 1; y <= baseY + ph; y++) {
-        setL(cx + dx, y, cz + dz, V.STONE_BRICK);
+        setL(cx + dx, y, cz + dz, V.MOSSY_BRICK);
       }
     }
     setL(cx, baseY + 1, cz, V.CHEST);
@@ -968,26 +1233,44 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
           } else if (col.biome === 'tundra') {
             v = h < WATER_LEVEL ? V.DIRT : V.SNOW;
           } else if (col.biome === 'mountains') {
-            v = h >= 18 ? V.SNOW : h >= 15 ? V.STONE : nearWater ? V.SAND : V.GRASS;
+            v = h >= 42 ? V.SNOW : h >= 37 ? V.STONE : nearWater ? V.SAND : V.GRASS;
           } else if (col.biome === 'highlands') {
             v = h <= WATER_LEVEL + 2 ? V.SAND : y % 3 === 0 ? V.BRICK : y % 2 === 0 ? V.STONE_BRICK : V.DIRT;
+          } else if (col.biome === 'basalt_highlands') {
+            v = h <= WATER_LEVEL + 1 ? V.STONE : V.BASALT;
+          } else if (col.biome === 'swamp') {
+            v = h <= WATER_LEVEL + 1 || fbm2(wx * 0.11, wz * 0.11, seed + 449, 2) > 0.54 ? V.MUD : V.GRASS;
           } else {
             v = nearWater ? V.SAND : V.GRASS;
           }
         } else if (y >= h - 2) {
           if (col.biome === 'desert') v = V.SAND;
           else if (col.biome === 'highlands') v = y % 2 === 0 ? V.BRICK : V.SAND;
-          else if (col.biome === 'mountains' && h >= 15) v = V.STONE;
+          else if (col.biome === 'basalt_highlands') v = V.BASALT;
+          else if (col.biome === 'swamp') v = V.MUD;
+          else if (col.biome === 'mountains' && h >= 37) v = V.STONE;
           else v = nearWater && y === h - 1 ? V.SAND : V.DIRT;
         } else {
-          // Depth-tiered deterministic ore clusters
+          // Deep multi-tier deterministic ore clusters (bedrock at y=0, surface ~y=30!)
           if (world.config.caves) {
             const ov = hash3(wx, y, wz, seed + 6131);
-            if (y <= 6 && ov < 0.0085) v = V.DIAMOND_ORE;
-            else if (col.biome === 'mountains' && y <= 13 && ov < 0.015) v = V.EMERALD_ORE;
-            else if (y <= (col.biome === 'highlands' ? 14 : 10) && ov < (col.biome === 'highlands' ? 0.022 : 0.014)) v = V.GOLD_ORE;
-            else if (y <= 15 && ov < 0.036) v = V.IRON_ORE;
-            else if (y <= 21 && ov < 0.068) v = V.COAL_ORE;
+            const isBasalt = col.biome === 'basalt_highlands';
+            const isHighlands = col.biome === 'highlands';
+            const ironBoost = isBasalt ? 1.55 : col.biome === 'mountains' ? 1.25 : 1.0;
+            const goldBoost = isBasalt ? 1.65 : isHighlands ? 1.6 : 1.0;
+            if (y <= 14 && ov < 0.0095 * (isBasalt ? 1.15 : 1)) v = V.DIAMOND_ORE;
+            // Basalt Highlands: only a slight exposed diamond chance so deep cave mining stays core
+            else if (isBasalt && y >= h - 6 && y <= 38 && ov < 0.0022) v = V.DIAMOND_ORE;
+            else if (
+              y <= 34 &&
+              ((col.biome === 'mountains' && ov < 0.015) ||
+                (col.biome === 'jungle' && ov < 0.007) ||
+                (isBasalt && ov < 0.005))
+            ) v = V.EMERALD_ORE;
+            else if (y <= (isHighlands || isBasalt ? 32 : 24) && ov < 0.014 * goldBoost) v = V.GOLD_ORE;
+            else if (y <= 36 && ov < 0.036 * ironBoost) v = V.IRON_ORE;
+            else if (y <= 46 && ov < 0.068) v = V.COAL_ORE;
+            else if (isBasalt && y >= h - 9) v = V.BASALT;
           }
         }
         data[localIndex(lx, y, lz)] = v;
@@ -1002,7 +1285,7 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
     }
   }
 
-  // 2. Seamless 3D caves (fast 2×2×2 trilinear cave field evaluated strictly per world coord)
+  // 2. Deep Seamless 3D Caves (~28 vertical blocks of rich tunnels & caverns above bedrock!)
   if (world.config.caves) {
     const caveSeedA = seed + 7417;
     const caveSeedB = seed + 8293;
@@ -1011,13 +1294,13 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
         const wx = baseWx + lx;
         const h = samples[lz * CHUNK_SIZE + lx].height;
-        const maxCaveY = Math.min(h - 2, WATER_LEVEL + 6);
+        const maxCaveY = Math.min(h - 2, WATER_LEVEL + 10);
         if (maxCaveY < 2) continue;
         for (let y = 2; y <= maxCaveY; y++) {
-          const nA = noise3(wx * 0.095, y * 0.145, wz * 0.095, caveSeedA);
-          const nB = noise3(wx * 0.075, y * 0.115, wz * 0.075, caveSeedB);
-          const tunnel = Math.abs(nA - 0.5) < 0.075 && Math.abs(nB - 0.5) < 0.085;
-          const chamber = nA > 0.72 && y <= 9;
+          const nA = noise3(wx * 0.092, y * 0.125, wz * 0.092, caveSeedA);
+          const nB = noise3(wx * 0.072, y * 0.105, wz * 0.072, caveSeedB);
+          const tunnel = Math.abs(nA - 0.5) < 0.08 && Math.abs(nB - 0.5) < 0.09;
+          const chamber = nA > 0.72 && y <= 20;
           if (tunnel || chamber) {
             data[localIndex(lx, y, lz)] = VOXEL_AIR;
           }
@@ -1049,7 +1332,8 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
   let structLz = -99;
   let structBaseY = 0;
   if (plan && plan.cx === cx && plan.cz === cz) {
-    structBaseY = samples[plan.lz * CHUNK_SIZE + plan.lx].height;
+    const surfY = samples[plan.lz * CHUNK_SIZE + plan.lx].height;
+    structBaseY = plan.kind === 'dungeon' ? clamp(Math.floor(surfY * 0.4), 7, 15) : surfY;
     stampStructure(chunk, plan, structBaseY);
     structLx = plan.lx;
     structLz = plan.lz;
@@ -1057,80 +1341,169 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
       kind: plan.kind,
       label: plan.label,
       x: plan.wx,
-      y: structBaseY + 1,
+      y: plan.kind === 'dungeon' ? structBaseY : structBaseY + 1,
       z: plan.wz,
     });
   }
 
-  // 4. Biome-appropriate trees & pumpkins (strictly inside lx, lz in [2..13] so canopies never clip!)
+  // 4. Biome-appropriate trees (willow, jungle multi-tier, spruce pine, oak/birch) & pumpkins
   const rng = mulberry32(hash2Int(cx, cz, seed + 11927));
   for (let lz = 2; lz <= CHUNK_SIZE - 3; lz++) {
     for (let lx = 2; lx <= CHUNK_SIZE - 3; lx++) {
-      if (Math.hypot(lx - structLx, lz - structLz) < 5.8) continue;
+      if (plan && plan.kind !== 'dungeon' && Math.hypot(lx - structLx, lz - structLz) < 5.8) continue;
       const col = samples[lz * CHUNK_SIZE + lx];
       const h = col.height;
-      if (h <= WATER_LEVEL + 1 || h >= WORLD_HEIGHT - 8) continue;
+      if (h <= WATER_LEVEL && col.biome !== 'swamp') continue;
+      if (h >= WORLD_HEIGHT - 12) continue;
       const topV = data[localIndex(lx, h, lz)];
-      if (topV !== V.GRASS && topV !== V.SNOW) continue;
+      if (topV !== V.GRASS && topV !== V.SNOW && topV !== V.MUD) continue;
 
-      let treeChance = 0.011;
+      let treeChance = 0.01;
       let birchRatio = 0.25;
       if (col.biome === 'forest') {
-        treeChance = 0.042;
+        treeChance = 0.024;
         birchRatio = 0.14;
       } else if (col.biome === 'birch_forest') {
-        treeChance = 0.036;
+        treeChance = 0.022;
         birchRatio = 0.88;
       } else if (col.biome === 'desert') {
-        treeChance = 0.0006; // ultra-rare lone desert tree
+        treeChance = 0.0006;
         birchRatio = 0;
       } else if (col.biome === 'mountains') {
-        treeChance = h >= 16 ? 0.003 : 0.012;
+        treeChance = h >= 39 ? 0.003 : 0.01;
         birchRatio = 0.1;
       } else if (col.biome === 'tundra') {
-        treeChance = 0.009;
-        birchRatio = 0.45;
-      } else if (col.biome === 'highlands') {
-        treeChance = 0.0035;
+        treeChance = 0.008;
+        birchRatio = 0.35;
+      } else if (col.biome === 'highlands' || col.biome === 'basalt_highlands') {
+        treeChance = 0.003;
         birchRatio = 0.05;
+      } else if (col.biome === 'swamp') {
+        treeChance = 0.018;
+        birchRatio = 0;
+      } else if (col.biome === 'jungle') {
+        treeChance = 0.025;
+        birchRatio = 0;
+      } else if (col.biome === 'taiga') {
+        treeChance = 0.022;
+        birchRatio = 0;
       }
 
       const roll = rng();
       if (roll < treeChance) {
-        // Keep a tiny clearance around other trees in the chunk
+        let tooClose = false;
+        for (let tz = -2; tz <= 2 && !tooClose; tz++) {
+          for (let tx = -2; tx <= 2; tx++) {
+            const nx = lx + tx;
+            const nz = lz + tz;
+            if (nx < 0 || nx >= CHUNK_SIZE || nz < 0 || nz >= CHUNK_SIZE) continue;
+            for (let ty = 0; ty <= 3; ty++) {
+              if (h + ty >= WORLD_HEIGHT) continue;
+              const nv = data[localIndex(nx, h + ty, nz)];
+              if (nv === V.OAK_LOG || nv === V.BIRCH_LOG || nv === V.SPRUCE_LOG) {
+                tooClose = true;
+                break;
+              }
+            }
+            if (tooClose) break;
+          }
+        }
+        if (tooClose) continue;
         if (
-          data[localIndex(lx - 1, h + 1, lz)] !== V.AIR ||
-          data[localIndex(lx + 1, h + 1, lz)] !== V.AIR ||
-          data[localIndex(lx, h + 1, lz - 1)] !== V.AIR ||
-          data[localIndex(lx, h + 1, lz + 1)] !== V.AIR
+          data[localIndex(lx, h + 1, lz)] !== V.AIR ||
+          data[localIndex(lx, h + 2, lz)] !== V.AIR
         ) {
           continue;
         }
-        const logV = rng() < birchRatio ? V.BIRCH_LOG : V.OAK_LOG;
-        const trunkH = 4 + Math.floor(rng() * 3);
-        for (let ty = 1; ty <= trunkH; ty++) {
-          data[localIndex(lx, h + ty, lz)] = logV;
-        }
-        const crownBase = h + trunkH - 1;
-        for (let dy = 0; dy <= 2; dy++) {
-          const r = dy === 2 ? 1 : 2;
-          for (let dz = -r; dz <= r; dz++) {
-            for (let dx = -r; dx <= r; dx++) {
-              if (dy === 2 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
-              if (dx === 0 && dz === 0 && dy < 2) continue;
-              const ny = crownBase + dy;
-              if (ny >= WORLD_HEIGHT) continue;
-              const nIdx = localIndex(lx + dx, ny, lz + dz);
-              if (data[nIdx] === V.AIR) {
-                data[nIdx] = V.LEAVES;
+        const setT = (dx: number, dy: number, dz: number, val: number) => {
+          const nx = lx + dx;
+          const ny = h + dy;
+          const nz = lz + dz;
+          if (nx < 0 || nx >= CHUNK_SIZE || nz < 0 || nz >= CHUNK_SIZE || ny >= WORLD_HEIGHT) return;
+          if (val === V.LEAVES && data[localIndex(nx, ny, nz)] !== V.AIR) return;
+          data[localIndex(nx, ny, nz)] = val;
+        };
+
+        if (col.biome === 'taiga' || col.biome === 'tundra' || col.biome === 'mountains') {
+          // Dark conifer spruce tree with clean layered skirts and no exposed top log
+          const trunkH = 6 + Math.floor(rng() * 3);
+          for (let ty = 1; ty <= trunkH - 1; ty++) setT(0, ty, 0, V.SPRUCE_LOG);
+          const tiers: Array<[number, number]> = [
+            [trunkH + 1, 0],
+            [trunkH, 1],
+            [trunkH - 1, 1],
+            [trunkH - 2, 2],
+            [trunkH - 3, 1],
+            [trunkH - 4, 2],
+          ];
+          for (const [dy, r] of tiers) {
+            if (dy < 2) continue;
+            for (let dz = -r; dz <= r; dz++) {
+              for (let dx = -r; dx <= r; dx++) {
+                if (r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+                if (dy === trunkH && Math.abs(dx) + Math.abs(dz) > 1) continue;
+                setT(dx, dy, dz, V.LEAVES);
+              }
+            }
+          }
+        } else if (col.biome === 'jungle') {
+          // Tall multi-tier jungle canopy with hanging vines
+          const trunkH = 7 + Math.floor(rng() * 3);
+          for (let ty = 1; ty <= trunkH - 1; ty++) setT(0, ty, 0, V.OAK_LOG);
+          for (const tierY of [trunkH - 3, trunkH]) {
+            const maxDy = tierY === trunkH ? 1 : 0;
+            for (let dy = 0; dy <= maxDy; dy++) {
+              const r = dy === 1 ? 1 : 2;
+              for (let dz = -r; dz <= r; dz++) {
+                for (let dx = -r; dx <= r; dx++) {
+                  if (r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+                  setT(dx, tierY + dy, dz, V.LEAVES);
+                }
+              }
+            }
+          }
+          // Hanging jungle vines
+          for (const [vx, vz] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+            const len = 2 + Math.floor(rng() * 3);
+            for (let vy = 1; vy <= len; vy++) setT(vx, trunkH - vy, vz, V.LEAVES);
+          }
+        } else if (col.biome === 'swamp') {
+          // Drooping willow-style swamp tree
+          const trunkH = 4 + Math.floor(rng() * 2);
+          for (let ty = 1; ty <= trunkH; ty++) setT(0, ty, 0, V.OAK_LOG);
+          for (let dy = 0; dy <= 2; dy++) {
+            const r = dy === 2 ? 1 : 2;
+            for (let dz = -r; dz <= r; dz++) {
+              for (let dx = -r; dx <= r; dx++) {
+                setT(dx, trunkH + dy - 1, dz, V.LEAVES);
+              }
+            }
+          }
+          for (const [vx, vz] of [[-2, -1], [2, 1], [-1, 2], [1, -2]]) {
+            setT(vx, trunkH - 2, vz, V.LEAVES);
+            setT(vx, trunkH - 3, vz, V.LEAVES);
+          }
+        } else {
+          // Classic oak / birch
+          const logV = rng() < birchRatio ? V.BIRCH_LOG : V.OAK_LOG;
+          const trunkH = 4 + Math.floor(rng() * 3);
+          for (let ty = 1; ty <= trunkH; ty++) setT(0, ty, 0, logV);
+          const crownBase = trunkH - 1;
+          for (let dy = 0; dy <= 2; dy++) {
+            const r = dy === 2 ? 1 : 2;
+            for (let dz = -r; dz <= r; dz++) {
+              for (let dx = -r; dx <= r; dx++) {
+                if (dy === 2 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
+                if (dx === 0 && dz === 0 && dy < 2) continue;
+                setT(dx, crownBase + dy, dz, V.LEAVES);
               }
             }
           }
         }
       } else if (
-        (col.biome === 'plains' || col.biome === 'forest') &&
-        topV === V.GRASS &&
-        roll > 0.9965
+        (col.biome === 'plains' || col.biome === 'forest' || col.biome === 'swamp') &&
+        (topV === V.GRASS || topV === V.MUD) &&
+        roll > (col.biome === 'swamp' ? 0.989 : 0.9965)
       ) {
         data[localIndex(lx, h + 1, lz)] = V.PUMPKIN;
       }
@@ -1155,30 +1528,36 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
     }
   }
 
-  // 6. Index torches & chests inside this chunk
+  // 6. Index torches (including blue/red dungeon torches) & chests inside this chunk
   for (let y = 1; y < WORLD_HEIGHT; y++) {
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
         const v = data[localIndex(lx, y, lz)];
-        if (v === VOXEL_TORCH) chunk.torches.push({ x: baseWx + lx, y, z: baseWz + lz });
+        if (isTorchVoxel(v)) chunk.torches.push({ x: baseWx + lx, y, z: baseWz + lz });
         else if (v === V.CHEST) chunk.chests.push({ x: baseWx + lx, y, z: baseWz + lz });
       }
     }
   }
 
-  // 7. Biome-appropriate peaceful animals (strictly on natural ground, NEVER on roofs!)
-  const roofSet = new Set<number>([V.BRICK, V.OAK_PLANK, V.STONE_BRICK, V.COBBLE]);
+  // 7. Biome-appropriate peaceful animals & neutral Wolves (strictly on natural ground, NEVER on roofs!)
+  const roofSet = new Set<number>([V.BRICK, V.OAK_PLANK, V.STONE_BRICK, V.COBBLE, V.MOSSY_BRICK]);
   const centerCol = samples[8 * CHUNK_SIZE + 8];
-  if (centerCol.biome !== 'desert' && rng() < 0.34) {
+  if (centerCol.biome !== 'desert' && rng() < 0.36) {
     const count = 1 + (rng() < 0.45 ? 1 : 0);
     const pool: NpcId[] =
       centerCol.biome === 'tundra' || centerCol.biome === 'mountains'
         ? ['sheep', 'sheep', 'cow']
-        : ['cow', 'pig', 'sheep'];
+        : centerCol.biome === 'taiga'
+          ? ['wolf', 'wolf', 'sheep']
+          : centerCol.biome === 'forest'
+            ? ['cow', 'pig', 'sheep', 'wolf']
+            : centerCol.biome === 'basalt_highlands'
+              ? ['sheep']
+              : ['cow', 'pig', 'sheep'];
     for (let i = 0; i < count; i++) {
       const lx = 2 + Math.floor(rng() * (CHUNK_SIZE - 4));
       const lz = 2 + Math.floor(rng() * (CHUNK_SIZE - 4));
-      if (Math.hypot(lx - structLx, lz - structLz) < 5) continue;
+      if (plan && plan.kind !== 'dungeon' && Math.hypot(lx - structLx, lz - structLz) < 5) continue;
       const col = samples[lz * CHUNK_SIZE + lx];
       if (col.height <= WATER_LEVEL + 1) continue;
       const g = data[localIndex(lx, col.height, lz)];
@@ -1189,7 +1568,6 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
       ) {
         continue;
       }
-      // Guard against spawning next to or on any roof block
       let nearRoof = false;
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (roofSet.has(data[localIndex(lx + dx, col.height, lz + dz)])) {
@@ -1228,14 +1606,62 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
     }
   }
 
-  // 8. Underground-only hostiles (STRICTLY where sky is blocked & far from torches -> lightLevel === 0)
-  if (world.config.caves && rng() < 0.22) {
-    for (let attempt = 0; attempt < 10; attempt++) {
+  // Structure-specific mini-boss / guards (Dungeon & Jungle Temple spawn Golem mini-boss!)
+  if (plan && plan.cx === cx && plan.cz === cz) {
+    if (plan.kind === 'dungeon') {
+      chunk.mobSpawns.push({
+        id: 'golem',
+        x: baseWx + structLx + 0.5,
+        y: structBaseY,
+        z: baseWz + structLz + 0.5,
+        yaw: 0,
+        hostile: true,
+      });
+      chunk.mobSpawns.push({
+        id: 'spider',
+        x: baseWx + structLx - 2 + 0.5,
+        y: structBaseY,
+        z: baseWz + structLz + 1 + 0.5,
+        yaw: 0.5,
+        hostile: true,
+      });
+      chunk.mobSpawns.push({
+        id: 'skeleton',
+        x: baseWx + structLx + 2 + 0.5,
+        y: structBaseY,
+        z: baseWz + structLz + 1 + 0.5,
+        yaw: -0.5,
+        hostile: true,
+      });
+    } else if (plan.kind === 'jungle_temple') {
+      // Spawn inside the dark temple interior (lightLevel === 0 under solid mossy roof!)
+      chunk.mobSpawns.push({
+        id: 'golem',
+        x: baseWx + structLx + 0.5,
+        y: structBaseY + 1,
+        z: baseWz + structLz + 0.5,
+        yaw: 0,
+        hostile: true,
+      });
+      chunk.mobSpawns.push({
+        id: 'spider',
+        x: baseWx + structLx - 1 + 0.5,
+        y: structBaseY + 1,
+        z: baseWz + structLz + 1 + 0.5,
+        yaw: 0,
+        hostile: true,
+      });
+    }
+  }
+
+  // 8. Underground-only hostiles (STRICTLY where sky is blocked & far from warm torches -> lightLevel === 0)
+  if (world.config.caves && rng() < 0.28) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const lx = 2 + Math.floor(rng() * (CHUNK_SIZE - 4));
       const lz = 2 + Math.floor(rng() * (CHUNK_SIZE - 4));
       const h = samples[lz * CHUNK_SIZE + lx].height;
-      if (h < 8) continue;
-      const y = 2 + Math.floor(rng() * Math.max(1, h - 5));
+      if (h < 12) continue;
+      const y = 2 + Math.floor(rng() * Math.max(1, h - 6));
       if (
         !isSolidVoxel(data[localIndex(lx, y - 1, lz)]) ||
         data[localIndex(lx, y, lz)] !== V.AIR ||
@@ -1243,7 +1669,6 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
       ) {
         continue;
       }
-      // Confirm solid roof overhead
       let hasRoof = false;
       for (let cy = y + 2; cy < WORLD_HEIGHT; cy++) {
         const cv = data[localIndex(lx, cy, lz)];
@@ -1253,12 +1678,15 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
         }
       }
       if (!hasRoof) continue;
-      // Confirm no torch inside 7.5m
       const wx = baseWx + lx;
       const wz = baseWz + lz;
-      const lit = chunk.torches.some((t) => Math.hypot(t.x - wx, t.y - y, t.z - wz) < 7.5);
+      const lit = chunk.torches.some(
+        (t) =>
+          data[localIndex(t.x - baseWx, t.y, t.z - baseWz)] === VOXEL_TORCH &&
+          Math.hypot(t.x - wx, t.y - y, t.z - wz) < 7.5,
+      );
       if (lit) continue;
-      const hostiles: NpcId[] = ['zombie', 'skeleton', 'slime'];
+      const hostiles: NpcId[] = ['zombie', 'skeleton', 'slime', 'spider', 'creeper'];
       chunk.mobSpawns.push({
         id: hostiles[Math.floor(rng() * hostiles.length)],
         x: wx + 0.5,
@@ -1413,15 +1841,16 @@ export function generateWorld(config: WorldConfig, initialChunkRadius = 2): Voxe
   // If the player requested a specific starting biome, spiral-search the seed's climate field for it
   // (while keeping the rest of the 1500-3000m world packed with all 7 biomes!)
   if (config.biome !== 'random') {
+    const minH = config.biome === 'swamp' ? WATER_LEVEL + 1 : WATER_LEVEL + 2;
     let found = false;
-    for (let r = 0; r <= 1200 && !found; r += 36) {
+    for (let r = 0; r <= 2400 && !found; r += 36) {
       const steps = Math.max(1, Math.round((2 * Math.PI * r) / 48));
       for (let i = 0; i < steps; i++) {
         const a = (i / steps) * Math.PI * 2 + seedRng() * 0.2;
         const tx = climateOffsetX + Math.round(Math.cos(a) * r);
         const tz = climateOffsetZ + Math.round(Math.sin(a) * r);
         const sample = sampleTerrainColumn(config.seed, 0, 0, tx, tz);
-        if (sample.biome === config.biome && sample.height >= WATER_LEVEL + 2 && !sample.isRiver) {
+        if (sample.biome === config.biome && sample.height >= minH && !sample.isRiver) {
           climateOffsetX = tx;
           climateOffsetZ = tz;
           found = true;
@@ -1465,8 +1894,8 @@ export function generateWorld(config: WorldConfig, initialChunkRadius = 2): Voxe
     waterLevel: WATER_LEVEL,
     climateOffsetX,
     climateOffsetZ,
-    spawn: { x: spawnX + 0.5, y: 14, z: spawnZ + 0.5, yaw: seedRng() * Math.PI * 2 },
-    panoramaCenter: { x: spawnX + 0.5, y: 13.5, z: spawnZ + 0.5 },
+    spawn: { x: spawnX + 0.5, y: WATER_LEVEL + 3, z: spawnZ + 0.5, yaw: seedRng() * Math.PI * 2 },
+    panoramaCenter: { x: spawnX + 0.5, y: WATER_LEVEL + 2.5, z: spawnZ + 0.5 },
     chunks: new Map(),
     edits: new Map(),
     structures: [],
@@ -1513,7 +1942,7 @@ export function generateWorld(config: WorldConfig, initialChunkRadius = 2): Voxe
   };
   world.panoramaCenter = {
     x: spawnX + 0.5,
-    y: Math.max(11, bestY + 1.5),
+    y: Math.max(WATER_LEVEL + 1, bestY + 1.5),
     z: spawnZ + 0.5,
   };
 
