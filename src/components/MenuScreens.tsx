@@ -900,6 +900,16 @@ export function SettingsModal({
 
           <button
             type="button"
+            aria-pressed={settings.showFps}
+            onClick={() => set('showFps', !settings.showFps)}
+            className="sm:col-span-2 mc-btn h-9 px-3 rounded-md text-xs font-bold flex items-center justify-between"
+          >
+            <span>Hiện bảng FPS trên màn hình</span>
+            <span className="text-[#f4c14b]">{settings.showFps ? 'Bật' : 'Tắt'}</span>
+          </button>
+
+          <button
+            type="button"
             aria-pressed={settings.tvDpad}
             onClick={() => set('tvDpad', !settings.tvDpad)}
             className={`sm:col-span-2 h-10 px-3 rounded-md text-xs font-bold flex items-center justify-between ${

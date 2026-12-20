@@ -197,6 +197,7 @@ export interface GameSettings {
   sensitivity: number; // 0.4 .. 2.0
   autoJump: boolean;
   dayCycle: boolean;
+  showFps: boolean;
   muted: boolean;
 }
 
@@ -212,6 +213,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sensitivity: 1.0,
   autoJump: true,
   dayCycle: true,
+  showFps: true,
   muted: false,
 };
 
@@ -953,6 +955,7 @@ export function loadSettings(): GameSettings {
       chunkDistance: clampChunkDistance(parsed.chunkDistance ?? base.chunkDistance, base.chunkDistance),
       keybinds: normalizeKeybinds(parsed.keybinds),
       sensitivity: Math.max(0.4, Math.min(2.0, Number(parsed.sensitivity ?? 1.0))),
+      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : true,
     };
   } catch {
     return base;

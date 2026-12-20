@@ -513,6 +513,7 @@ export default function App() {
           muted={settings.muted}
           showTouch={showTouch}
           showTvDpad={settings.tvDpad}
+          showFps={settings.showFps}
           isTv={activeIsTv}
           isFullscreen={isFullscreen}
           canFullscreen={canFullscreen}

@@ -15,7 +15,7 @@ import type { NpcId } from './catalog';
 export const CHUNK_SIZE = 16;
 export const WORLD_HEIGHT = 64;
 export const WATER_LEVEL = 28;
-export const REGION_CHUNKS = 4; // 64×64m region grid for organic, non-repeating structures
+export const REGION_CHUNKS = 8; // 128×128m region grid so structures feel moderately rare and rewarding to discover
 
 export const VOXEL_AIR = 0;
 export const VOXEL_WATER = 29;
@@ -683,15 +683,15 @@ function getRegionStructure(
 ): PlannedStructure | null {
   if (!world.config.structures) return null;
   const h = hash2Int(rx, rz, world.config.seed + 9187);
-  // ~58% of 64×64m regions hold an organic landmark so nature stays wide & unpredictable
-  if ((h % 100) >= 58) return null;
+  // ~55% of 128×128m regions hold a landmark so wilderness stays spacious & structures feel rewarding
+  if ((h % 100) >= 55) return null;
 
-  const subCx = (h >>> 7) & 3;
-  const subCz = (h >>> 9) & 3;
+  const subCx = (h >>> 7) & 7;
+  const subCz = (h >>> 10) & 7;
   const cx = rx * REGION_CHUNKS + subCx;
   const cz = rz * REGION_CHUNKS + subCz;
-  const lx = 6 + ((h >>> 11) % 5); // 6..10 keeps a radius-4 footprint strictly inside 0..15!
-  const lz = 6 + ((h >>> 14) % 5);
+  const lx = 6 + ((h >>> 13) % 5); // 6..10 keeps a radius-4 footprint strictly inside 0..15!
+  const lz = 6 + ((h >>> 16) % 5);
   const wx = cx * CHUNK_SIZE + lx;
   const wz = cz * CHUNK_SIZE + lz;
   if (wx < world.minX + 8 || wx > world.maxX - 8 || wz < world.minZ + 8 || wz > world.maxZ - 8) {
@@ -1235,7 +1235,7 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
           } else if (col.biome === 'mountains') {
             v = h >= 42 ? V.SNOW : h >= 37 ? V.STONE : nearWater ? V.SAND : V.GRASS;
           } else if (col.biome === 'highlands') {
-            v = h <= WATER_LEVEL + 2 ? V.SAND : y % 3 === 0 ? V.BRICK : y % 2 === 0 ? V.STONE_BRICK : V.DIRT;
+            v = h <= WATER_LEVEL + 2 ? V.SAND : h >= 41 ? V.BASALT : y % 3 === 0 ? V.STONE : y % 2 === 0 ? V.COBBLE : V.DIRT;
           } else if (col.biome === 'basalt_highlands') {
             v = h <= WATER_LEVEL + 1 ? V.STONE : V.BASALT;
           } else if (col.biome === 'swamp') {
@@ -1245,7 +1245,7 @@ function generateChunkData(world: VoxelWorld, cx: number, cz: number): WorldChun
           }
         } else if (y >= h - 2) {
           if (col.biome === 'desert') v = V.SAND;
-          else if (col.biome === 'highlands') v = y % 2 === 0 ? V.BRICK : V.SAND;
+          else if (col.biome === 'highlands') v = y % 2 === 0 ? V.DIRT : V.STONE;
           else if (col.biome === 'basalt_highlands') v = V.BASALT;
           else if (col.biome === 'swamp') v = V.MUD;
           else if (col.biome === 'mountains' && h >= 37) v = V.STONE;

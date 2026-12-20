@@ -145,6 +145,7 @@ interface SurvivalHudProps {
   onJump: () => void;
   onToggleFly: () => void;
   onToggleSprint: () => void;
+  showFps?: boolean;
 }
 
 type PadDir = 'up' | 'down' | 'left' | 'right';
@@ -155,6 +156,7 @@ export function SurvivalHud({
   showTouch,
   showTvDpad = false,
   isTv = false,
+  showFps = true,
   isFullscreen,
   canFullscreen,
   onSelectSlot,
@@ -439,24 +441,37 @@ export function SurvivalHud({
                   <span className="text-[#b8e6a8]">{hud.biomeName}</span>
                 </span>
               </div>
-              <div className="font-mono text-[10px] md:text-xs text-[#ece3cd] tabular-nums">
-                {hud.compassLabel} · X {hud.coords.x} Y {hud.coords.y} Z {hud.coords.z}
-                {hud.nearestLandmark && (
-                  <span className="text-[#ffd973]">
-                    {' '}· {hud.nearestLandmark.arrow} {hud.nearestLandmark.label} {hud.nearestLandmark.dist}m
-                  </span>
-                )}
+              <div className="font-mono text-[10px] md:text-xs text-[#ece3cd] tabular-nums flex items-center gap-2">
+                <span>
+                  {hud.compassLabel} · X {hud.coords.x} Y {hud.coords.y} Z {hud.coords.z}
+                </span>
               </div>
             </div>
-            {hud.lightLevel === 0 && (
-              <div
-                data-testid="dark-zone-warning"
-                className="rounded-md bg-[#261a38]/92 border border-[#b48eff]/55 px-2 py-0.5 text-[10px] md:text-[11px] font-semibold text-[#e6d6ff] flex items-center gap-1 shadow-md"
-              >
-                <Moon className="w-3 h-3 text-[#d0b3ff] shrink-0" />
-                <span>Tối · Quái có thể xuất hiện</span>
-              </div>
-            )}
+            <div className="flex items-center gap-1.5">
+              {showFps && (
+                <div
+                  data-testid="fps-counter"
+                  className={`rounded-md bg-[#121614]/88 border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shadow-md ${
+                    hud.fps >= 50
+                      ? 'border-[#6ee77a]/50 text-[#9cf5a4]'
+                      : hud.fps >= 25
+                        ? 'border-[#f4c14b]/50 text-[#ffe082]'
+                        : 'border-[#ff6b6b]/55 text-[#ff9f9f]'
+                  }`}
+                >
+                  {hud.fps} FPS
+                </div>
+              )}
+              {hud.lightLevel === 0 && (
+                <div
+                  data-testid="dark-zone-warning"
+                  className="rounded-md bg-[#261a38]/92 border border-[#b48eff]/55 px-2 py-0.5 text-[10px] md:text-[11px] font-semibold text-[#e6d6ff] flex items-center gap-1 shadow-md"
+                >
+                  <Moon className="w-3 h-3 text-[#d0b3ff] shrink-0" />
+                  <span>Tối · Quái có thể xuất hiện</span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Ephemeral toast notification */}

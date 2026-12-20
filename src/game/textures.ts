@@ -758,18 +758,18 @@ export function createTextureLibrary(
     return { color: col, height: h };
   });
 
-  // 8. Deep smooth charcoal basalt (for gold ore, 256x256)
+  // 8. Crisp sculpted charcoal-slate basalt (for basalt highlands & gold ore, 256x256)
   const basaltBuilt = buildHybridPair(STD_SIZE, aniso, (u, v) => {
-    const warp = fbm(u, v, 4, 3, 131) * 0.12;
-    const strata = fbm(u + warp, v + warp, 6, 4, 149);
+    const warp = fbm(u, v, 4, 3, 131) * 0.1;
+    const strata = fbm(u * 1.4 + warp, v * 0.55 + warp, 6, 4, 149);
     const fine = fbm(u, v, 18, 3, 163);
     const vein = Math.abs(fbm(u + warp, v - warp, 7, 3, 173) - 0.5);
     const crack = clamp01(1 - vein * 20);
-    let col = mixRgb([34, 39, 46], [62, 68, 77], strata);
-    col = mixRgb(col, [20, 23, 28], crack * 0.6);
+    let col = mixRgb([52, 58, 68], [92, 100, 114], strata);
+    col = mixRgb(col, [28, 32, 39], crack * 0.58);
     return {
       color: col,
-      height: 0.45 + (strata - 0.5) * 0.5 + (fine - 0.5) * 0.2 - crack * 0.42,
+      height: 0.45 + (strata - 0.5) * 0.5 + (fine - 0.5) * 0.22 - crack * 0.42,
     };
   });
 
@@ -980,92 +980,107 @@ export function createTextureLibrary(
     bumpMap: configureTexture(ftBump, false, aniso, true),
   };
 
-  // 17. COBBLESTONE (256x256): interlocking smooth rounded cobbles with deep mortar crevices & faint moss
+  // 17. COBBLESTONE (256x256): tight interlocking fitted polygonal masonry stones with crisp mortar
   const cobbleBuilt = buildHybridPair(
     STD_SIZE,
     aniso,
     (u, v) => {
       const n = fbm(u, v, 8, 3, 401);
-      return { color: mixRgb([78, 84, 90], [108, 114, 120], n), height: 0.1 + n * 0.1 };
+      return { color: mixRgb([56, 61, 68], [80, 86, 94], n), height: 0.08 + n * 0.08 };
     },
     (cCtx, bCtx, s) => {
       const rnd = seededRand(409);
-      const gridN = 4;
-      const cell = s / gridN;
-      const stones: Array<{
-        x: number;
-        y: number;
-        rx: number;
-        ry: number;
-        ang: number;
-        base: Rgb;
-        hi: Rgb;
-        bump: number;
-      }> = [];
-      const palettes: Array<[Rgb, Rgb]> = [
-        [[142, 148, 156], [196, 202, 208]],
-        [[128, 136, 144], [178, 184, 190]],
-        [[154, 152, 146], [206, 204, 196]],
-        [[118, 128, 134], [166, 174, 180]],
+      const palettes: Array<[Rgb, Rgb, Rgb]> = [
+        [[112, 118, 126], [150, 156, 164], [192, 198, 204]],
+        [[102, 108, 116], [136, 142, 150], [176, 182, 188]],
+        [[124, 122, 116], [160, 158, 150], [198, 196, 188]],
+        [[94, 102, 108], [126, 134, 140], [168, 176, 182]],
       ];
-      for (let gy = 0; gy < gridN; gy++) {
-        for (let gx = 0; gx < gridN; gx++) {
-          const pal = palettes[Math.floor(rnd() * palettes.length)];
-          stones.push({
-            x: (gx + 0.5 + (rnd() - 0.5) * 0.42) * cell,
-            y: (gy + 0.5 + (rnd() - 0.5) * 0.42) * cell,
-            rx: cell * (0.42 + rnd() * 0.18),
-            ry: cell * (0.34 + rnd() * 0.18),
-            ang: (rnd() - 0.5) * 0.85,
-            base: pal[0],
-            hi: pal[1],
-            bump: Math.round(168 + rnd() * 72),
-          });
+      // Build 4 staggered fitted masonry rows with varied stone widths
+      const rows = 4;
+      const rowH = s / rows;
+      const mortar = Math.max(3, Math.round(s * 0.022));
+      for (let r = 0; r < rows; r++) {
+        const y0 = r * rowH;
+        const count = r % 2 === 0 ? 3 : 4;
+        const widths: number[] = [];
+        let sum = 0;
+        for (let c = 0; c < count; c++) {
+          const w = 0.72 + rnd() * 0.56;
+          widths.push(w);
+          sum += w;
         }
-      }
-      // Subtle moss tucked in crevices
-      for (let i = 0; i < 14; i++) {
-        cCtx.fillStyle = 'rgba(68, 104, 52, 0.28)';
-        cCtx.beginPath();
-        cCtx.arc(rnd() * s, rnd() * s, 6 + rnd() * 10, 0, Math.PI * 2);
-        cCtx.fill();
-      }
-      for (const st of stones) {
-        for (let ox = -1; ox <= 1; ox++) {
-          for (let oy = -1; oy <= 1; oy++) {
-            const px = st.x + ox * s;
-            const py = st.y + oy * s;
-            if (px < -cell || px > s + cell || py < -cell || py > s + cell) continue;
+        let cursor = (r % 2 === 1 ? 0.14 : 0) * s;
+        for (let c = 0; c < count; c++) {
+          const sw = (widths[c] / sum) * s;
+          const pal = palettes[Math.floor(rnd() * palettes.length)];
+          const bump = Math.round(165 + rnd() * 72);
+          const x0 = cursor;
+          const pad = mortar * 0.65;
+          const j1 = (rnd() - 0.5) * 4;
+          const j2 = (rnd() - 0.5) * 4;
+          const j3 = (rnd() - 0.5) * 4;
+          const j4 = (rnd() - 0.5) * 4;
+          const pts: Array<[number, number]> = [
+            [pad + 4, pad + j1],
+            [sw - pad - 4, pad + j2],
+            [sw - pad, pad + 6],
+            [sw - pad + j3, rowH - pad - 6],
+            [sw - pad - 6, rowH - pad + j4],
+            [pad + 6, rowH - pad - j1 * 0.5],
+            [pad, rowH - pad - 6],
+            [pad - j2 * 0.5, pad + 6],
+          ];
+          const tracePoly = (ctx: CanvasRenderingContext2D) => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+            ctx.closePath();
+          };
+          for (const ox of [-s, 0, s]) {
+            const px = x0 + ox;
+            if (px > s + 10 || px + sw < -10) continue;
             cCtx.save();
-            cCtx.translate(px, py);
-            cCtx.rotate(st.ang);
-            const grad = cCtx.createRadialGradient(-st.rx * 0.22, -st.ry * 0.26, 2, 0, 0, Math.max(st.rx, st.ry) * 1.08);
-            grad.addColorStop(0, `rgb(${st.hi[0]},${st.hi[1]},${st.hi[2]})`);
-            grad.addColorStop(0.75, `rgb(${st.base[0]},${st.base[1]},${st.base[2]})`);
-            grad.addColorStop(1, 'rgb(52,56,60)');
+            cCtx.translate(px, y0);
+            tracePoly(cCtx);
+            const grad = cCtx.createLinearGradient(0, 0, sw * 0.5, rowH);
+            grad.addColorStop(0, `rgb(${pal[2][0]},${pal[2][1]},${pal[2][2]})`);
+            grad.addColorStop(0.32, `rgb(${pal[1][0]},${pal[1][1]},${pal[1][2]})`);
+            grad.addColorStop(1, `rgb(${pal[0][0]},${pal[0][1]},${pal[0][2]})`);
             cCtx.fillStyle = grad;
-            cCtx.beginPath();
-            cCtx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
             cCtx.fill();
-            cCtx.strokeStyle = 'rgba(26,30,34,0.72)';
-            cCtx.lineWidth = 3.2;
+            cCtx.strokeStyle = 'rgba(26, 30, 35, 0.78)';
+            cCtx.lineWidth = Math.max(1.5, s * 0.01);
+            cCtx.stroke();
+            // Subtle sunlit upper bevel highlight
+            cCtx.strokeStyle = 'rgba(236, 240, 244, 0.34)';
+            cCtx.lineWidth = Math.max(1, s * 0.008);
+            cCtx.beginPath();
+            cCtx.moveTo(pts[0][0], pts[0][1] + 2);
+            cCtx.lineTo(pts[1][0], pts[1][1] + 2);
             cCtx.stroke();
             cCtx.restore();
 
             bCtx.save();
-            bCtx.translate(px, py);
-            bCtx.rotate(st.ang);
-            const bg = bCtx.createRadialGradient(0, 0, 2, 0, 0, Math.max(st.rx, st.ry));
-            bg.addColorStop(0, `rgb(${st.bump},${st.bump},${st.bump})`);
-            bg.addColorStop(0.82, `rgb(${Math.round(st.bump * 0.72)},${Math.round(st.bump * 0.72)},${Math.round(st.bump * 0.72)})`);
-            bg.addColorStop(1, 'rgb(22,22,22)');
-            bCtx.fillStyle = bg;
-            bCtx.beginPath();
-            bCtx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
+            bCtx.translate(px, y0);
+            tracePoly(bCtx);
+            bCtx.fillStyle = `rgb(${bump},${bump},${bump})`;
             bCtx.fill();
+            bCtx.strokeStyle = 'rgb(24,24,24)';
+            bCtx.lineWidth = Math.max(2, s * 0.012);
+            bCtx.stroke();
             bCtx.restore();
           }
+          cursor += sw;
         }
+      }
+      // Sparse faint moss peeking into a few mortar seams
+      for (let i = 0; i < 8; i++) {
+        cCtx.fillStyle = 'rgba(68, 114, 52, 0.28)';
+        const mr = Math.round(rnd() * rows) * rowH;
+        cCtx.beginPath();
+        cCtx.ellipse(rnd() * s, mr, 8 + rnd() * 12, 3 + rnd() * 4, 0, 0, Math.PI * 2);
+        cCtx.fill();
       }
     },
   );

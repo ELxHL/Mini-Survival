@@ -28,6 +28,7 @@ interface CharacterRig {
   earL?: THREE.Group;
   earR?: THREE.Group;
   slimeCore?: THREE.Object3D;
+  abdomen?: THREE.Group;
 }
 
 interface TierMaterialSet {
@@ -78,9 +79,10 @@ function makePivot(
 export function createEntityResources(
   blockRes: BlockResources,
   isCompactGpu: boolean,
+  isTvFast = false,
 ): EntityResources {
   const geos: THREE.BufferGeometry[] = [];
-  const mats: Record<string, THREE.Material> = {
+  const rawMats: Record<string, THREE.Material> = {
     // Stylized human & character skins
     skin: new THREE.MeshStandardMaterial({ color: 0xf0c29e, roughness: 0.68, metalness: 0 }),
     skinWarm: new THREE.MeshStandardMaterial({ color: 0xe3ad86, roughness: 0.72, metalness: 0 }),
@@ -303,6 +305,31 @@ export function createEntityResources(
     breadCrust: new THREE.MeshStandardMaterial({ color: 0xc98236, roughness: 0.72 }),
     breadScore: new THREE.MeshStandardMaterial({ color: 0xf0d5a4, roughness: 0.88 }),
   };
+
+  // Smart TV fast path: convert Standard/Physical (clearcoat) entity materials to lightweight Lambert
+  const mats: Record<string, THREE.Material> = {};
+  if (isTvFast) {
+    for (const [key, m] of Object.entries(rawMats)) {
+      if (m instanceof THREE.MeshStandardMaterial) {
+        const lp: THREE.MeshLambertMaterialParameters = {
+          color: m.color.getHex(),
+        };
+        if (m.transparent) lp.transparent = true;
+        if (m.opacity < 1) lp.opacity = m.opacity;
+        if (!m.depthWrite) lp.depthWrite = false;
+        if (m.emissiveIntensity > 0) {
+          lp.emissive = m.emissive.getHex();
+          lp.emissiveIntensity = m.emissiveIntensity;
+        }
+        mats[key] = new THREE.MeshLambertMaterial(lp);
+        m.dispose();
+      } else {
+        mats[key] = m;
+      }
+    }
+  } else {
+    Object.assign(mats, rawMats);
+  }
 
   const geoCache = new Map<string, THREE.BufferGeometry>();
 
@@ -924,61 +951,88 @@ export function createEntityGroup(
     }
 
     // =========================================================================
-    // 9. SPIDER — Low Fast Cave Crawler with 8 Articulated Legs & Glowing Eyes
+    // 9. SPIDER — Articulated 8-Legged Cave Hunter with Fangs & Bulbous Abdomen
     // =========================================================================
     case 'spider': {
       const body = makePivot(g, [0, 0, 0], [0, 0, 0]);
-      // Thorax & larger bulbous abdomen
-      makePart(body, box(0.46, 0.28, 0.42, 0.08), mats.spiderBody, [0, 0.34, 0.14], [0, 0.05, 0.12]);
-      makePart(body, sph(0.32, 12, 10), mats.spiderBody, [0, 0.38, -0.34], [0, 0.14, -0.26], undefined, [1.15, 0.85, 1.25]);
-      // Glowing crimson spider eye cluster
-      for (const [ex, ey, er] of [
-        [-0.12, 0.38, 0.048], [0.12, 0.38, 0.048],
-        [-0.045, 0.35, 0.032], [0.045, 0.35, 0.032],
-        [-0.18, 0.33, 0.028], [0.18, 0.33, 0.028],
-      ] as Array<[number, number, number]>) {
-        makePart(body, sph(er, 7, 6), mats.eyeRedGlow, [ex, ey, 0.34], [ex, 0.08, 0.3], undefined, undefined, undefined, false);
+      // Armored cephalothorax + slight neck waist
+      makePart(body, box(0.42, 0.24, 0.36, 0.08), mats.spiderBody, [0, 0.35, 0.17], [0, 0.06, 0.12]);
+      makePart(body, box(0.36, 0.09, 0.26, 0.04), mats.spiderLeg, [0, 0.455, 0.15], [0, 0.14, 0.1], undefined, undefined, undefined, false);
+      // Curved venomous fangs / pedipalps
+      for (const s of [-1, 1] as const) {
+        makePart(body, cone(0.036, 0.14, 5), mats.spiderLeg, [s * 0.11, 0.28, 0.39], [s * 0.08, 0.02, 0.3], [1.95, 0, -s * 0.25], undefined, undefined, false);
+        makePart(body, cone(0.02, 0.07, 4), mats.boneShade, [s * 0.09, 0.24, 0.435], [s * 0.08, 0, 0.34], [2.45, 0, -s * 0.32], undefined, undefined, false);
       }
-      // 8 angled legs grouped into front/back pairs for crisp gait animation
-      const makeLegGroup = (side: -1 | 1, zOffs: number[]): THREE.Group => {
-        const lg = makePivot(body, [side * 0.2, 0.32, zOffs.reduce((a, b) => a + b, 0) / zOffs.length], [side * 0.22, -0.05, 0]);
+
+      // Bulbous breathing abdomen with subtle dark-crimson chevron markings
+      const abdomen = makePivot(body, [0, 0.38, -0.06], [0, 0.14, -0.2], false);
+      makePart(abdomen, sph(0.31, 12, 10), mats.spiderBody, [0, 0.02, -0.32], [0, 0.12, -0.22], undefined, [1.14, 0.86, 1.3]);
+      makePart(abdomen, box(0.18, 0.06, 0.22, 0.02), mats.eyeRedGlow, [0, 0.255, -0.28], [0, 0.24, -0.2], undefined, undefined, undefined, false);
+      makePart(abdomen, box(0.12, 0.05, 0.16, 0.02), mats.eyeRedGlow, [0, 0.235, -0.48], [0, 0.22, -0.36], undefined, undefined, undefined, false);
+
+      // Glowing crimson 6-eye cluster with dark socket rings
+      for (const [ex, ey, ez, er] of [
+        [-0.11, 0.385, 0.345, 0.044], [0.11, 0.385, 0.345, 0.044],
+        [-0.038, 0.355, 0.358, 0.028], [0.038, 0.355, 0.358, 0.028],
+        [-0.175, 0.34, 0.315, 0.026], [0.175, 0.34, 0.315, 0.026],
+      ] as Array<[number, number, number, number]>) {
+        makePart(body, sph(er * 1.18, 6, 5), mats.socketDark, [ex, ey, ez - 0.012], [ex, 0.08, 0.28], undefined, undefined, undefined, false);
+        makePart(body, sph(er, 7, 6), mats.eyeRedGlow, [ex, ey, ez], [ex, 0.08, 0.3], undefined, undefined, undefined, false);
+      }
+
+      // 8 sculpted jointed legs (upper femur -> knee sphere -> tapered tibia touching floor)
+      const makeLegPair = (side: -1 | 1, zOffs: number[], splay: number): THREE.Group => {
+        const lg = makePivot(body, [side * 0.19, 0.34, zOffs.reduce((a, b) => a + b, 0) / zOffs.length], [side * 0.24, -0.05, 0], false);
         for (const zOff of zOffs) {
           const rz = zOff - lg.position.z;
-          makePart(lg, box(0.42, 0.068, 0.068, 0.02), mats.spiderLeg, [side * 0.18, 0.05, rz], [side * 0.1, 0, 0], [0, 0, side * 0.42]);
-          makePart(lg, box(0.42, 0.06, 0.06, 0.02), mats.spiderBody, [side * 0.36, -0.14, rz], [side * 0.16, -0.08, 0], [0, 0, -side * 1.15]);
+          const legTiltY = (zOff - 0.05) * 0.55;
+          // Femur rising upward and outward
+          makePart(lg, cyl(0.032, 0.042, 0.38, 6), mats.spiderLeg, [side * 0.16, 0.12, rz + legTiltY * 0.08], [0, 0, 0], [0, -side * legTiltY, -side * 0.92]);
+          // Knee joint bulb
+          makePart(lg, sph(0.042, 6, 5), mats.spiderBody, [side * 0.31, 0.22, rz + legTiltY * 0.16], [0, 0, 0], undefined, undefined, undefined, false);
+          // Tapered tibia reaching down firmly to y=0
+          makePart(lg, cyl(0.036, 0.018, 0.56 * splay, 6), mats.spiderBody, [side * 0.45, -0.06, rz + legTiltY * 0.24], [0, 0, 0], [0, -side * legTiltY, side * 0.46]);
         }
         return lg;
       };
-      const legFL = makeLegGroup(-1, [0.22, 0.06]);
-      const legFR = makeLegGroup(1, [0.22, 0.06]);
-      const legBL = makeLegGroup(-1, [-0.1, -0.26]);
-      const legBR = makeLegGroup(1, [-0.1, -0.26]);
-      g.userData.rig = { kind: 'spider', body, legFL, legFR, legBL, legBR } satisfies CharacterRig;
+      const legFL = makeLegPair(-1, [0.24, 0.08], 1.05);
+      const legFR = makeLegPair(1, [0.24, 0.08], 1.05);
+      const legBL = makeLegPair(-1, [-0.08, -0.24], 1.08);
+      const legBR = makeLegPair(1, [-0.08, -0.24], 1.08);
+      g.userData.rig = { kind: 'spider', body, abdomen, legFL, legFR, legBL, legBR } satisfies CharacterRig;
       break;
     }
 
     // =========================================================================
-    // 10. CREEPER — Tall Moss-Green Silent Stalker with 4 Stomp Feet
+    // 10. CREEPER — Moss-Mottled Silent Stalker with Recessed Iconic Face
     // =========================================================================
     case 'creeper': {
       const body = makePivot(g, [0, 0, 0], [0, 0, 0]);
       const torso = makePivot(body, [0, 0.72, 0], [0, 0.08, 0]);
-      makePart(torso, box(0.44, 0.76, 0.28, 0.05), mats.creeperGreen, [0, 0.02, 0], [0, 0, 0]);
-      makePart(torso, box(0.22, 0.2, 0.3, 0.03), mats.creeperDark, [-0.08, 0.14, 0], [0, 0, 0], undefined, undefined, undefined, false);
-      makePart(torso, box(0.18, 0.18, 0.3, 0.03), mats.creeperDark, [0.1, -0.12, 0], [0, 0, 0], undefined, undefined, undefined, false);
+      makePart(torso, box(0.45, 0.76, 0.29, 0.045), mats.creeperGreen, [0, 0.02, 0], [0, 0, 0]);
+      // Organic mottled leaf-camo patches on torso & sides
+      makePart(torso, box(0.2, 0.22, 0.305, 0.022), mats.creeperDark, [-0.1, 0.16, 0], [0, 0, 0], undefined, undefined, undefined, false);
+      makePart(torso, box(0.18, 0.16, 0.305, 0.02), mats.creeperDark, [0.11, -0.14, 0], [0, 0, 0], undefined, undefined, undefined, false);
+      makePart(torso, box(0.465, 0.12, 0.14, 0.02), mats.creeperDark, [0, -0.02, -0.04], [0, 0, 0], undefined, undefined, undefined, false);
+      // Dark neck recess seam separating head & torso
+      makePart(torso, box(0.32, 0.07, 0.24, 0.02), mats.creeperDark, [0, 0.4, 0], [0, 0.14, 0], undefined, undefined, undefined, false);
 
-      const head = makePivot(torso, [0, 0.62, 0], [0, 0.28, 0]);
-      makePart(head, box(0.5, 0.5, 0.5, 0.065), mats.creeperGreen, [0, 0, 0], [0, 0, 0]);
-      // Classic iconic sad Creeper face
-      makePart(head, box(0.12, 0.12, 0.04, 0.015), mats.socketDark, [-0.12, 0.08, 0.245], [0, 0, 0.1], undefined, undefined, undefined, false);
-      makePart(head, box(0.12, 0.12, 0.04, 0.015), mats.socketDark, [0.12, 0.08, 0.245], [0, 0, 0.1], undefined, undefined, undefined, false);
-      makePart(head, box(0.12, 0.14, 0.04, 0.015), mats.socketDark, [0, -0.04, 0.245], [0, 0, 0.1], undefined, undefined, undefined, false);
-      makePart(head, box(0.06, 0.16, 0.04, 0.01), mats.socketDark, [-0.09, -0.12, 0.245], [0, 0, 0.1], undefined, undefined, undefined, false);
-      makePart(head, box(0.06, 0.16, 0.04, 0.01), mats.socketDark, [0.09, -0.12, 0.245], [0, 0, 0.1], undefined, undefined, undefined, false);
+      const head = makePivot(torso, [0, 0.65, 0], [0, 0.28, 0]);
+      makePart(head, box(0.51, 0.51, 0.51, 0.06), mats.creeperGreen, [0, 0, 0], [0, 0, 0]);
+      // Camo crown patch
+      makePart(head, box(0.22, 0.08, 0.24, 0.02), mats.creeperDark, [0.12, 0.23, -0.1], [0, 0.16, 0], undefined, undefined, undefined, false);
+      makePart(head, box(0.18, 0.07, 0.22, 0.02), mats.creeperDark, [-0.13, 0.235, 0.1], [0, 0.16, 0], undefined, undefined, undefined, false);
+      // Iconic sad Creeper face with crisp deep bevel
+      makePart(head, box(0.125, 0.125, 0.042, 0.012), mats.socketDark, [-0.12, 0.075, 0.246], [0, 0, 0.1], undefined, undefined, undefined, false);
+      makePart(head, box(0.125, 0.125, 0.042, 0.012), mats.socketDark, [0.12, 0.075, 0.246], [0, 0, 0.1], undefined, undefined, undefined, false);
+      makePart(head, box(0.115, 0.14, 0.042, 0.012), mats.socketDark, [0, -0.04, 0.246], [0, 0, 0.1], undefined, undefined, undefined, false);
+      makePart(head, box(0.065, 0.16, 0.042, 0.01), mats.socketDark, [-0.088, -0.115, 0.246], [0, 0, 0.1], undefined, undefined, undefined, false);
+      makePart(head, box(0.065, 0.16, 0.042, 0.01), mats.socketDark, [0.088, -0.115, 0.246], [0, 0, 0.1], undefined, undefined, undefined, false);
 
       const mkFoot = (x: number, z: number): THREE.Group => {
-        const lp = makePivot(body, [x, 0.34, z], [x * 0.6, -0.18, z * 0.6]);
-        makePart(lp, box(0.22, 0.34, 0.22, 0.04), mats.creeperDark, [0, -0.17, 0], [0, 0, 0]);
+        const lp = makePivot(body, [x, 0.34, z], [x * 0.6, -0.18, z * 0.6], false);
+        makePart(lp, box(0.22, 0.28, 0.22, 0.04), mats.creeperGreen, [0, -0.14, 0], [0, 0, 0]);
+        makePart(lp, box(0.235, 0.09, 0.24, 0.025), mats.creeperDark, [0, -0.295, 0.008], [0, 0, 0]);
         return lp;
       };
       const legFL = mkFoot(-0.14, 0.16);
@@ -990,93 +1044,140 @@ export function createEntityGroup(
     }
 
     // =========================================================================
-    // 11. WRAITH — Hovering Nocturnal Spirit with Glowing Cyan Eyes
+    // 11. WRAITH — Hooded Nocturnal Spirit with Soul Core & Tattered Fronds
     // =========================================================================
     case 'wraith': {
-      const body = makePivot(g, [0, 0.28, 0], [0, 0.15, 0]);
+      const body = makePivot(g, [0, 0.34, 0], [0, 0.15, 0]);
       const torso = makePivot(body, [0, 0.72, 0], [0, 0.12, 0]);
-      makePart(torso, cone(0.38, 0.96, 10), mats.wraithCloak, [0, -0.08, 0], [0, 0, 0], [Math.PI, 0, 0]);
-      makePart(torso, cone(0.28, 0.56, 8), mats.wraithMist, [0, -0.58, -0.05], [0, -0.12, -0.05], [Math.PI, 0, 0], undefined, undefined, false);
-      const head = makePivot(torso, [0, 0.56, 0.04], [0, 0.32, 0]);
-      makePart(head, sph(0.27, 12, 10), mats.wraithCloak, [0, 0, 0], [0, 0, 0]);
-      makePart(head, sph(0.22, 10, 8), mats.socketDark, [0, -0.02, 0.07], [0, 0, 0.05], undefined, [1, 0.95, 0.9], undefined, false);
-      for (const sx of [-0.09, 0.09]) {
-        makePart(head, sph(0.048, 8, 6), mats.wraithEyeGlow, [sx, 0.02, 0.25], [sx * 0.5, 0, 0.2], undefined, [1.2, 0.75, 0.5], undefined, false);
+      // Layered ghostly cloak shoulders & sweeping robe skirt
+      makePart(torso, box(0.56, 0.22, 0.36, 0.08), mats.wraithCloak, [0, 0.22, 0], [0, 0, 0]);
+      makePart(torso, cone(0.4, 0.86, 10), mats.wraithCloak, [0, -0.16, 0], [0, 0, 0], [Math.PI, 0, 0]);
+      // Glowing cyan soul-core trapped inside tattered chest
+      makePart(torso, sph(0.11, 8, 6), mats.wraithEyeGlow, [0, 0.06, 0.16], [0, 0, 0.24], undefined, [0.9, 1.35, 0.65], undefined, false);
+      // 4 flowing tattered spectral tail fronds orbiting the lower hem
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + 0.4;
+        const fx = Math.cos(ang) * 0.18;
+        const fz = Math.sin(ang) * 0.16;
+        makePart(torso, cone(0.11, 0.56, 6), mats.wraithMist, [fx, -0.62, fz], [fx * 0.5, -0.16, fz * 0.5], [Math.PI + Math.sin(ang) * 0.15, ang, Math.cos(ang) * 0.12], undefined, undefined, false);
       }
-      const armL = makePivot(torso, [-0.36, 0.22, 0.04], [-0.35, 0.05, 0]);
-      makePart(armL, box(0.14, 0.52, 0.14, 0.04), mats.wraithMist, [0, -0.22, 0], [0, 0, 0], [-0.55, 0, 0.22], undefined, undefined, false);
-      const armR = makePivot(torso, [0.36, 0.22, 0.04], [0.35, 0.05, 0]);
-      makePart(armR, box(0.14, 0.52, 0.14, 0.04), mats.wraithMist, [0, -0.22, 0], [0, 0, 0], [-0.55, 0, -0.22], undefined, undefined, false);
+      // Deep hooded cowl framing abyssal hollow + piercing cyan slit eyes
+      const head = makePivot(torso, [0, 0.56, 0.04], [0, 0.32, 0]);
+      makePart(head, sph(0.28, 12, 10), mats.wraithCloak, [0, 0.02, -0.02], [0, 0, 0], undefined, [1.05, 1.08, 1.12]);
+      makePart(head, cone(0.22, 0.36, 7), mats.wraithCloak, [0, 0.18, -0.22], [0, 0.14, -0.2], [-0.95, 0, 0], undefined, undefined, false);
+      makePart(head, sph(0.21, 10, 8), mats.socketDark, [0, 0, 0.1], [0, 0, 0.05], undefined, [0.95, 0.96, 0.8], undefined, false);
+      for (const sx of [-0.088, 0.088]) {
+        makePart(head, box(0.088, 0.036, 0.036, 0.014), mats.wraithEyeGlow, [sx, 0.025, 0.255], [sx * 0.5, 0, 0.2], [0, 0, sx < 0 ? -0.18 : 0.18], undefined, undefined, false);
+      }
+      // Tapered draped sleeves + spectral claw tips
+      const makeWraithArm = (side: -1 | 1): THREE.Group => {
+        const arm = makePivot(torso, [side * 0.36, 0.24, 0.06], [side * 0.36, 0.05, 0], false);
+        makePart(arm, cone(0.14, 0.52, 7), mats.wraithCloak, [0, -0.2, 0.04], [0, 0, 0], [-0.62, 0, -side * 0.18], undefined, undefined, false);
+        makePart(arm, cone(0.065, 0.24, 5), mats.wraithMist, [0, -0.42, 0.18], [0, 0, 0], [-1.2, 0, -side * 0.12], undefined, undefined, false);
+        return arm;
+      };
+      const armL = makeWraithArm(-1);
+      const armR = makeWraithArm(1);
       g.userData.rig = { kind: 'wraith', body, torso, head, armL, armR } satisfies CharacterRig;
       break;
     }
 
     // =========================================================================
-    // 12. GOLEM — Heavy Moss-Stone Dungeon Mini-Boss with Emerald Core
+    // 12. GOLEM — Towering Chiseled Moss-Stone Guardian with Runic Emerald Heart
     // =========================================================================
     case 'golem': {
       const body = makePivot(g, [0, 0, 0], [0, 0, 0]);
-      const torso = makePivot(body, [0, 1.05, 0], [0, 0.12, 0]);
-      makePart(torso, box(0.92, 0.72, 0.56, 0.08), mats.golemStone, [0, 0.14, 0], [0, 0, 0]);
-      makePart(torso, box(0.54, 0.34, 0.42, 0.06), mats.golemMoss, [0, -0.26, 0], [0, 0, 0]);
-      // Glowing emerald crystal core
-      makePart(torso, box(0.24, 0.24, 0.14, 0.04), mats.golemCore, [0, 0.12, 0.26], [0, 0, 0.2], [0, 0, Math.PI / 4], undefined, undefined, false);
-      // Shoulder moss pads
-      makePart(torso, box(0.32, 0.18, 0.48, 0.05), mats.golemMoss, [-0.42, 0.48, 0], [-0.2, 0.15, 0]);
-      makePart(torso, box(0.32, 0.18, 0.48, 0.05), mats.golemMoss, [0.42, 0.48, 0], [0.2, 0.15, 0]);
-
-      const head = makePivot(torso, [0, 0.68, 0.04], [0, 0.34, 0]);
-      makePart(head, box(0.46, 0.46, 0.44, 0.06), mats.golemStone, [0, 0.06, 0], [0, 0, 0]);
-      makePart(head, box(0.48, 0.12, 0.46, 0.04), mats.golemMoss, [0, 0.26, 0], [0, 0.12, 0]);
-      for (const sx of [-0.11, 0.11]) {
-        makePart(head, box(0.09, 0.065, 0.04, 0.015), mats.golemCore, [sx, 0.08, 0.22], [0, 0, 0.1], undefined, undefined, undefined, false);
+      const torso = makePivot(body, [0, 1.06, 0], [0, 0.12, 0]);
+      // Sculpted granite chest, waist core, and heavy iron harness band
+      makePart(torso, box(0.96, 0.72, 0.58, 0.07), mats.golemStone, [0, 0.16, 0], [0, 0, 0]);
+      makePart(torso, box(0.58, 0.36, 0.44, 0.06), mats.golemMoss, [0, -0.26, 0], [0, 0, 0]);
+      makePart(torso, box(1.0, 0.1, 0.62, 0.025), mats.spiderLeg, [0, 0.02, 0], [0, 0, 0.06], undefined, undefined, undefined, false);
+      // Recessed glowing emerald crystal heart + diamond frame
+      makePart(torso, box(0.32, 0.32, 0.08, 0.03), mats.socketDark, [0, 0.16, 0.275], [0, 0, 0.18], [0, 0, Math.PI / 4], undefined, undefined, false);
+      makePart(torso, box(0.22, 0.22, 0.12, 0.035), mats.golemCore, [0, 0.16, 0.29], [0, 0, 0.22], [0, 0, Math.PI / 4], undefined, undefined, false);
+      // Asymmetric overgrown mossy shoulder pauldrons
+      for (const s of [-1, 1] as const) {
+        makePart(torso, box(0.38, 0.22, 0.54, 0.06), mats.golemStone, [s * 0.46, 0.48, 0], [s * 0.2, 0.16, 0], [0, 0, -s * 0.12]);
+        makePart(torso, box(0.4, 0.11, 0.56, 0.04), mats.golemMoss, [s * 0.46, 0.56, 0], [s * 0.2, 0.22, 0], [0, 0, -s * 0.12]);
       }
 
-      const armL = makePivot(torso, [-0.62, 0.36, 0], [-0.42, 0, 0]);
-      makePart(armL, box(0.28, 1.06, 0.3, 0.06), mats.golemStone, [0, -0.44, 0], [0, 0, 0]);
-      makePart(armL, box(0.32, 0.22, 0.34, 0.05), mats.golemMoss, [0, -0.82, 0], [0, -0.1, 0]);
-      const armR = makePivot(torso, [0.62, 0.36, 0], [0.42, 0, 0]);
-      makePart(armR, box(0.28, 1.06, 0.3, 0.06), mats.golemStone, [0, -0.44, 0], [0, 0, 0]);
-      makePart(armR, box(0.32, 0.22, 0.34, 0.05), mats.golemMoss, [0, -0.82, 0], [0, -0.1, 0]);
+      // Chiseled stone head with heavy brow, nose ridge & glowing emerald eyes
+      const head = makePivot(torso, [0, 0.7, 0.05], [0, 0.34, 0]);
+      makePart(head, box(0.48, 0.46, 0.46, 0.055), mats.golemStone, [0, 0.06, 0], [0, 0, 0]);
+      makePart(head, box(0.5, 0.12, 0.48, 0.035), mats.golemMoss, [0, 0.27, -0.01], [0, 0.12, 0]);
+      makePart(head, box(0.42, 0.08, 0.1, 0.025), mats.golemStone, [0, 0.15, 0.22], [0, 0, 0.08], undefined, undefined, undefined, false);
+      makePart(head, box(0.11, 0.18, 0.11, 0.03), mats.golemStone, [0, 0.02, 0.235], [0, 0, 0.12], undefined, undefined, undefined, false);
+      for (const sx of [-0.12, 0.12]) {
+        makePart(head, box(0.095, 0.055, 0.04, 0.012), mats.golemCore, [sx, 0.08, 0.225], [0, 0, 0.1], undefined, undefined, undefined, false);
+      }
 
-      const legL = makePivot(body, [-0.24, 0.62, 0], [-0.18, -0.2, 0]);
-      makePart(legL, box(0.28, 0.64, 0.32, 0.05), mats.golemStone, [0, -0.32, 0], [0, 0, 0]);
-      const legR = makePivot(body, [0.24, 0.62, 0], [0.18, -0.2, 0]);
-      makePart(legR, box(0.28, 0.64, 0.32, 0.05), mats.golemStone, [0, -0.32, 0], [0, 0, 0]);
+      // Massive articulated piston arms with stone gauntlets
+      const makeGolemArm = (side: -1 | 1): THREE.Group => {
+        const arm = makePivot(torso, [side * 0.68, 0.38, 0], [side * 0.44, 0, 0], false);
+        makePart(arm, sph(0.16, 8, 6), mats.golemMoss, [0, 0, 0]);
+        makePart(arm, box(0.28, 0.48, 0.3, 0.055), mats.golemStone, [0, -0.26, 0]);
+        makePart(arm, box(0.32, 0.12, 0.34, 0.03), mats.spiderLeg, [0, -0.5, 0], [0, 0, 0], undefined, undefined, undefined, false);
+        makePart(arm, box(0.36, 0.44, 0.38, 0.06), mats.golemStone, [0, -0.76, 0.03]);
+        makePart(arm, box(0.38, 0.14, 0.4, 0.04), mats.golemMoss, [0, -0.94, 0.03]);
+        return arm;
+      };
+      const armL = makeGolemArm(-1);
+      const armR = makeGolemArm(1);
+
+      // Sturdy pillar legs with stone knee-plates & boots flush at y=0
+      const makeGolemLeg = (side: -1 | 1): THREE.Group => {
+        const leg = makePivot(body, [side * 0.25, 0.64, 0], [side * 0.18, -0.2, 0], false);
+        makePart(leg, box(0.28, 0.48, 0.32, 0.05), mats.golemStone, [0, -0.24, 0]);
+        makePart(leg, box(0.32, 0.16, 0.38, 0.04), mats.spiderLeg, [0, -0.56, 0.03]);
+        return leg;
+      };
+      const legL = makeGolemLeg(-1);
+      const legR = makeGolemLeg(1);
 
       g.userData.rig = { kind: 'golem', body, torso, head, armL, armR, legL, legR } satisfies CharacterRig;
       break;
     }
 
     // =========================================================================
-    // 13. WOLF — Neutral Taiga & Forest Companion Canine
+    // 13. WOLF — Sleek Timber Wolf with Ruff Mane, Pointed Ears & Bushy Tail
     // =========================================================================
     case 'wolf': {
       const body = makePivot(g, [0, 0, 0], [0, 0, 0]);
-      makePart(body, box(0.38, 0.34, 0.68, 0.07), mats.wolfFur, [0, 0.54, -0.04], [0, 0, 0]);
-      makePart(body, box(0.46, 0.4, 0.34, 0.08), mats.wolfFur, [0, 0.56, 0.22], [0, 0.06, 0.12]);
-      makePart(body, box(0.3, 0.1, 0.56, 0.04), mats.wolfBelly, [0, 0.39, -0.04], [0, -0.08, 0]);
-      makePart(body, box(0.48, 0.09, 0.36, 0.03), mats.wolfCollar, [0, 0.56, 0.36], [0, 0.05, 0.18]);
+      // Sleek torso + saddle stripe + thick winter chest ruff
+      makePart(body, box(0.36, 0.32, 0.66, 0.08), mats.wolfFur, [0, 0.54, -0.04], [0, 0, 0]);
+      makePart(body, box(0.24, 0.08, 0.58, 0.035), mats.wolfShade, [0, 0.68, -0.06], [0, 0.04, 0], undefined, undefined, undefined, false);
+      makePart(body, box(0.46, 0.42, 0.34, 0.095), mats.wolfFur, [0, 0.56, 0.22], [0, 0.06, 0.12]);
+      makePart(body, box(0.28, 0.11, 0.56, 0.045), mats.wolfBelly, [0, 0.39, -0.02], [0, -0.08, 0]);
+      makePart(body, box(0.48, 0.085, 0.35, 0.03), mats.wolfCollar, [0, 0.57, 0.34], [0, 0.05, 0.18]);
+      makePart(body, sph(0.042, 7, 6), bm.gold, [0, 0.44, 0.44], [0, 0, 0.22], undefined, undefined, undefined, false);
 
-      const head = makePivot(body, [0, 0.64, 0.42], [0, 0.18, 0.26]);
-      makePart(head, box(0.36, 0.32, 0.34, 0.06), mats.wolfFur, [0, 0, 0], [0, 0, 0]);
-      makePart(head, box(0.18, 0.14, 0.22, 0.04), mats.wolfBelly, [0, -0.06, 0.22], [0, 0, 0.12]);
-      makePart(head, box(0.08, 0.06, 0.05, 0.02), mats.socketDark, [0, -0.02, 0.32], [0, 0, 0.14], undefined, undefined, undefined, false);
-      for (const sx of [-0.09, 0.09]) {
-        makePart(head, sph(0.036, 7, 6), mats.eye, [sx, 0.05, 0.165], [0, 0, 0.08], undefined, undefined, undefined, false);
+      // Sculpted lupine head + tapered muzzle + glistening eyes + pink-lined pointed ears
+      const head = makePivot(body, [0, 0.65, 0.41], [0, 0.18, 0.26], false);
+      makePart(head, box(0.35, 0.3, 0.34, 0.075), mats.wolfFur, [0, 0, 0], [0, 0, 0]);
+      makePart(head, box(0.22, 0.13, 0.24, 0.045), mats.wolfBelly, [0, -0.06, 0.22], [0, 0, 0.12]);
+      makePart(head, box(0.16, 0.06, 0.2, 0.025), mats.wolfShade, [0, -0.005, 0.21], [0, 0, 0.12], undefined, undefined, undefined, false);
+      makePart(head, box(0.085, 0.058, 0.055, 0.022), mats.socketDark, [0, -0.03, 0.335], [0, 0, 0.14], undefined, undefined, undefined, false);
+      for (const sx of [-0.092, 0.092]) {
+        makePart(head, sph(0.042, 7, 6), mats.eyeWhite, [sx, 0.05, 0.162], [0, 0, 0.08], undefined, undefined, undefined, false);
+        makePart(head, sph(0.028, 7, 6), mats.eye, [sx, 0.05, 0.182], [0, 0, 0.09], undefined, undefined, undefined, false);
+        makePart(head, sph(0.012, 5, 4), mats.eyeCatch, [sx - 0.01, 0.06, 0.205], [0, 0, 0.1], undefined, undefined, undefined, false);
       }
-      const earL = makePivot(head, [-0.11, 0.16, -0.02], [-0.06, 0.1, 0]);
-      makePart(earL, cone(0.065, 0.16, 4), mats.wolfShade, [0, 0.07, 0], [0, 0, 0]);
-      const earR = makePivot(head, [0.11, 0.16, -0.02], [0.06, 0.1, 0]);
-      makePart(earR, cone(0.065, 0.16, 4), mats.wolfShade, [0, 0.07, 0], [0, 0, 0]);
+      const earL = makePivot(head, [-0.115, 0.15, -0.01], [-0.06, 0.1, 0], false);
+      makePart(earL, cone(0.068, 0.175, 4), mats.wolfShade, [0, 0.075, 0], [0, 0, 0], [0.06, 0, 0.12]);
+      makePart(earL, cone(0.036, 0.11, 4), mats.earPink, [0, 0.065, 0.024], [0, 0, 0], [0.06, 0, 0.12], undefined, undefined, false);
+      const earR = makePivot(head, [0.115, 0.15, -0.01], [0.06, 0.1, 0], false);
+      makePart(earR, cone(0.068, 0.175, 4), mats.wolfShade, [0, 0.075, 0], [0, 0, 0], [0.06, 0, -0.12]);
+      makePart(earR, cone(0.036, 0.11, 4), mats.earPink, [0, 0.065, 0.024], [0, 0, 0], [0.06, 0, -0.12], undefined, undefined, false);
 
-      const tail = makePivot(body, [0, 0.56, -0.36], [0, 0.1, -0.24]);
-      makePart(tail, box(0.12, 0.12, 0.44, 0.045), mats.wolfShade, [0, 0.05, -0.2], [0, 0, 0], [0.42, 0, 0]);
+      // Bushy plumed tail with cream tip
+      const tail = makePivot(body, [0, 0.57, -0.35], [0, 0.1, -0.24], false);
+      makePart(tail, box(0.13, 0.13, 0.36, 0.05), mats.wolfShade, [0, 0.05, -0.16], [0, 0, 0], [0.46, 0, 0]);
+      makePart(tail, sph(0.085, 8, 6), mats.wolfBelly, [0, 0.14, -0.33], [0, 0, 0], undefined, [0.85, 0.9, 1.3], undefined, false);
 
       const mkWolfLeg = (x: number, z: number): THREE.Group => {
-        const lp = makePivot(body, [x, 0.38, z], [x * 0.5, -0.15, z * 0.4]);
-        makePart(lp, box(0.11, 0.38, 0.11, 0.03), mats.wolfFur, [0, -0.19, 0], [0, 0, 0]);
-        makePart(lp, box(0.12, 0.08, 0.14, 0.03), mats.wolfBelly, [0, -0.34, 0.02], [0, 0, 0]);
+        const lp = makePivot(body, [x, 0.38, z], [x * 0.5, -0.15, z * 0.4], false);
+        makePart(lp, box(0.11, 0.32, 0.11, 0.032), mats.wolfFur, [0, -0.16, 0], [0, 0, 0]);
+        makePart(lp, box(0.12, 0.09, 0.15, 0.032), mats.wolfBelly, [0, -0.335, 0.02], [0, 0, 0]);
         return lp;
       };
       const legFL = mkWolfLeg(-0.13, 0.22);
@@ -1343,7 +1444,7 @@ function animateCharacterRig(
   isExploded: boolean,
   state: AnimState,
 ): void {
-  const { kind, body, torso, head, armL, armR, legL, legR, legFL, legFR, legBL, legBR, tail, earL, earR } = rig;
+  const { kind, body, torso, head, armL, armR, legL, legR, legFL, legFR, legBL, legBR, tail, earL, earR, abdomen } = rig;
 
   if (isExploded) {
     resetPivot(body);
@@ -1360,6 +1461,7 @@ function animateCharacterRig(
     resetPivot(tail);
     resetPivot(earL);
     resetPivot(earR);
+    resetPivot(abdomen);
     return;
   }
 
@@ -1381,65 +1483,86 @@ function animateCharacterRig(
     return;
   }
 
-  // --- Spider rapid multi-leg scuttle ---
+  // --- Spider rapid multi-leg scuttle & abdomen breathing pulse ---
   if (kind === 'spider') {
-    const freq = state === 'action' ? 12 : state === 'walk' ? 9.5 : 2.6;
-    const stride = state === 'idle' ? 0.06 : 0.34;
+    const freq = state === 'action' ? 13 : state === 'walk' ? 10 : 2.8;
+    const stride = state === 'idle' ? 0.08 : 0.38;
     const sw = Math.sin(t * freq) * stride;
-    body.position.set(bodyBase.x, bodyBase.y + (state === 'action' ? Math.abs(Math.sin(t * 7)) * 0.18 : 0), bodyBase.z);
-    if (legFL) legFL.rotation.y = sw;
-    if (legBR) legBR.rotation.y = sw;
-    if (legFR) legFR.rotation.y = -sw;
-    if (legBL) legBL.rotation.y = -sw;
-    if (legFL) legFL.rotation.z = Math.abs(sw) * 0.25;
-    if (legFR) legFR.rotation.z = -Math.abs(sw) * 0.25;
+    const lift = state === 'action' ? Math.abs(Math.sin(t * 7.5)) * 0.2 : Math.abs(Math.sin(t * freq)) * (state === 'walk' ? 0.035 : 0.01);
+    body.position.set(bodyBase.x, bodyBase.y + lift, bodyBase.z);
+    body.rotation.x = state === 'action' ? -0.22 + Math.sin(t * 9) * 0.08 : Math.sin(t * freq * 0.5) * 0.03;
+    if (abdomen) {
+      const pulse = 1 + Math.sin(t * 3.8) * 0.045;
+      abdomen.scale.set(pulse, 1 + Math.sin(t * 3.8 + 0.6) * 0.04, pulse);
+      abdomen.rotation.x = Math.sin(t * freq * 0.5) * 0.06;
+    }
+    if (legFL) { legFL.rotation.y = sw; legFL.rotation.z = Math.abs(sw) * 0.3; }
+    if (legBR) { legBR.rotation.y = sw; legBR.rotation.z = -Math.abs(sw) * 0.25; }
+    if (legFR) { legFR.rotation.y = -sw; legFR.rotation.z = -Math.abs(sw) * 0.3; }
+    if (legBL) { legBL.rotation.y = -sw; legBL.rotation.z = Math.abs(sw) * 0.25; }
     return;
   }
 
-  // --- Creeper menacing stalk & fuse swell ---
+  // --- Creeper menacing stalk & trembling fuse swell ---
   if (kind === 'creeper') {
-    const sw = Math.sin(t * (state === 'walk' ? 6.2 : 2.2)) * (state === 'walk' ? 0.48 : 0);
-    const pulse = state === 'action' ? 1 + Math.abs(Math.sin(t * 14)) * 0.16 : 1;
-    body.position.set(bodyBase.x, bodyBase.y + (state === 'walk' ? Math.abs(sw) * 0.05 : Math.sin(t * 2.2) * 0.015), bodyBase.z);
+    const sw = Math.sin(t * (state === 'walk' ? 6.6 : 2.2)) * (state === 'walk' ? 0.52 : 0.03);
+    const breath = 1 + Math.sin(t * 2.4) * 0.02;
+    const pulse = state === 'action' ? 1 + Math.abs(Math.sin(t * 16)) * 0.22 : breath;
+    body.position.set(bodyBase.x, bodyBase.y + (state === 'walk' ? Math.abs(sw) * 0.055 : Math.sin(t * 2.2) * 0.015), bodyBase.z);
     body.scale.set(pulse, 1 / Math.sqrt(pulse), pulse);
     if (legFL) legFL.rotation.x = sw;
     if (legBR) legBR.rotation.x = sw;
     if (legFR) legFR.rotation.x = -sw;
     if (legBL) legBL.rotation.x = -sw;
     if (head) {
-      head.rotation.y = state === 'idle' ? Math.sin(t * 1.1) * 0.2 : 0;
-      head.rotation.x = state === 'action' ? Math.sin(t * 18) * 0.1 : 0;
+      head.rotation.y = state === 'idle' ? Math.sin(t * 1.15) * 0.28 : Math.sin(t * 3.1) * 0.08;
+      head.rotation.x = state === 'action' ? Math.sin(t * 22) * 0.14 : Math.sin(t * 2.4) * 0.04;
+      head.rotation.z = state === 'action' ? Math.sin(t * 27) * 0.08 : 0;
     }
     return;
   }
 
-  // --- Wraith ethereal hover ---
+  // --- Wraith ethereal figure-8 hover & beckoning reach ---
   if (kind === 'wraith') {
-    const hover = Math.sin(t * 2.4) * 0.16;
-    body.position.set(bodyBase.x, bodyBase.y + hover, bodyBase.z);
-    if (torso) torso.rotation.x = state === 'walk' ? 0.22 : state === 'action' ? 0.36 : 0.08 + Math.sin(t * 1.6) * 0.05;
-    if (armL) armL.rotation.x = state === 'action' ? -0.95 : -0.2 + Math.sin(t * 3.1) * 0.12;
-    if (armR) armR.rotation.x = state === 'action' ? -0.95 : -0.2 - Math.sin(t * 3.1) * 0.12;
-    if (head) head.rotation.y = Math.sin(t * 1.4) * 0.22;
+    const hover = Math.sin(t * 2.6) * 0.18;
+    const sway = Math.cos(t * 1.3) * 0.08;
+    body.position.set(bodyBase.x + sway * 0.4, bodyBase.y + hover, bodyBase.z);
+    body.rotation.z = sway * 0.85;
+    if (torso) torso.rotation.x = state === 'walk' ? 0.24 : state === 'action' ? 0.38 : 0.08 + Math.sin(t * 1.8) * 0.06;
+    if (armL) {
+      armL.rotation.x = state === 'action' ? -1.05 + Math.sin(t * 7) * 0.15 : -0.22 + Math.sin(t * 3.1) * 0.18;
+      armL.rotation.z = 0.16 + Math.cos(t * 2.4) * 0.08;
+    }
+    if (armR) {
+      armR.rotation.x = state === 'action' ? -1.05 - Math.sin(t * 7) * 0.15 : -0.22 - Math.sin(t * 3.1) * 0.18;
+      armR.rotation.z = -0.16 - Math.cos(t * 2.4) * 0.08;
+    }
+    if (head) {
+      head.rotation.y = Math.sin(t * 1.5) * 0.28;
+      head.rotation.x = Math.sin(t * 2.2) * 0.08;
+    }
     return;
   }
 
-  // --- Golem heavy mini-boss stomp & ground slam ---
+  // --- Golem heavy mini-boss stomp, breathing shoulders & ground slam ---
   if (kind === 'golem') {
-    const freq = 3.1;
+    const freq = 3.2;
     const sw = Math.sin(t * freq);
-    body.position.set(bodyBase.x, bodyBase.y + (state === 'walk' ? Math.abs(sw) * 0.04 : Math.sin(t * 1.7) * 0.015), bodyBase.z);
+    const breath = Math.sin(t * 1.8);
+    body.position.set(bodyBase.x, bodyBase.y + (state === 'walk' ? Math.abs(sw) * 0.05 : breath * 0.02), bodyBase.z);
     if (state === 'action') {
-      const slam = Math.sin(t * 5.2);
-      if (torso) torso.rotation.x = 0.2 + slam * 0.18;
-      if (armL) armL.rotation.x = -1.6 + slam * 0.9;
-      if (armR) armR.rotation.x = -1.6 + slam * 0.9;
+      const slam = Math.sin(t * 5.6);
+      if (torso) torso.rotation.set(0.22 + slam * 0.22, Math.sin(t * 2.8) * 0.06, 0);
+      if (head) head.rotation.x = -0.14 + slam * 0.14;
+      if (armL) armL.rotation.x = -1.65 + slam * 0.95;
+      if (armR) armR.rotation.x = -1.65 + slam * 0.95;
     } else {
-      if (torso) torso.rotation.set(state === 'walk' ? 0.06 : 0, sw * (state === 'walk' ? 0.06 : 0), 0);
-      if (armL) armL.rotation.x = state === 'walk' ? -sw * 0.55 : Math.sin(t * 1.5) * 0.06;
-      if (armR) armR.rotation.x = state === 'walk' ? sw * 0.55 : -Math.sin(t * 1.5) * 0.06;
-      if (legL) legL.rotation.x = state === 'walk' ? sw * 0.48 : 0;
-      if (legR) legR.rotation.x = state === 'walk' ? -sw * 0.48 : 0;
+      if (torso) torso.rotation.set(state === 'walk' ? 0.08 : breath * 0.025, sw * (state === 'walk' ? 0.09 : 0), state === 'walk' ? sw * 0.03 : 0);
+      if (head) head.rotation.set(breath * 0.04, Math.sin(t * 0.95) * 0.24, 0);
+      if (armL) armL.rotation.x = state === 'walk' ? -sw * 0.58 : -0.06 + breath * 0.08;
+      if (armR) armR.rotation.x = state === 'walk' ? sw * 0.58 : -0.06 - breath * 0.08;
+      if (legL) legL.rotation.x = state === 'walk' ? sw * 0.5 : 0;
+      if (legR) legR.rotation.x = state === 'walk' ? -sw * 0.5 : 0;
     }
     return;
   }
