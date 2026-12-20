@@ -331,7 +331,11 @@ export function SurvivalHud({
             touchLastPos.current = { x: e.clientX, y: e.clientY };
             touchMoved.current = false;
             touchHoldActive.current = false;
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore browsers without pointer capture
+            }
             moveTouchRing(e.clientX, e.clientY);
             clearHoldTimer();
             const startX = e.clientX;
@@ -681,7 +685,11 @@ export function SurvivalHud({
               onPointerDown={(e) => {
                 e.stopPropagation();
                 joyPointerId.current = e.pointerId;
-                e.currentTarget.setPointerCapture(e.pointerId);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore browsers without pointer capture
+                }
                 updateJoystick(e.clientX, e.clientY);
               }}
               onPointerMove={(e) => {

@@ -173,6 +173,59 @@
             );
           };
         }
+        if (typeof Promise === 'function' && typeof Promise.prototype.finally !== 'function') {
+          Promise.prototype.finally = function (onFinally) {
+            var P = this.constructor || Promise;
+            return this.then(
+              function (value) {
+                return P.resolve(typeof onFinally === 'function' ? onFinally() : undefined).then(function () {
+                  return value;
+                });
+              },
+              function (reason) {
+                return P.resolve(typeof onFinally === 'function' ? onFinally() : undefined).then(function () {
+                  throw reason;
+                });
+              },
+            );
+          };
+        }
+        if (typeof Object.values !== 'function') {
+          Object.values = function (obj) {
+            var keys = Object.keys(obj);
+            var out = [];
+            for (var i = 0; i < keys.length; i++) out.push(obj[keys[i]]);
+            return out;
+          };
+        }
+        if (typeof Object.entries !== 'function') {
+          Object.entries = function (obj) {
+            var keys = Object.keys(obj);
+            var out = [];
+            for (var i = 0; i < keys.length; i++) out.push([keys[i], obj[keys[i]]]);
+            return out;
+          };
+        }
+        if (typeof Object.fromEntries !== 'function') {
+          Object.fromEntries = function (entries) {
+            var obj = {};
+            if (!entries) return obj;
+            for (var i = 0; i < entries.length; i++) {
+              obj[entries[i][0]] = entries[i][1];
+            }
+            return obj;
+          };
+        }
+        if (!String.prototype.trimStart) {
+          String.prototype.trimStart = function () {
+            return String(this).replace(/^\s+/, '');
+          };
+        }
+        if (!String.prototype.trimEnd) {
+          String.prototype.trimEnd = function () {
+            return String(this).replace(/\s+$/, '');
+          };
+        }
         if (!Array.prototype.flat) {
           Array.prototype.flat = function (depth) {
             var d = depth === undefined ? 1 : Number(depth);
@@ -238,8 +291,10 @@
           supportsOklab = false;
         }
         var needsLegacyCss = !supportsLayer || !supportsOklab;
+        var headObserver = null;
         function swapLegacyCss() {
-          if (!needsLegacyCss) return;
+          if (!needsLegacyCss) return false;
+          var swapped = false;
           var links = document.getElementsByTagName('link');
           for (var i = 0; i < links.length; i++) {
             var rel = links[i].getAttribute('rel') || '';
@@ -251,10 +306,23 @@
             ) {
               links[i].setAttribute('href', './assets/index-legacy.css');
               window.__TERRABLOCK_LEGACY_CSS__ = true;
+              swapped = true;
             }
           }
+          if (swapped && headObserver) {
+            try { headObserver.disconnect(); } catch (e) {}
+            headObserver = null;
+          }
+          return swapped;
         }
-        swapLegacyCss();
+        if (needsLegacyCss && !swapLegacyCss() && typeof MutationObserver === 'function') {
+          try {
+            headObserver = new MutationObserver(function () {
+              swapLegacyCss();
+            });
+            headObserver.observe(document.head || document.documentElement, { childList: true, subtree: true });
+          } catch (e) {}
+        }
 
         var shown = false;
         function escapeHtml(s) {
@@ -290,6 +358,10 @@
 
         function onDomReady() {
           swapLegacyCss();
+          if (headObserver) {
+            try { headObserver.disconnect(); } catch (e) {}
+            headObserver = null;
+          }
           if (window.__TERRABLOCK_READY__ || shown) return;
           var tvRow = document.getElementById('tb-boot-tv-row');
           if (isTv && tvRow) {

@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {buildSync as esbuildSync} from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -11,9 +12,23 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'terrablock-tv-classic-html',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html: string): string {
+            return html.replace(
+              /<script\s+nomodule>[\s\S]*?<\/script>/i,
+              '<script nomodule defer src="./assets/index-classic.js"></script>',
+            );
+          },
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds, and emits a legacy stylesheet for older Smart TVs.
+      // in production builds, emits index-legacy.css, and builds index-classic.js
+      // for Smart TV browsers without ES module support.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -40,6 +55,18 @@ export default defineConfig(() => {
                 'utf8',
               );
             }
+            esbuildSync({
+              entryPoints: [path.resolve(__dirname, 'src/main.tsx')],
+              bundle: true,
+              format: 'iife',
+              platform: 'browser',
+              target: ['es2015', 'chrome56', 'safari11'],
+              minify: true,
+              jsx: 'automatic',
+              define: {'process.env.NODE_ENV': '"production"'},
+              loader: {'.css': 'empty'},
+              outfile: path.join(builtAssets, 'index-classic.js'),
+            });
           }
         },
       },
@@ -56,8 +83,8 @@ export default defineConfig(() => {
       },
     },
     build: {
-      target: ['es2017', 'chrome64', 'safari12'],
-      cssTarget: ['chrome64', 'safari15'],
+      target: ['es2017', 'chrome60', 'safari11'],
+      cssTarget: ['chrome61', 'safari12'],
       rollupOptions: {
         output: {
           manualChunks(id: string): string | undefined {

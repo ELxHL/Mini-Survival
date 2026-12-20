@@ -1,10 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CreateWorldScreen,
   MainMenu,
   SettingsModal,
   WorldsScreen,
 } from './components/MenuScreens';
+import { HtmlPreviewModal } from './components/Modals';
+import { ShowcaseView } from './components/ShowcaseView';
 import {
   BagCraftingModal,
   ChestLootModal,
@@ -13,7 +15,8 @@ import {
   SurvivalHud,
   SurvivalPauseModal,
 } from './components/SurvivalHud';
-import type { HudSnapshot, SurvivalEngine } from './game/survivalEngine';
+import { downloadStandaloneHtml } from './game/exportHtml';
+import { type HudSnapshot, SurvivalEngine } from './game/survivalEngine';
 import {
   createWorldRecord,
   deleteWorldRecord,
@@ -29,13 +32,6 @@ import {
   type SavedWorldRecord,
 } from './game/survivalState';
 import type { BiomePreset, SurvivalMode, WorldSize } from './game/worldGen';
-
-const ShowcaseView = lazy(() =>
-  import('./components/ShowcaseView').then((m) => ({ default: m.ShowcaseView })),
-);
-const HtmlPreviewModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.HtmlPreviewModal })),
-);
 
 type AppScreen = 'title' | 'worlds' | 'create' | 'playing' | 'paused' | 'gameover' | 'showcase';
 
@@ -193,41 +189,32 @@ export default function App() {
     let cancelled = false;
     let engine: SurvivalEngine | null = null;
     const timer = window.setTimeout(() => {
-      import('./game/survivalEngine')
-        .then((mod) => {
-          if (cancelled) return;
-          try {
-            engine = new mod.SurvivalEngine(el, activeWorldRef.current, settingsRef.current, {
-              onHudUpdate: (s) => callbacksRef.current.onHudUpdate(s),
-              onPauseRequest: () => callbacksRef.current.onPauseRequest(),
-              onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
-              onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
-              onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
-              onGameOver: (st) => callbacksRef.current.onGameOver(st),
-              onWebglError: (m) => callbacksRef.current.onWebglError(m),
-            });
-          } catch (err) {
-            callbacksRef.current.onWebglError(
-              err instanceof Error ? err.message : 'Không thể khởi tạo engine 3D trên trình duyệt này.',
-            );
-            return;
-          }
-          engineRef.current = engine;
-          setEngineReady(true);
-
-          if (screenRef.current === 'playing') {
-            engine.setPhase('playing');
-            document.body.dataset.state = 'playing';
-          } else {
-            engine.setPhase('menu');
-          }
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          callbacksRef.current.onWebglError(
-            err instanceof Error ? err.message : 'Không thể tải module đồ họa 3D trên thiết bị này.',
-          );
+      if (cancelled) return;
+      try {
+        engine = new SurvivalEngine(el, activeWorldRef.current, settingsRef.current, {
+          onHudUpdate: (s) => callbacksRef.current.onHudUpdate(s),
+          onPauseRequest: () => callbacksRef.current.onPauseRequest(),
+          onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
+          onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
+          onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
+          onGameOver: (st) => callbacksRef.current.onGameOver(st),
+          onWebglError: (m) => callbacksRef.current.onWebglError(m),
         });
+      } catch (err) {
+        callbacksRef.current.onWebglError(
+          err instanceof Error ? err.message : 'Không thể khởi tạo engine 3D trên trình duyệt này.',
+        );
+        return;
+      }
+      engineRef.current = engine;
+      setEngineReady(true);
+
+      if (screenRef.current === 'playing') {
+        engine.setPhase('playing');
+        document.body.dataset.state = 'playing';
+      } else {
+        engine.setPhase('menu');
+      }
     }, 0);
 
     return () => {
@@ -367,7 +354,7 @@ export default function App() {
 
   const handleDownloadHtml = useCallback(() => {
     engineRef.current?.playUiTick();
-    void import('./game/exportHtml').then((m) => m.downloadStandaloneHtml('grass', 'diamond'));
+    downloadStandaloneHtml('grass', 'diamond');
   }, []);
 
   const handleResume = useCallback(() => {
@@ -404,20 +391,12 @@ export default function App() {
   if (isShowcase) {
     return (
       <main className="relative w-full h-full overflow-hidden bg-[#1b2e3d]">
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 flex items-center justify-center text-sm font-semibold text-[#f6f0e2]">
-              Đang mở thư viện 3D…
-            </div>
-          }
-        >
-          <ShowcaseView
-            initialMuted={settings.muted}
-            onExit={() => {
-              setScreen('title');
-            }}
-          />
-        </Suspense>
+        <ShowcaseView
+          initialMuted={settings.muted}
+          onExit={() => {
+            setScreen('title');
+          }}
+        />
       </main>
     );
   }
@@ -655,14 +634,12 @@ export default function App() {
       )}
 
       {showHtmlModal && (
-        <Suspense fallback={null}>
-          <HtmlPreviewModal
-            selectedAsset="grass"
-            toolTier="diamond"
-            onClose={() => setShowHtmlModal(false)}
-            onDownload={handleDownloadHtml}
-          />
-        </Suspense>
+        <HtmlPreviewModal
+          selectedAsset="grass"
+          toolTier="diamond"
+          onClose={() => setShowHtmlModal(false)}
+          onDownload={handleDownloadHtml}
+        />
       )}
     </main>
   );
