@@ -57,6 +57,12 @@ import {
   pickWeightedMob,
   STRUCTURE_CONFIG,
 } from './v02Config';
+import {
+  ATLAS_CELL_PX,
+  ATLAS_GRID,
+  ATLAS_PAD_PX,
+  computeAtlasCellUV,
+} from './worldMaterials';
 
 test('hashSeedString is deterministic and avalanches nearby inputs', () => {
   assert.equal(hashSeedString('Mini-Survival'), hashSeedString('Mini-Survival'));
@@ -492,3 +498,24 @@ test('drop item and player chest storage round-trip without free loot or lost du
   assert.equal(countItem(inv.hotbar, inv.bag, 'oak_plank'), 4);
 });
 
+test('computeAtlasCellUV isolates every atlas slot with exact 8px gutter inset and flipY orientation', () => {
+  const atlasPx = ATLAS_GRID * ATLAS_CELL_PX;
+  const expectedSpan = (ATLAS_CELL_PX - ATLAS_PAD_PX * 2 - 1) / atlasPx;
+  const prevBoxes: Array<[number, number, number, number]> = [];
+
+  for (let slot = 0; slot < 43; slot++) {
+    const [u0, vBot, u1, vTop] = computeAtlasCellUV(slot);
+    assert.ok(u0 > 0 && u0 < u1 && u1 < 1, `Invalid U range at slot ${slot}: [${u0}, ${u1}]`);
+    assert.ok(vBot > 0 && vBot < vTop && vTop < 1, `Invalid V range at slot ${slot}: [${vBot}, ${vTop}]`);
+    assert.ok(Math.abs((u1 - u0) - expectedSpan) < 1e-6, `Unexpected U span at slot ${slot}`);
+    assert.ok(Math.abs((vTop - vBot) - expectedSpan) < 1e-6, `Unexpected V span at slot ${slot}`);
+
+    // Ensure slot never overlaps any earlier slot
+    for (let j = 0; j < prevBoxes.length; j++) {
+      const [pu0, pvBot, pu1, pvTop] = prevBoxes[j];
+      const overlaps = u0 < pu1 && u1 > pu0 && vBot < pvTop && vTop > pvBot;
+      assert.equal(overlaps, false, `Slot ${slot} overlaps slot ${j}`);
+    }
+    prevBoxes.push([u0, vBot, u1, vTop]);
+  }
+});

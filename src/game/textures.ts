@@ -1412,11 +1412,14 @@ export function createTextureLibrary(
     pumpkinTopBuilt.pair,
   ];
 
-  // On iPhone 6s / Smart TVs / low-memory GPUs, cap procedural textures (256px mobile, 128px TV)
-  if (lowMem || ultraLowMem) {
-    const cap = ultraLowMem ? 128 : 256;
+  // Keep crisp 256px procedural textures across mobile, TV, and PC (only 1 shared atlas binds them)
+  if (lowMem && !ultraLowMem) {
     for (const p of pairs) {
-      maybeDownsamplePair(p, cap);
+      maybeDownsamplePair(p, 256);
+    }
+  } else if (ultraLowMem) {
+    for (const p of pairs) {
+      maybeDownsamplePair(p, 256);
     }
   }
   activeNoiseSize = NOISE_SIZE;

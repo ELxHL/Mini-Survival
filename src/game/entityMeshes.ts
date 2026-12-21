@@ -306,22 +306,25 @@ export function createEntityResources(
     breadScore: new THREE.MeshStandardMaterial({ color: 0xf0d5a4, roughness: 0.88 }),
   };
 
-  // Smart TV fast path: convert Standard/Physical (clearcoat) entity materials to lightweight Lambert
+  // Smart TV high-quality optimization: keep full MeshStandardMaterial PBR, simplify only dual-lobe clearcoat
   const mats: Record<string, THREE.Material> = {};
   if (isTvFast) {
     for (const [key, m] of Object.entries(rawMats)) {
-      if (m instanceof THREE.MeshStandardMaterial) {
-        const lp: THREE.MeshLambertMaterialParameters = {
+      if (m instanceof THREE.MeshPhysicalMaterial) {
+        const sp: THREE.MeshStandardMaterialParameters = {
           color: m.color.getHex(),
+          roughness: m.roughness,
+          metalness: m.metalness,
+          envMapIntensity: m.envMapIntensity,
         };
-        if (m.transparent) lp.transparent = true;
-        if (m.opacity < 1) lp.opacity = m.opacity;
-        if (!m.depthWrite) lp.depthWrite = false;
+        if (m.transparent) sp.transparent = true;
+        if (m.opacity < 1) sp.opacity = m.opacity;
+        if (!m.depthWrite) sp.depthWrite = false;
         if (m.emissiveIntensity > 0) {
-          lp.emissive = m.emissive.getHex();
-          lp.emissiveIntensity = m.emissiveIntensity;
+          sp.emissive = m.emissive.getHex();
+          sp.emissiveIntensity = m.emissiveIntensity;
         }
-        mats[key] = new THREE.MeshLambertMaterial(lp);
+        mats[key] = new THREE.MeshStandardMaterial(sp);
         m.dispose();
       } else {
         mats[key] = m;

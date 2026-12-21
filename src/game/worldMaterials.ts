@@ -8,9 +8,43 @@ import {
   VOXEL_WATER,
 } from './worldGen';
 
+export const ATLAS_GRID = 8;
+export const ATLAS_CELL_PX = 256;
+export const ATLAS_PAD_PX = 8;
+
+export function computeAtlasCellUV(
+  slotIndex: number,
+  grid = ATLAS_GRID,
+  cellPx = ATLAS_CELL_PX,
+  padPx = ATLAS_PAD_PX,
+): [number, number, number, number] {
+  const col = slotIndex % grid;
+  const row = Math.floor(slotIndex / grid);
+  const atlasSize = grid * cellPx;
+  const inner = cellPx - padPx * 2;
+  const u0 = (col * cellPx + padPx + 0.5) / atlasSize;
+  const u1 = (col * cellPx + padPx + inner - 0.5) / atlasSize;
+  // CanvasTexture uses flipY = true: canvas top (row * cellPx) maps to V near 1.0
+  const vTop = 1 - (row * cellPx + padPx + 0.5) / atlasSize;
+  const vBot = 1 - (row * cellPx + padPx + inner - 0.5) / atlasSize;
+  return [u0, vBot, u1, vTop];
+}
+
 export interface WorldMaterialLibrary {
-  /** Indexed by voxel ID 1..26. Single material or 6-face array [+X, -X, +Y, -Y, +Z, -Z]. */
+  /** Indexed by voxel ID 1..28. Used for held 1P viewmodel cubes. */
   materials: Array<THREE.Material | THREE.Material[] | null>;
+  /** Single shared PBR material for all opaque terrain chunks (vertexColors AO + atlas). */
+  atlasOpaqueMat: THREE.MeshStandardMaterial;
+  /** Single shared material for water faces. */
+  waterMat: THREE.MeshStandardMaterial;
+  /** Single shared material for glass faces. */
+  glassMat: THREE.MeshStandardMaterial;
+  /** Flat array [v * 6 + face] -> atlas slot index (-1 if transparent/non-atlas). */
+  voxelAtlasSlots: Int16Array;
+  /** Flat array [slot * 4 + 0..3] = [u0, vBot, u1, vTop] in atlas UV space. */
+  atlasSlotUVs: Float32Array;
+  /** Toggle bumpMap relief cleanly for 'high' vs 'low' graphics settings. */
+  setBumpEnabled: (enabled: boolean) => void;
   torchWood: THREE.Material;
   torchCoal: THREE.Material;
   torchFlameOuter: THREE.MeshBasicMaterial;
@@ -106,6 +140,45 @@ function makeTex(
   tex.needsUpdate = true;
   owned.push(tex);
   return tex;
+}
+
+function drawPaddedAtlasTile(
+  ctx: CanvasRenderingContext2D,
+  src: CanvasImageSource,
+  slot: number,
+  cellPx: number,
+  padPx: number,
+  alphaScale = 1,
+): void {
+  const col = slot % ATLAS_GRID;
+  const row = Math.floor(slot / ATLAS_GRID);
+  const dx = col * cellPx;
+  const dy = row * cellPx;
+  const inner = cellPx - padPx * 2;
+  const sw = 'width' in src ? Number(src.width) : cellPx;
+  const sh = 'height' in src ? Number(src.height) : cellPx;
+
+  ctx.save();
+  ctx.globalAlpha = alphaScale;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // Extrude 4 borders & 4 corners into gutter padding so mipmapping never bleeds neighbor tiles
+  const ix = dx + padPx;
+  const iy = dy + padPx;
+  ctx.drawImage(src, 0, 0, 2, 2, dx, dy, padPx, padPx);
+  ctx.drawImage(src, Math.max(0, sw - 2), 0, 2, 2, ix + inner, dy, padPx, padPx);
+  ctx.drawImage(src, 0, Math.max(0, sh - 2), 2, 2, dx, iy + inner, padPx, padPx);
+  ctx.drawImage(src, Math.max(0, sw - 2), Math.max(0, sh - 2), 2, 2, ix + inner, iy + inner, padPx, padPx);
+
+  ctx.drawImage(src, 0, 0, sw, 2, ix, dy, inner, padPx);
+  ctx.drawImage(src, 0, Math.max(0, sh - 2), sw, 2, ix, iy + inner, inner, padPx);
+  ctx.drawImage(src, 0, 0, 2, sh, dx, iy, padPx, inner);
+  ctx.drawImage(src, Math.max(0, sw - 2), 0, 2, sh, ix + inner, iy, padPx, inner);
+
+  // Center tile artwork
+  ctx.drawImage(src, 0, 0, sw, sh, ix, iy, inner, inner);
+  ctx.restore();
 }
 
 function drawPolygon(
@@ -745,16 +818,46 @@ export function createWorldMaterials(
   textures: TextureLibrary,
   maxAnisotropy: number,
   lowMem: boolean,
-  isTvFast = false,
+  enableBump = true,
 ): WorldMaterialLibrary {
-  const size = isTvFast ? 128 : lowMem ? 128 : 256;
-  const aniso = isTvFast ? 1 : Math.max(1, Math.min(maxAnisotropy, lowMem ? 2 : 4));
+  const size = 256;
+  const auxSize = 128;
+  const aniso = Math.max(1, Math.min(maxAnisotropy, lowMem ? 2 : 4));
   const ownedTextures: THREE.Texture[] = [];
   const ownedMaterials: THREE.Material[] = [];
 
   const reg = <T extends THREE.Material>(m: T): T => {
     ownedMaterials.push(m);
     return m;
+  };
+
+  // Shared 2048x2048 Color Atlas + 1024x1024 Bump & Emissive Atlases (1 bind per frame across all devices!)
+  const atlasColorCanvas = makeCanvas(ATLAS_GRID * ATLAS_CELL_PX);
+  const atlasColorCtx = atlasColorCanvas.getContext('2d')!;
+  const atlasBumpCanvas = makeCanvas(ATLAS_GRID * auxSize);
+  const atlasBumpCtx = atlasBumpCanvas.getContext('2d')!;
+  atlasBumpCtx.fillStyle = '#808080';
+  atlasBumpCtx.fillRect(0, 0, atlasBumpCanvas.width, atlasBumpCanvas.height);
+  const atlasEmissiveCanvas = makeCanvas(ATLAS_GRID * auxSize);
+  const atlasEmissiveCtx = atlasEmissiveCanvas.getContext('2d')!;
+  atlasEmissiveCtx.fillStyle = '#000000';
+  atlasEmissiveCtx.fillRect(0, 0, atlasEmissiveCanvas.width, atlasEmissiveCanvas.height);
+
+  const registerAtlasSlot = (
+    slot: number,
+    colorSrc: CanvasImageSource,
+    bumpSrc?: CanvasImageSource | null,
+    emissiveSrc?: CanvasImageSource | null,
+    emissiveStrength = 1.0,
+  ) => {
+    drawPaddedAtlasTile(atlasColorCtx, colorSrc, slot, ATLAS_CELL_PX, ATLAS_PAD_PX, 1);
+    const auxPad = Math.round((ATLAS_PAD_PX * auxSize) / ATLAS_CELL_PX);
+    if (bumpSrc) {
+      drawPaddedAtlasTile(atlasBumpCtx, bumpSrc, slot, auxSize, auxPad, 1);
+    }
+    if (emissiveSrc) {
+      drawPaddedAtlasTile(atlasEmissiveCtx, emissiveSrc, slot, auxSize, auxPad, emissiveStrength);
+    }
   };
 
   const makeLitMat = (params: {
@@ -770,29 +873,13 @@ export function createWorldMaterials(
     emissive?: THREE.Color;
     emissiveMap?: THREE.Texture;
     emissiveIntensity?: number;
-  }): THREE.Material => {
-    if (isTvFast) {
-      // Smart TV fast path: pure Gouraud/Lambert shading with ZERO bumpMap derivatives
-      // and ZERO Cook-Torrance PBR math — 5x-8x faster fragment shader on Mali/PowerVR GPUs!
-      const lp: THREE.MeshLambertMaterialParameters = {};
-      if (params.map) lp.map = params.map;
-      if (params.color !== undefined) lp.color = params.color;
-      if (params.transparent) lp.transparent = params.transparent;
-      if (params.opacity !== undefined) lp.opacity = params.opacity;
-      if (params.depthWrite !== undefined) lp.depthWrite = params.depthWrite;
-      if (params.emissive && params.emissiveIntensity) {
-        lp.emissive = params.emissive;
-        lp.emissiveIntensity = params.emissiveIntensity;
-        if (params.emissiveMap) lp.emissiveMap = params.emissiveMap;
-      }
-      return reg(new THREE.MeshLambertMaterial(lp));
-    }
+  }): THREE.MeshStandardMaterial => {
     const sp: THREE.MeshStandardMaterialParameters = {
       roughness: params.roughness ?? 0.88,
-      metalness: params.metalness ?? 0.02,
+      metalness: params.metalness ?? 0.04,
     };
     if (params.map) sp.map = params.map;
-    if (params.bumpMap) {
+    if (params.bumpMap && enableBump) {
       sp.bumpMap = params.bumpMap;
       sp.bumpScale = params.bumpScale ?? 0.022;
     }
@@ -807,6 +894,7 @@ export function createWorldMaterials(
   };
 
   const makeStdFromPair = (
+    slot: number,
     pair: PbrTexturePair,
     opts: {
       roughness?: number;
@@ -815,19 +903,21 @@ export function createWorldMaterials(
       bumpScale?: number;
       overlay?: (ctx: CanvasRenderingContext2D, s: number) => void;
     } = {},
-  ): THREE.Material => {
+  ): THREE.MeshStandardMaterial => {
     const canvas = clonePairWithOverlay(pair, size, opts.bevel ?? 0.85, opts.overlay);
+    registerAtlasSlot(slot, canvas, pair.bumpMap.image as CanvasImageSource);
     const map = makeTex(canvas, true, aniso, ownedTextures);
     return makeLitMat({
       map,
       bumpMap: pair.bumpMap,
       bumpScale: opts.bumpScale ?? 0.022,
       roughness: opts.roughness ?? 0.88,
-      metalness: opts.metalness ?? 0.02,
+      metalness: opts.metalness ?? 0.04,
     });
   };
 
   const makeOreMat = (
+    slot: number,
     base: PbrTexturePair,
     seed: number,
     darkC: string,
@@ -837,8 +927,15 @@ export function createWorldMaterials(
     emissiveIntensity: number,
     metalness: number,
     roughness: number,
-  ): THREE.Material => {
+  ): THREE.MeshStandardMaterial => {
     const built = paintOreTexture(base, size, seed, darkC, midC, hiC, glowC);
+    registerAtlasSlot(
+      slot,
+      built.color,
+      base.bumpMap.image as CanvasImageSource,
+      built.emissive,
+      Math.min(1, emissiveIntensity),
+    );
     const map = makeTex(built.color, true, aniso, ownedTextures);
     const emissiveMap = built.emissive
       ? makeTex(built.emissive, true, 1, ownedTextures)
@@ -855,21 +952,21 @@ export function createWorldMaterials(
     });
   };
 
-  const grassTop = makeStdFromPair(textures.grassTop, { roughness: 0.9, bevel: 0.55 });
-  const grassSide = makeStdFromPair(textures.grassSide, { roughness: 0.9, bevel: 0.8 });
-  const dirt = makeStdFromPair(textures.dirt, { roughness: 0.94, bevel: 0.72 });
-  const stone = makeStdFromPair(textures.stone, { roughness: 0.86, bevel: 0.78 });
-  const cobble = makeStdFromPair(textures.cobblestone, { roughness: 0.9, bevel: 0.9, bumpScale: 0.032 });
-  const sand = makeStdFromPair(textures.sand, { roughness: 0.92, bevel: 0.45 });
-  const snowTop = makeStdFromPair(textures.snowTop, { roughness: 0.82, bevel: 0.4 });
-  const snowSide = makeStdFromPair(textures.snowSide, { roughness: 0.86, bevel: 0.72 });
-  const bark = makeStdFromPair(textures.bark, { roughness: 0.88, bevel: 0.75, bumpScale: 0.032 });
-  const woodEnd = makeStdFromPair(textures.woodEnd, { roughness: 0.84, bevel: 0.9 });
-  const birchBark = makeStdFromPair(textures.birchBark, { roughness: 0.82, bevel: 0.75 });
-  const birchEnd = makeStdFromPair(textures.birchEnd, { roughness: 0.82, bevel: 0.9 });
-  const leaves = makeStdFromPair(textures.leaves, { roughness: 0.92, bevel: 0.85, bumpScale: 0.034 });
+  const grassTop = makeStdFromPair(0, textures.grassTop, { roughness: 0.9, bevel: 0.55 });
+  const grassSide = makeStdFromPair(1, textures.grassSide, { roughness: 0.9, bevel: 0.8 });
+  const dirt = makeStdFromPair(2, textures.dirt, { roughness: 0.94, bevel: 0.72 });
+  const stone = makeStdFromPair(3, textures.stone, { roughness: 0.86, bevel: 0.78 });
+  const cobble = makeStdFromPair(4, textures.cobblestone, { roughness: 0.9, bevel: 0.9, bumpScale: 0.032 });
+  const sand = makeStdFromPair(5, textures.sand, { roughness: 0.92, bevel: 0.45 });
+  const snowTop = makeStdFromPair(6, textures.snowTop, { roughness: 0.82, bevel: 0.4 });
+  const snowSide = makeStdFromPair(7, textures.snowSide, { roughness: 0.86, bevel: 0.72 });
+  const bark = makeStdFromPair(8, textures.bark, { roughness: 0.88, bevel: 0.75, bumpScale: 0.032 });
+  const woodEnd = makeStdFromPair(9, textures.woodEnd, { roughness: 0.84, bevel: 0.9 });
+  const birchBark = makeStdFromPair(10, textures.birchBark, { roughness: 0.82, bevel: 0.75 });
+  const birchEnd = makeStdFromPair(11, textures.birchEnd, { roughness: 0.82, bevel: 0.9 });
+  const leaves = makeStdFromPair(12, textures.leaves, { roughness: 0.92, bevel: 0.85, bumpScale: 0.034 });
 
-  const oakPlank = makeStdFromPair(textures.plank, {
+  const oakPlank = makeStdFromPair(13, textures.plank, {
     roughness: 0.72,
     bevel: 0.9,
     overlay: (ctx, s) => {
@@ -896,24 +993,31 @@ export function createWorldMaterials(
     },
   });
 
-  const stoneBrick = makeStdFromPair(textures.brick, {
+  const stoneBrick = makeStdFromPair(14, textures.brick, {
     roughness: 0.84,
     bevel: 0.85,
     overlay: (ctx, s) =>
       paintBrickCourses(ctx, s, '#4c4944', '#2e2b27', '#f0eadc', 4, 2, 701),
   });
 
-  const redBrick = makeStdFromPair(textures.redBrick, {
+  const redBrick = makeStdFromPair(15, textures.redBrick, {
     roughness: 0.86,
     bevel: 0.85,
     overlay: (ctx, s) =>
       paintBrickCourses(ctx, s, '#cfc5b4', '#4a1812', '#f0927a', 4, 2, 733),
   });
 
-  const craftingTop = makeStdFromPair(textures.craftingTop, { roughness: 0.76, bevel: 0.9 });
-  const craftingSide = makeStdFromPair(textures.craftingSide, { roughness: 0.78, bevel: 0.9 });
-  const furnaceTop = makeStdFromPair(textures.furnaceTop, { roughness: 0.84, bevel: 0.9 });
+  const craftingTop = makeStdFromPair(16, textures.craftingTop, { roughness: 0.76, bevel: 0.9 });
+  const craftingSide = makeStdFromPair(17, textures.craftingSide, { roughness: 0.78, bevel: 0.9 });
+  const furnaceTop = makeStdFromPair(18, textures.furnaceTop, { roughness: 0.84, bevel: 0.9 });
   const furnaceFrontBuilt = paintFurnaceFront(textures.stone, size);
+  registerAtlasSlot(
+    19,
+    furnaceFrontBuilt.color,
+    textures.stone.bumpMap.image as CanvasImageSource,
+    furnaceFrontBuilt.emissive,
+    1.0,
+  );
   const furnaceFront = makeLitMat({
     map: makeTex(furnaceFrontBuilt.color, true, aniso, ownedTextures),
     emissive: new THREE.Color(0xffffff),
@@ -922,28 +1026,42 @@ export function createWorldMaterials(
     roughness: 0.82,
   });
 
+  const chestFrontCanvas = paintChestFace(textures.plank, size, 'front');
+  const chestSideCanvas = paintChestFace(textures.plank, size, 'side');
+  const chestTopCanvas = paintChestFace(textures.plank, size, 'top');
+  registerAtlasSlot(20, chestFrontCanvas, textures.plank.bumpMap.image as CanvasImageSource);
+  registerAtlasSlot(21, chestSideCanvas, textures.plank.bumpMap.image as CanvasImageSource);
+  registerAtlasSlot(22, chestTopCanvas, textures.plank.bumpMap.image as CanvasImageSource);
+
   const chestFront = makeLitMat({
-    map: makeTex(paintChestFace(textures.plank, size, 'front'), true, aniso, ownedTextures),
+    map: makeTex(chestFrontCanvas, true, aniso, ownedTextures),
     roughness: 0.64,
     metalness: 0.14,
   });
   const chestSide = makeLitMat({
-    map: makeTex(paintChestFace(textures.plank, size, 'side'), true, aniso, ownedTextures),
+    map: makeTex(chestSideCanvas, true, aniso, ownedTextures),
     roughness: 0.66,
     metalness: 0.12,
   });
   const chestTop = makeLitMat({
-    map: makeTex(paintChestFace(textures.plank, size, 'top'), true, aniso, ownedTextures),
+    map: makeTex(chestTopCanvas, true, aniso, ownedTextures),
     roughness: 0.64,
     metalness: 0.14,
   });
 
-  const bookshelfSide = makeStdFromPair(textures.bookshelfSide, { roughness: 0.78, bevel: 0.9 });
-  const tntSide = makeStdFromPair(textures.tntSide, { roughness: 0.78, bevel: 0.85 });
-  const tntTop = makeStdFromPair(textures.tntTop, { roughness: 0.82, bevel: 0.9 });
-  const pumpkinSide = makeStdFromPair(textures.pumpkinSide, { roughness: 0.74, bevel: 0.8 });
-  const pumpkinTop = makeStdFromPair(textures.pumpkinTop, { roughness: 0.78, bevel: 0.8 });
+  const bookshelfSide = makeStdFromPair(23, textures.bookshelfSide, { roughness: 0.78, bevel: 0.9 });
+  const tntSide = makeStdFromPair(24, textures.tntSide, { roughness: 0.78, bevel: 0.85 });
+  const tntTop = makeStdFromPair(25, textures.tntTop, { roughness: 0.82, bevel: 0.9 });
+  const pumpkinSide = makeStdFromPair(26, textures.pumpkinSide, { roughness: 0.74, bevel: 0.8 });
+  const pumpkinTop = makeStdFromPair(27, textures.pumpkinTop, { roughness: 0.78, bevel: 0.8 });
   const pumpkinFrontBuilt = paintPumpkinFront(textures.pumpkinSide, size);
+  registerAtlasSlot(
+    28,
+    pumpkinFrontBuilt.color,
+    textures.pumpkinSide.bumpMap.image as CanvasImageSource,
+    pumpkinFrontBuilt.emissive,
+    0.95,
+  );
   const pumpkinFront = makeLitMat({
     map: makeTex(pumpkinFrontBuilt.color, true, aniso, ownedTextures),
     emissive: new THREE.Color(0xffffff),
@@ -953,19 +1071,19 @@ export function createWorldMaterials(
   });
 
   const coalOre = makeOreMat(
-    textures.stone, 811, '#111317', '#23272e', '#4c535e', null, 0, 0.18, 0.72,
+    29, textures.stone, 811, '#111317', '#23272e', '#4c535e', null, 0, 0.18, 0.72,
   );
   const ironOre = makeOreMat(
-    textures.stone, 823, '#7a5942', '#d2a988', '#f5dec8', null, 0, 0.45, 0.56,
+    30, textures.stone, 823, '#7a5942', '#d2a988', '#f5dec8', null, 0, 0.45, 0.56,
   );
   const goldOre = makeOreMat(
-    textures.stone, 839, '#8c5d0c', '#f0b92b', '#fff0a6', '#d69614', 0.42, 0.72, 0.34,
+    31, textures.stone, 839, '#8c5d0c', '#f0b92b', '#fff0a6', '#d69614', 0.46, 0.72, 0.34,
   );
   const diamondOre = makeOreMat(
-    textures.stone, 853, '#0e788a', '#35def0', '#c8fcff', '#2cd8ec', 0.82, 0.28, 0.24,
+    32, textures.stone, 853, '#0e788a', '#35def0', '#c8fcff', '#2cd8ec', 0.85, 0.28, 0.24,
   );
   const emeraldOre = makeOreMat(
-    textures.stone, 863, '#0c6b36', '#24d96f', '#b8ffd4', '#1ecf66', 0.68, 0.25, 0.28,
+    33, textures.stone, 863, '#0c6b36', '#24d96f', '#b8ffd4', '#1ecf66', 0.72, 0.25, 0.28,
   );
 
   const glass = makeLitMat({
@@ -996,10 +1114,186 @@ export function createWorldMaterials(
     metalness: 0.1,
   });
 
+  const bedrockCanvas = paintBedrock(size);
+  registerAtlasSlot(39, bedrockCanvas, textures.stone.bumpMap.image as CanvasImageSource);
   const bedrock = makeLitMat({
-    map: makeTex(paintBedrock(size), true, 1, ownedTextures),
+    map: makeTex(bedrockCanvas, true, 1, ownedTextures),
     roughness: 0.94,
     metalness: 0.06,
+  });
+
+  const basaltMat = makeStdFromPair(34, textures.basalt, {
+    roughness: 0.86,
+    metalness: 0.1,
+    bevel: 0.8,
+    bumpScale: 0.036,
+    overlay: (ctx, s) => {
+      const rnd = seededRand(5209);
+      const cols = 4;
+      const cw = s / cols;
+      for (let c = 0; c < cols; c++) {
+        const x = c * cw;
+        const g = ctx.createLinearGradient(x, 0, x + cw, 0);
+        g.addColorStop(0, 'rgba(12, 15, 20, 0.42)');
+        g.addColorStop(0.28, 'rgba(116, 128, 146, 0.18)');
+        g.addColorStop(0.75, 'rgba(66, 74, 88, 0.1)');
+        g.addColorStop(1, 'rgba(10, 12, 16, 0.48)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, cw, s);
+        ctx.fillStyle = 'rgba(8, 10, 14, 0.58)';
+        ctx.fillRect(x, 0, Math.max(2, s * 0.012), s);
+        ctx.fillStyle = 'rgba(148, 162, 184, 0.22)';
+        ctx.fillRect(x + Math.max(2, s * 0.012), 0, Math.max(1.2, s * 0.008), s);
+      }
+      for (let i = 0; i < 6; i++) {
+        const y = (0.14 + rnd() * 0.72) * s;
+        const x0 = Math.floor(rnd() * cols) * cw;
+        ctx.strokeStyle = 'rgba(8, 10, 14, 0.52)';
+        ctx.lineWidth = Math.max(1.5, s * 0.012);
+        ctx.beginPath();
+        ctx.moveTo(x0, y);
+        ctx.lineTo(x0 + cw, y + (rnd() - 0.5) * 14);
+        ctx.stroke();
+      }
+    },
+  });
+  const mossyBrickMat = makeStdFromPair(35, textures.brick, {
+    roughness: 0.88,
+    bevel: 0.84,
+    overlay: (ctx, s) => {
+      paintBrickCourses(ctx, s, '#474c42', '#262b22', '#dde4d5', 4, 2, 719);
+      const rand = seededRand(9941);
+      const rowH = s / 4;
+      for (let r = 0; r <= 4; r++) {
+        const sy = r * rowH;
+        const tufts = 12 + Math.floor(rand() * 8);
+        for (let t = 0; t < tufts; t++) {
+          const tx = rand() * s;
+          const tw = (0.04 + rand() * 0.07) * s;
+          const th = (0.02 + rand() * 0.055) * s * (r === 4 ? 1.5 : 1);
+          const creep = rand() > 0.45 ? 1 : -0.6;
+          ctx.fillStyle = rand() > 0.4 ? 'rgba(66, 128, 48, 0.82)' : 'rgba(96, 158, 62, 0.74)';
+          ctx.beginPath();
+          ctx.ellipse(tx, sy + th * 0.4 * creep, tw, th, (rand() - 0.5) * 0.25, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      for (let r = 0; r < 4; r++) {
+        const offset = r % 2 === 1 ? s * 0.25 : 0;
+        for (let c = 0; c <= 2; c++) {
+          if (rand() < 0.35) continue;
+          const vx = (c * s * 0.5 + offset) % s;
+          ctx.fillStyle = 'rgba(58, 114, 42, 0.65)';
+          ctx.fillRect(vx - s * 0.015, r * rowH + rand() * rowH * 0.3, s * 0.03, rowH * (0.35 + rand() * 0.45));
+        }
+      }
+    },
+  });
+  const mudMat = makeStdFromPair(36, textures.dirt, {
+    roughness: 0.78,
+    bevel: 0.72,
+    overlay: (ctx, s) => {
+      const g = ctx.createLinearGradient(0, 0, 0, s);
+      g.addColorStop(0, 'rgba(68, 52, 34, 0.55)');
+      g.addColorStop(1, 'rgba(42, 31, 20, 0.62)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, s, s);
+      const rand = seededRand(6173);
+      for (let i = 0; i < 28; i++) {
+        const mx = rand() * s;
+        const my = rand() * s;
+        const rx = (0.04 + rand() * 0.09) * s;
+        const ry = rx * (0.38 + rand() * 0.35);
+        ctx.fillStyle =
+          i % 4 === 0
+            ? 'rgba(118, 98, 70, 0.34)'
+            : i % 5 === 0
+              ? 'rgba(72, 112, 54, 0.32)'
+              : 'rgba(28, 20, 13, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(mx, my, rx, ry, (rand() - 0.5) * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(116, 92, 62, 0.35)';
+      ctx.lineWidth = Math.max(1, s * 0.008);
+      for (let i = 0; i < 6; i++) {
+        const x = rand() * s;
+        const y = rand() * s;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + (rand() - 0.5) * 32, y + 12, x + (rand() - 0.5) * 40, y + 26);
+        ctx.stroke();
+      }
+    },
+  });
+  const spruceBarkMat = makeStdFromPair(37, textures.bark, {
+    roughness: 0.9,
+    bevel: 0.78,
+    bumpScale: 0.04,
+    overlay: (ctx, s) => {
+      ctx.fillStyle = 'rgba(66, 36, 22, 0.62)';
+      ctx.fillRect(0, 0, s, s);
+      const rnd = seededRand(8831);
+      const strips = 6;
+      const sw = s / strips;
+      for (let i = 0; i < strips; i++) {
+        const x = i * sw;
+        let y = -rnd() * 24;
+        while (y < s) {
+          const ph = (0.18 + rnd() * 0.22) * s;
+          ctx.fillStyle = rnd() > 0.45 ? 'rgba(98, 56, 34, 0.58)' : 'rgba(54, 29, 17, 0.65)';
+          ctx.fillRect(x + 2, y + 2, sw - 4, ph - 4);
+          ctx.fillStyle = 'rgba(156, 98, 62, 0.24)';
+          ctx.fillRect(x + 2, y + 2, Math.max(2, sw * 0.16), ph - 4);
+          ctx.fillStyle = 'rgba(20, 10, 6, 0.68)';
+          ctx.fillRect(x, y, Math.max(2, s * 0.014), ph);
+          y += ph;
+        }
+      }
+    },
+  });
+  const spruceEndMat = makeStdFromPair(38, textures.woodEnd, {
+    roughness: 0.86,
+    bevel: 0.9,
+    overlay: (ctx, s) => {
+      const cx = s * 0.5;
+      const cy = s * 0.5;
+      ctx.strokeStyle = 'rgba(48, 26, 15, 0.92)';
+      ctx.lineWidth = s * 0.13;
+      ctx.strokeRect(0, 0, s, s);
+      ctx.fillStyle = 'rgba(120, 74, 42, 0.26)';
+      ctx.fillRect(s * 0.06, s * 0.06, s * 0.88, s * 0.88);
+      for (const r of [0.36, 0.26, 0.16, 0.08]) {
+        ctx.strokeStyle = 'rgba(66, 36, 18, 0.42)';
+        ctx.lineWidth = Math.max(1.5, s * 0.014);
+        ctx.beginPath();
+        ctx.arc(cx, cy, s * r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    },
+  });
+
+  const bedTopCanvas = paintBedTop(size);
+  const bedSideCanvas = paintBedSide(size, false);
+  const bedHeadCanvas = paintBedSide(size, true);
+  registerAtlasSlot(40, bedTopCanvas);
+  registerAtlasSlot(41, bedSideCanvas);
+  registerAtlasSlot(42, bedHeadCanvas);
+
+  const bedTop = makeLitMat({
+    map: makeTex(bedTopCanvas, true, aniso, ownedTextures),
+    roughness: 0.86,
+    metalness: 0.0,
+  });
+  const bedSide = makeLitMat({
+    map: makeTex(bedSideCanvas, true, aniso, ownedTextures),
+    roughness: 0.84,
+    metalness: 0.0,
+  });
+  const bedHead = makeLitMat({
+    map: makeTex(bedHeadCanvas, true, aniso, ownedTextures),
+    roughness: 0.84,
+    metalness: 0.0,
   });
 
   const materials: Array<THREE.Material | THREE.Material[] | null> = new Array(
@@ -1045,172 +1339,6 @@ export function createWorldMaterials(
   materials[BLOCK_TO_VOXEL.tnt] = [
     tntSide, tntSide, tntTop, tntTop, tntSide, tntSide,
   ];
-
-  // v0.2 upgraded materials: crisp columnar basalt, organic moss-joint brick, rich swamp mud, scaly spruce bark
-  const basaltMat = makeStdFromPair(textures.basalt, {
-    roughness: 0.86,
-    metalness: 0.1,
-    bevel: 0.8,
-    bumpScale: 0.036,
-    overlay: (ctx, s) => {
-      const rnd = seededRand(5209);
-      // Crisp vertical volcanic columnar facets with mineral ridge highlights
-      const cols = 4;
-      const cw = s / cols;
-      for (let c = 0; c < cols; c++) {
-        const x = c * cw;
-        const g = ctx.createLinearGradient(x, 0, x + cw, 0);
-        g.addColorStop(0, 'rgba(12, 15, 20, 0.42)');
-        g.addColorStop(0.28, 'rgba(116, 128, 146, 0.18)');
-        g.addColorStop(0.75, 'rgba(66, 74, 88, 0.1)');
-        g.addColorStop(1, 'rgba(10, 12, 16, 0.48)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x, 0, cw, s);
-        // Subtle vertical bevel fracture line
-        ctx.fillStyle = 'rgba(8, 10, 14, 0.58)';
-        ctx.fillRect(x, 0, Math.max(2, s * 0.012), s);
-        ctx.fillStyle = 'rgba(148, 162, 184, 0.22)';
-        ctx.fillRect(x + Math.max(2, s * 0.012), 0, Math.max(1.2, s * 0.008), s);
-      }
-      // Sparse mineral flecks & horizontal cooling cracks
-      for (let i = 0; i < 6; i++) {
-        const y = (0.14 + rnd() * 0.72) * s;
-        const x0 = Math.floor(rnd() * cols) * cw;
-        ctx.strokeStyle = 'rgba(8, 10, 14, 0.52)';
-        ctx.lineWidth = Math.max(1.5, s * 0.012);
-        ctx.beginPath();
-        ctx.moveTo(x0, y);
-        ctx.lineTo(x0 + cw, y + (rnd() - 0.5) * 14);
-        ctx.stroke();
-      }
-    },
-  });
-  const mossyBrickMat = makeStdFromPair(textures.brick, {
-    roughness: 0.88,
-    bevel: 0.84,
-    overlay: (ctx, s) => {
-      paintBrickCourses(ctx, s, '#474c42', '#262b22', '#dde4d5', 4, 2, 719);
-      const rand = seededRand(9941);
-      // Organic moss creeping strictly along mortar seams & lower brick ledges (no polka-dots)
-      const rowH = s / 4;
-      for (let r = 0; r <= 4; r++) {
-        const sy = r * rowH;
-        const tufts = 12 + Math.floor(rand() * 8);
-        for (let t = 0; t < tufts; t++) {
-          const tx = rand() * s;
-          const tw = (0.04 + rand() * 0.07) * s;
-          const th = (0.02 + rand() * 0.055) * s * (r === 4 ? 1.5 : 1);
-          const creep = rand() > 0.45 ? 1 : -0.6;
-          ctx.fillStyle = rand() > 0.4 ? 'rgba(66, 128, 48, 0.82)' : 'rgba(96, 158, 62, 0.74)';
-          ctx.beginPath();
-          ctx.ellipse(tx, sy + th * 0.4 * creep, tw, th, (rand() - 0.5) * 0.25, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // Subtle vertical joint moss streaks
-      for (let r = 0; r < 4; r++) {
-        const offset = r % 2 === 1 ? s * 0.25 : 0;
-        for (let c = 0; c <= 2; c++) {
-          if (rand() < 0.35) continue;
-          const vx = (c * s * 0.5 + offset) % s;
-          ctx.fillStyle = 'rgba(58, 114, 42, 0.65)';
-          ctx.fillRect(vx - s * 0.015, r * rowH + rand() * rowH * 0.3, s * 0.03, rowH * (0.35 + rand() * 0.45));
-        }
-      }
-    },
-  });
-  const mudMat = makeStdFromPair(textures.dirt, {
-    roughness: 0.78,
-    bevel: 0.72,
-    overlay: (ctx, s) => {
-      // Rich wet espresso swamp soil base
-      const g = ctx.createLinearGradient(0, 0, 0, s);
-      g.addColorStop(0, 'rgba(68, 52, 34, 0.55)');
-      g.addColorStop(1, 'rgba(42, 31, 20, 0.62)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, s, s);
-      const rand = seededRand(6173);
-      // Damp sheen ridges & tiny sculpted soil clods
-      for (let i = 0; i < 28; i++) {
-        const mx = rand() * s;
-        const my = rand() * s;
-        const rx = (0.04 + rand() * 0.09) * s;
-        const ry = rx * (0.38 + rand() * 0.35);
-        ctx.fillStyle =
-          i % 4 === 0
-            ? 'rgba(118, 98, 70, 0.34)'
-            : i % 5 === 0
-              ? 'rgba(72, 112, 54, 0.32)'
-              : 'rgba(28, 20, 13, 0.32)';
-        ctx.beginPath();
-        ctx.ellipse(mx, my, rx, ry, (rand() - 0.5) * 0.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Fine organic swamp rootlets
-      ctx.strokeStyle = 'rgba(116, 92, 62, 0.35)';
-      ctx.lineWidth = Math.max(1, s * 0.008);
-      for (let i = 0; i < 6; i++) {
-        const x = rand() * s;
-        const y = rand() * s;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(x + (rand() - 0.5) * 32, y + 12, x + (rand() - 0.5) * 40, y + 26);
-        ctx.stroke();
-      }
-    },
-  });
-  const spruceBarkMat = makeStdFromPair(textures.bark, {
-    roughness: 0.9,
-    bevel: 0.78,
-    bumpScale: 0.04,
-    overlay: (ctx, s) => {
-      // Rich reddish-brown scaly spruce bark plates (distinct from oak)
-      ctx.fillStyle = 'rgba(66, 36, 22, 0.62)';
-      ctx.fillRect(0, 0, s, s);
-      const rnd = seededRand(8831);
-      const strips = 6;
-      const sw = s / strips;
-      for (let i = 0; i < strips; i++) {
-        const x = i * sw;
-        let y = -rnd() * 24;
-        while (y < s) {
-          const ph = (0.18 + rnd() * 0.22) * s;
-          ctx.fillStyle = rnd() > 0.45 ? 'rgba(98, 56, 34, 0.58)' : 'rgba(54, 29, 17, 0.65)';
-          ctx.fillRect(x + 2, y + 2, sw - 4, ph - 4);
-          // Warm cinnamon ridge highlight on left edge of plate
-          ctx.fillStyle = 'rgba(156, 98, 62, 0.24)';
-          ctx.fillRect(x + 2, y + 2, Math.max(2, sw * 0.16), ph - 4);
-          // Deep vertical furrow shadow
-          ctx.fillStyle = 'rgba(20, 10, 6, 0.68)';
-          ctx.fillRect(x, y, Math.max(2, s * 0.014), ph);
-          y += ph;
-        }
-      }
-    },
-  });
-  const spruceEndMat = makeStdFromPair(textures.woodEnd, {
-    roughness: 0.86,
-    bevel: 0.9,
-    overlay: (ctx, s) => {
-      const cx = s * 0.5;
-      const cy = s * 0.5;
-      // Dark outer spruce bark collar
-      ctx.strokeStyle = 'rgba(48, 26, 15, 0.92)';
-      ctx.lineWidth = s * 0.13;
-      ctx.strokeRect(0, 0, s, s);
-      // Warm amber-brown concentric growth rings
-      ctx.fillStyle = 'rgba(120, 74, 42, 0.26)';
-      ctx.fillRect(s * 0.06, s * 0.06, s * 0.88, s * 0.88);
-      for (const r of [0.36, 0.26, 0.16, 0.08]) {
-        ctx.strokeStyle = 'rgba(66, 36, 18, 0.42)';
-        ctx.lineWidth = Math.max(1.5, s * 0.014);
-        ctx.beginPath();
-        ctx.arc(cx, cy, s * r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    },
-  });
-
   materials[BLOCK_TO_VOXEL.basalt] = basaltMat;
   materials[BLOCK_TO_VOXEL.mossy_stone_brick] = mossyBrickMat;
   materials[BLOCK_TO_VOXEL.mud] = mudMat;
@@ -1219,44 +1347,90 @@ export function createWorldMaterials(
   ];
   materials[VOXEL_WATER] = water;
   materials[VOXEL_BEDROCK] = bedrock;
-
-  const bedTop = makeLitMat({
-    map: makeTex(paintBedTop(size), true, aniso, ownedTextures),
-    roughness: 0.86,
-    metalness: 0.0,
-  });
-  const bedSide = makeLitMat({
-    map: makeTex(paintBedSide(size, false), true, aniso, ownedTextures),
-    roughness: 0.84,
-    metalness: 0.0,
-  });
-  const bedHead = makeLitMat({
-    map: makeTex(paintBedSide(size, true), true, aniso, ownedTextures),
-    roughness: 0.84,
-    metalness: 0.0,
-  });
   materials[VOXEL_BED] = [bedSide, bedSide, bedTop, oakPlank, bedSide, bedHead];
+
+  // Map every opaque voxel x 6 faces -> atlas cell slot ([-1] for transparent water/glass)
+  const voxelAtlasSlots = new Int16Array(VOXEL_COUNT * 6).fill(-1);
+  const setSlots = (v: number, s6: [number, number, number, number, number, number]) => {
+    const base = v * 6;
+    for (let f = 0; f < 6; f++) voxelAtlasSlots[base + f] = s6[f];
+  };
+  const setUniformSlot = (v: number, s: number) => setSlots(v, [s, s, s, s, s, s]);
+
+  setSlots(BLOCK_TO_VOXEL.grass, [1, 1, 0, 2, 1, 1]);
+  setUniformSlot(BLOCK_TO_VOXEL.dirt, 2);
+  setSlots(BLOCK_TO_VOXEL.oak_log, [8, 8, 9, 9, 8, 8]);
+  setUniformSlot(BLOCK_TO_VOXEL.leaves, 12);
+  setUniformSlot(BLOCK_TO_VOXEL.oak_plank, 13);
+  setUniformSlot(BLOCK_TO_VOXEL.stone, 3);
+  setUniformSlot(BLOCK_TO_VOXEL.stone_brick, 14);
+  setUniformSlot(BLOCK_TO_VOXEL.gold_ore, 31);
+  setUniformSlot(BLOCK_TO_VOXEL.sand, 5);
+  setSlots(BLOCK_TO_VOXEL.snow, [7, 7, 6, 2, 7, 7]);
+  setUniformSlot(BLOCK_TO_VOXEL.diamond_ore, 32);
+  setSlots(BLOCK_TO_VOXEL.crafting_table, [17, 17, 16, 13, 17, 17]);
+  setSlots(BLOCK_TO_VOXEL.furnace, [3, 3, 18, 3, 19, 3]);
+  setSlots(BLOCK_TO_VOXEL.chest, [21, 21, 22, 13, 20, 21]);
+  setUniformSlot(BLOCK_TO_VOXEL.cobblestone, 4);
+  setUniformSlot(BLOCK_TO_VOXEL.coal_ore, 29);
+  setUniformSlot(BLOCK_TO_VOXEL.iron_ore, 30);
+  setUniformSlot(BLOCK_TO_VOXEL.emerald_ore, 33);
+  setSlots(BLOCK_TO_VOXEL.birch_log, [10, 10, 11, 11, 10, 10]);
+  setUniformSlot(BLOCK_TO_VOXEL.brick, 15);
+  setSlots(BLOCK_TO_VOXEL.bookshelf, [23, 23, 13, 13, 23, 23]);
+  setSlots(BLOCK_TO_VOXEL.pumpkin, [26, 26, 27, 26, 28, 26]);
+  setSlots(BLOCK_TO_VOXEL.tnt, [24, 24, 25, 25, 24, 24]);
+  setUniformSlot(BLOCK_TO_VOXEL.basalt, 34);
+  setUniformSlot(BLOCK_TO_VOXEL.mossy_stone_brick, 35);
+  setUniformSlot(BLOCK_TO_VOXEL.mud, 36);
+  setSlots(BLOCK_TO_VOXEL.spruce_log, [37, 37, 38, 38, 37, 37]);
+  setUniformSlot(VOXEL_BEDROCK, 39);
+  setSlots(VOXEL_BED, [41, 41, 40, 13, 41, 42]);
+
+  const TOTAL_SLOTS = 43;
+  const atlasSlotUVs = new Float32Array(TOTAL_SLOTS * 4);
+  for (let s = 0; s < TOTAL_SLOTS; s++) {
+    const [u0, vBot, u1, vTop] = computeAtlasCellUV(s);
+    atlasSlotUVs[s * 4 + 0] = u0;
+    atlasSlotUVs[s * 4 + 1] = vBot;
+    atlasSlotUVs[s * 4 + 2] = u1;
+    atlasSlotUVs[s * 4 + 3] = vTop;
+  }
+
+  const atlasMap = makeTex(atlasColorCanvas, true, aniso, ownedTextures);
+  const atlasBumpMap = makeTex(atlasBumpCanvas, false, 1, ownedTextures);
+  const atlasEmissiveMap = makeTex(atlasEmissiveCanvas, true, 1, ownedTextures);
+
+  const atlasOpaqueMat = reg(
+    new THREE.MeshStandardMaterial({
+      map: atlasMap,
+      bumpMap: enableBump ? atlasBumpMap : null,
+      bumpScale: 0.026,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: atlasEmissiveMap,
+      emissiveIntensity: 1.05,
+      roughness: 0.86,
+      metalness: 0.05,
+      vertexColors: true,
+    }),
+  );
+
+  const setBumpEnabled = (enabled: boolean) => {
+    const next = enabled ? atlasBumpMap : null;
+    if (atlasOpaqueMat.bumpMap !== next) {
+      atlasOpaqueMat.bumpMap = next;
+      atlasOpaqueMat.needsUpdate = true;
+    }
+  };
 
   const torchWood = makeLitMat({ color: 0x7c4e2a, roughness: 0.78 });
   const torchCoal = makeLitMat({ color: 0x26201c, roughness: 0.92 });
-  const torchFlameOuter = reg(
-    new THREE.MeshBasicMaterial({ color: 0xff8f24 }),
-  );
-  const torchFlameInner = reg(
-    new THREE.MeshBasicMaterial({ color: 0xfff3ad }),
-  );
-  const soulTorchFlameOuter = reg(
-    new THREE.MeshBasicMaterial({ color: 0x2ec7ff }),
-  );
-  const soulTorchFlameInner = reg(
-    new THREE.MeshBasicMaterial({ color: 0xd1f7ff }),
-  );
-  const redTorchFlameOuter = reg(
-    new THREE.MeshBasicMaterial({ color: 0xff3b3b }),
-  );
-  const redTorchFlameInner = reg(
-    new THREE.MeshBasicMaterial({ color: 0xffb8a8 }),
-  );
+  const torchFlameOuter = reg(new THREE.MeshBasicMaterial({ color: 0xff8f24 }));
+  const torchFlameInner = reg(new THREE.MeshBasicMaterial({ color: 0xfff3ad }));
+  const soulTorchFlameOuter = reg(new THREE.MeshBasicMaterial({ color: 0x2ec7ff }));
+  const soulTorchFlameInner = reg(new THREE.MeshBasicMaterial({ color: 0xd1f7ff }));
+  const redTorchFlameOuter = reg(new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
+  const redTorchFlameInner = reg(new THREE.MeshBasicMaterial({ color: 0xffb8a8 }));
   const cloud = reg(
     new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -1266,15 +1440,17 @@ export function createWorldMaterials(
     }),
   );
   const arrowShaft = makeLitMat({ color: 0x6e4728, roughness: 0.8 });
-  const arrowTip = reg(
-    new THREE.MeshBasicMaterial({ color: 0xfff2c6 }),
-  );
-  const flashMat = reg(
-    new THREE.MeshBasicMaterial({ color: 0xffebe6 }),
-  );
+  const arrowTip = reg(new THREE.MeshBasicMaterial({ color: 0xfff2c6 }));
+  const flashMat = reg(new THREE.MeshBasicMaterial({ color: 0xffebe6 }));
 
   return {
     materials,
+    atlasOpaqueMat,
+    waterMat: water,
+    glassMat: glass,
+    voxelAtlasSlots,
+    atlasSlotUVs,
+    setBumpEnabled,
     torchWood,
     torchCoal,
     torchFlameOuter,

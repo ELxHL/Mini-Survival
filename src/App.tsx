@@ -234,16 +234,39 @@ export default function App() {
     };
   }, [isShowcase]);
 
-  // Periodic auto-save while playing & on page unload
+  // Periodic background auto-save every 30s via requestIdleCallback (no React re-render during active play)
   useEffect(() => {
     if (screen !== 'playing') return;
-    const id = window.setInterval(() => {
-      persistCurrentWorld();
-    }, 12000);
+    let idleId = 0;
+    const scheduleSilentSave = () => {
+      const runSave = () => {
+        const engine = engineRef.current;
+        if (!engine || screenRef.current !== 'playing') return;
+        const snap = engine.exportSnapshot();
+        activeWorldRef.current = snap;
+        saveWorldRecord(snap);
+      };
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(runSave, { timeout: 2000 });
+      } else {
+        idleId = window.setTimeout(runSave, 0);
+      }
+    };
+    const id = window.setInterval(scheduleSilentSave, 30000);
     const onBeforeUnload = () => persistCurrentWorld();
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.clearInterval(id);
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      } else if (idleId) {
+        window.clearTimeout(idleId);
+      }
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [screen, persistCurrentWorld]);

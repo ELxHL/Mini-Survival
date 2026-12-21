@@ -65,6 +65,7 @@ import {
   applyWorldEdits,
   BLOCK_TO_VOXEL,
   CHUNK_SIZE,
+  chunkKey,
   collidesAt,
   computeLightLevel,
   editKey,
@@ -80,7 +81,6 @@ import {
   isNaturalGroundVoxel,
   isSolidVoxel,
   isTorchVoxel,
-  isVoxelExposed,
   localIndex,
   moveWithCollisions,
   raycastVoxel,
@@ -235,6 +235,7 @@ const DAY_DURATION_SEC = 600; // Exact 5-minute day + 5-minute night cycle
 const MAX_PARTICLES = 140;
 const MAX_ARROWS = 8;
 const MAX_TORCH_LIGHTS = 3;
+const MAX_POOLED_TORCHES = 256;
 const MAX_ACTIVE_MOBS = 28;
 
 const SKY_NIGHT = new THREE.Color(0x162742);
@@ -372,7 +373,7 @@ function isNightTime(t: number): boolean {
 }
 
 // Exact unit face templates extracted once from BoxGeometry(1,1,1) in [+X,-X,+Y,-Y,+Z,-Z] order
-// Guarantees pixel-identical UVs, normals, and outward CCW winding with zero guesswork.
+// Includes opposite-diagonal indices and per-vertex tangent signs for artifact-free Voxel Corner AO.
 interface VoxelFaceTemplate {
   dx: number;
   dy: number;
@@ -380,10 +381,69 @@ interface VoxelFaceTemplate {
   nx: number;
   ny: number;
   nz: number;
-  pos: Float32Array; // 12 floats (4 vertices x 3)
-  uv: Float32Array;  // 8 floats (4 vertices x 2)
-  idx: number[];     // 6 indices in 0..3
+  pos: Float32Array;   // 12 floats (4 vertices x 3)
+  uv: Float32Array;    // 8 floats (4 vertices x 2)
+  idx: number[];       // 6 indices (standard diagonal d0-d1)
+  idxFlip: number[];   // 6 indices (flipped diagonal o0-o1 for smooth AO)
+  diagA0: number;
+  diagA1: number;
+  diagB0: number;
+  diagB1: number;
+  t1x: Int8Array;
+  t1y: Int8Array;
+  t1z: Int8Array;
+  t2x: Int8Array;
+  t2y: Int8Array;
+  t2z: Int8Array;
 }
+
+class MeshScratch {
+  public pos: Float32Array;
+  public nrm: Float32Array;
+  public uv: Float32Array;
+  public col: Float32Array;
+  public idx: Uint32Array;
+  public capacityFaces: number;
+  public faceCount = 0;
+
+  constructor(initialFaces: number) {
+    this.capacityFaces = initialFaces;
+    this.pos = new Float32Array(initialFaces * 12);
+    this.nrm = new Float32Array(initialFaces * 12);
+    this.uv = new Float32Array(initialFaces * 8);
+    this.col = new Float32Array(initialFaces * 12);
+    this.idx = new Uint32Array(initialFaces * 6);
+  }
+
+  public reset(): void {
+    this.faceCount = 0;
+  }
+
+  public ensure(facesNeeded: number): void {
+    if (facesNeeded <= this.capacityFaces) return;
+    let nextCap = this.capacityFaces;
+    while (nextCap < facesNeeded) nextCap *= 2;
+    const nextPos = new Float32Array(nextCap * 12);
+    nextPos.set(this.pos.subarray(0, this.faceCount * 12));
+    const nextNrm = new Float32Array(nextCap * 12);
+    nextNrm.set(this.nrm.subarray(0, this.faceCount * 12));
+    const nextUv = new Float32Array(nextCap * 8);
+    nextUv.set(this.uv.subarray(0, this.faceCount * 8));
+    const nextCol = new Float32Array(nextCap * 12);
+    nextCol.set(this.col.subarray(0, this.faceCount * 12));
+    const nextIdx = new Uint32Array(nextCap * 6);
+    nextIdx.set(this.idx.subarray(0, this.faceCount * 6));
+    this.pos = nextPos;
+    this.nrm = nextNrm;
+    this.uv = nextUv;
+    this.col = nextCol;
+    this.idx = nextIdx;
+    this.capacityFaces = nextCap;
+  }
+}
+
+const FACE_SHADE = [0.95, 0.93, 1.0, 0.78, 0.92, 0.90] as const;
+const AO_LEVELS = [0.64, 0.77, 0.89, 1.0] as const;
 
 const VOXEL_FACES: VoxelFaceTemplate[] = (() => {
   const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -399,6 +459,28 @@ const VOXEL_FACES: VoxelFaceTemplate[] = (() => {
     [0, 0, 1],
     [0, 0, -1],
   ];
+
+  const orientTriCcw = (
+    p: Float32Array,
+    nx: number,
+    ny: number,
+    nz: number,
+    a: number,
+    b: number,
+    c: number,
+  ): [number, number, number] => {
+    const ux = p[b * 3] - p[a * 3];
+    const uy = p[b * 3 + 1] - p[a * 3 + 1];
+    const uz = p[b * 3 + 2] - p[a * 3 + 2];
+    const vx = p[c * 3] - p[a * 3];
+    const vy = p[c * 3 + 1] - p[a * 3 + 1];
+    const vz = p[c * 3 + 2] - p[a * 3 + 2];
+    const cx = uy * vz - uz * vy;
+    const cy = uz * vx - ux * vz;
+    const cz = ux * vy - uy * vx;
+    return cx * nx + cy * ny + cz * nz >= 0 ? [a, b, c] : [a, c, b];
+  };
+
   const out: VoxelFaceTemplate[] = [];
   for (let f = 0; f < 6; f++) {
     const grp = geo.groups[f];
@@ -418,16 +500,72 @@ const VOXEL_FACES: VoxelFaceTemplate[] = (() => {
       localIdx.push(li);
     }
     const firstV = index.getX(grp.start);
+    const nx = nrmAttr.getX(firstV);
+    const ny = nrmAttr.getY(firstV);
+    const nz = nrmAttr.getZ(firstV);
+    const fp = new Float32Array(posArr);
+
+    // Determine diagonal (appears twice) vs opposite corners (appear once)
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < localIdx.length; i++) counts[localIdx[i]]++;
+    const diag: number[] = [];
+    const opp: number[] = [];
+    for (let v = 0; v < 4; v++) {
+      if (counts[v] === 2) diag.push(v);
+      else opp.push(v);
+    }
+    const d0 = diag[0] ?? 1;
+    const d1 = diag[1] ?? 2;
+    const o0 = opp[0] ?? 0;
+    const o1 = opp[1] ?? 3;
+    const tA = orientTriCcw(fp, nx, ny, nz, o0, o1, d0);
+    const tB = orientTriCcw(fp, nx, ny, nz, o0, o1, d1);
+    const idxFlip = [tA[0], tA[1], tA[2], tB[0], tB[1], tB[2]];
+
+    const [dx, dy, dz] = dirs[f];
+    const t1x = new Int8Array(4);
+    const t1y = new Int8Array(4);
+    const t1z = new Int8Array(4);
+    const t2x = new Int8Array(4);
+    const t2y = new Int8Array(4);
+    const t2z = new Int8Array(4);
+    for (let v = 0; v < 4; v++) {
+      const sx = fp[v * 3] > 0 ? 1 : -1;
+      const sy = fp[v * 3 + 1] > 0 ? 1 : -1;
+      const sz = fp[v * 3 + 2] > 0 ? 1 : -1;
+      if (dx !== 0) {
+        t1y[v] = sy;
+        t2z[v] = sz;
+      } else if (dy !== 0) {
+        t1x[v] = sx;
+        t2z[v] = sz;
+      } else {
+        t1x[v] = sx;
+        t2y[v] = sy;
+      }
+    }
+
     out.push({
-      dx: dirs[f][0],
-      dy: dirs[f][1],
-      dz: dirs[f][2],
-      nx: nrmAttr.getX(firstV),
-      ny: nrmAttr.getY(firstV),
-      nz: nrmAttr.getZ(firstV),
-      pos: new Float32Array(posArr),
+      dx,
+      dy,
+      dz,
+      nx,
+      ny,
+      nz,
+      pos: fp,
       uv: new Float32Array(uvArr),
       idx: localIdx,
+      idxFlip,
+      diagA0: d0,
+      diagA1: d1,
+      diagB0: o0,
+      diagB1: o1,
+      t1x,
+      t1y,
+      t1z,
+      t2x,
+      t2y,
+      t2z,
     });
   }
   geo.dispose();
@@ -486,11 +624,17 @@ export class SurvivalEngine {
   private skyMat: THREE.MeshBasicMaterial;
   private moonMat: THREE.MeshBasicMaterial;
 
-  // World groups & face-culled voxel meshes (1 draw call per active voxel ID)
+  // World groups & chunk-local atlas meshes (1 draw call per chunk + true frustum culling)
   private worldGroup = new THREE.Group();
   private oceanGroup = new THREE.Group();
   private unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private voxelMeshes: Array<THREE.Mesh | null> = new Array(VOXEL_COUNT).fill(null);
+  private chunkMeshes = new Map<
+    string,
+    { opaque: THREE.Mesh | null; alpha: THREE.Mesh | null; cx: number; cz: number; dirty: boolean }
+  >();
+  private readonly opaqueScratch = new MeshScratch(16384);
+  private readonly waterScratch = new MeshScratch(1024);
+  private readonly glassScratch = new MeshScratch(512);
   private streamRadius = 2;
   private lastChunkX = Number.NaN;
   private lastChunkZ = Number.NaN;
@@ -585,13 +729,12 @@ export class SurvivalEngine {
   private toast: { id: number; text: string; timer: number } | null = null;
   private hudDirty = true;
   private hudAccum = 0;
+  private lastHudSig = '';
   private currentFps = 60;
   private fpsFrameCount = 0;
   private fpsWindowStart = 0;
-  private tvDynScale = 1.0;
-  private tvLowFpsStreak = 0;
-  private tvHighFpsStreak = 0;
   private fxThrottleTick = 0;
+  private shadowFrameTick = 0;
 
   // Player physics
   private px = 0.5;
@@ -733,10 +876,12 @@ export class SurvivalEngine {
     renderer.setPixelRatio(this.computePixelRatio(w, h));
     renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = this.isTv ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = this.isTv ? 1.0 : 1.24;
-    renderer.shadowMap.enabled = settings.graphics === 'high' && !this.isSoftwareGl && !this.isTv;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.24;
+    renderer.shadowMap.enabled = settings.graphics === 'high' && !this.isSoftwareGl;
+    renderer.shadowMap.type = this.isTv || this.isCompact ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = !this.isTv;
+    if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
     renderer.domElement.className = 'block w-full h-full';
     container.appendChild(renderer.domElement);
 
@@ -755,15 +900,15 @@ export class SurvivalEngine {
       }
     }
 
-    // Shared procedural texture & material libraries (Smart TV uses fast Lambert shader path)
+    // Shared procedural 256px texture atlas & PBR material library across all devices
     const lowMem = isLowPower || this.isSoftwareGl;
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    this.textures = createTextureLibrary(maxAniso, lowMem, this.isTv);
-    this.worldMats = createWorldMaterials(this.textures, maxAniso, lowMem, this.isTv);
+    this.textures = createTextureLibrary(maxAniso, lowMem, false);
+    this.worldMats = createWorldMaterials(this.textures, maxAniso, lowMem, settings.graphics === 'high');
     this.blockRes = createBlockResources(this.textures, lowMem);
     this.entityRes = createEntityResources(this.blockRes, lowMem, this.isTv);
 
-    // Lights — crisp bright daylight + soft ambient fill so mobile (no RoomEnvironment) shines too!
+    // Lights — crisp bright daylight + soft ambient fill so mobile & TV shine cleanly too!
     this.ambientFill = new THREE.AmbientLight(0xffffff, 0.24);
     this.scene.add(this.ambientFill);
 
@@ -772,10 +917,11 @@ export class SurvivalEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xfff8e6, 2.35);
     this.sunLight.castShadow = settings.graphics === 'high' && !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = this.isTv || this.isCompact ? 768 : 1024;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
-    const d = 32;
+    const d = this.isTv ? 24 : 32;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -883,12 +1029,22 @@ export class SurvivalEngine {
     this.playerMesh.visible = false;
     this.scene.add(this.playerMesh);
 
-    // Load initial world & start loop
-    this.loadWorld(initialRecord);
+    // Allocate pooled torch InstancedMeshes once (zero per-chunk disposal/recreation)
+    this.initTorchPools();
+
+    // Load initial world & pre-warm WebGL shader programs once before starting loop
+    this.loadWorld(initialRecord, false);
     this.bindEvents();
     this.lastFrameMs = performance.now();
     this.updateSkyAndLights(0);
     this.updateCamera(0);
+    if (!this.isSoftwareGl) {
+      try {
+        renderer.compile(this.scene, this.camera);
+      } catch {
+        // Ignore optional shader pre-warm failure
+      }
+    }
     renderer.render(this.scene, this.camera);
     this.emitHud();
     this.scheduleNextFrame();
@@ -1015,7 +1171,8 @@ export class SurvivalEngine {
 
     this.applyStreamDistanceFog();
 
-    this.syncAllVoxelMeshes();
+    this.clearAllChunkMeshes();
+    this.syncAllChunkMeshes();
     this.rebuildTorches();
     this.rebuildOceanBorder();
     this.rebuildClouds();
@@ -1024,6 +1181,9 @@ export class SurvivalEngine {
     this.updateSkyAndLights(0);
     this.updateCamera(0);
     if (renderNow) {
+      if (this.renderer && this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
       this.renderer?.render(this.scene, this.camera);
     }
     this.hudDirty = true;
@@ -1081,34 +1241,27 @@ export class SurvivalEngine {
     this.isCompact = profile.isMobile;
     this.isTv = profile.isTv;
     if (prevTv !== this.isTv && this.renderer) {
-      this.tvDynScale = 1.0;
-      this.tvLowFpsStreak = 0;
-      this.tvHighFpsStreak = 0;
-      this.renderer.toneMapping = this.isTv ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = this.isTv ? 1.0 : 1.24;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.24;
+      this.renderer.shadowMap.type = this.isTv || this.isCompact ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.autoUpdate = !this.isTv;
+      const shadowSize = this.isTv || this.isCompact ? 768 : 1024;
+      if (this.sunLight.shadow.mapSize.x !== shadowSize) {
+        this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      const d = this.isTv ? 24 : 32;
+      this.sunLight.shadow.camera.left = -d;
+      this.sunLight.shadow.camera.right = d;
+      this.sunLight.shadow.camera.top = d;
+      this.sunLight.shadow.camera.bottom = -d;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
       const w = Math.max(1, this.container.clientWidth);
       const h = Math.max(1, this.container.clientHeight);
       this.renderer.setPixelRatio(this.computePixelRatio(w, h));
       this.renderer.setSize(w, h);
-      if (this.textures) {
-        const lowMem = this.isCompact || this.isTv || this.isSoftwareGl;
-        const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-        const prevWorldMats = this.worldMats;
-        this.worldMats = createWorldMaterials(this.textures, maxAniso, lowMem, this.isTv);
-        for (let v = 1; v < VOXEL_COUNT; v++) {
-          const m = this.voxelMeshes[v];
-          const nm = this.worldMats.materials[v];
-          if (m && nm) m.material = nm;
-        }
-        prevWorldMats?.dispose();
-        if (this.world) {
-          this.rebuildTorches();
-          this.rebuildOceanBorder();
-        }
-      }
-      if (this.isTv) {
-        for (const tl of this.torchLights) tl.intensity = 0;
-      }
+      if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     }
 
     const targetRadius = this.isSoftwareGl
@@ -1119,9 +1272,10 @@ export class SurvivalEngine {
       this.applyStreamDistanceFog();
       this.chunkRingComplete = false;
       if (targetRadius < prevRadius) {
-        evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1);
-        this.syncAllVoxelMeshes();
-        this.rebuildTorches();
+        if (evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1)) {
+          this.pruneEvictedChunkMeshes();
+          this.rebuildTorches();
+        }
       }
       this.hudDirty = true;
     }
@@ -1130,15 +1284,9 @@ export class SurvivalEngine {
       const enable = normalized.graphics === 'high' && !this.isSoftwareGl;
       this.renderer.shadowMap.enabled = enable;
       this.sunLight.castShadow = enable;
-      for (const m of this.voxelMeshes) {
-        if (!m) continue;
-        if (Array.isArray(m.material)) {
-          for (const sub of m.material) sub.needsUpdate = true;
-        } else {
-          m.material.needsUpdate = true;
-        }
-      }
-      this.renderer.shadowMap.needsUpdate = true;
+      this.worldMats?.setBumpEnabled(normalized.graphics === 'high');
+      this.updateChunkShadowCasters();
+      if (enable) this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -1762,191 +1910,399 @@ export class SurvivalEngine {
   }
 
   // ===========================================================================
-  // Chunk-Streamed Voxel InstancedMesh Construction (Shared Per-Material Pools)
+  // Chunk-Local Texture-Atlas Mesher (Zero GC + Frustum Culled + Corner AO)
   // ===========================================================================
-  private rebuildChunkExposed(chunk: WorldChunk): void {
-    const buckets: number[][] = Array.from({ length: VOXEL_COUNT }, () => []);
-    const baseWx = chunk.cx * CHUNK_SIZE;
-    const baseWz = chunk.cz * CHUNK_SIZE;
-    const { sizeY } = this.world;
-    const data = chunk.data;
+  private isChunkShadowCaster(cx: number, cz: number): boolean {
+    if (!this.sunLight.castShadow) return false;
+    const pcx = Number.isNaN(this.lastChunkX) ? worldToChunk(this.px) : this.lastChunkX;
+    const pcz = Number.isNaN(this.lastChunkZ) ? worldToChunk(this.pz) : this.lastChunkZ;
+    return Math.abs(cx - pcx) <= 2 && Math.abs(cz - pcz) <= 2;
+  }
+
+  private updateChunkShadowCasters(): void {
+    for (const entry of this.chunkMeshes.values()) {
+      if (entry.opaque) {
+        entry.opaque.castShadow = this.isChunkShadowCaster(entry.cx, entry.cz);
+      }
+    }
+  }
+
+  private clearAllChunkMeshes(): void {
+    for (const entry of this.chunkMeshes.values()) {
+      if (entry.opaque) {
+        this.worldGroup.remove(entry.opaque);
+        entry.opaque.geometry.dispose();
+      }
+      if (entry.alpha) {
+        this.worldGroup.remove(entry.alpha);
+        entry.alpha.geometry.dispose();
+      }
+    }
+    this.chunkMeshes.clear();
+  }
+
+  private pruneEvictedChunkMeshes(): void {
+    for (const [key, entry] of this.chunkMeshes) {
+      if (!this.world.chunks.has(key)) {
+        if (entry.opaque) {
+          this.worldGroup.remove(entry.opaque);
+          entry.opaque.geometry.dispose();
+        }
+        if (entry.alpha) {
+          this.worldGroup.remove(entry.alpha);
+          entry.alpha.geometry.dispose();
+        }
+        this.chunkMeshes.delete(key);
+      }
+    }
+  }
+
+  private markChunkDirty(cx: number, cz: number): void {
+    const key = chunkKey(cx, cz);
+    const entry = this.chunkMeshes.get(key);
+    if (entry) {
+      entry.dirty = true;
+    }
+  }
+
+  private syncAllChunkMeshes(): void {
+    for (const chunk of this.world.chunks.values()) {
+      this.buildChunkMesh(chunk);
+    }
+    this.pruneEvictedChunkMeshes();
+  }
+
+  private buildChunkMesh(chunk: WorldChunk): void {
+    if (!this.worldMats) return;
+    const { cx, cz, key, data } = chunk;
+    const { sizeY, chunks } = this.world;
+    const glassV = BLOCK_TO_VOXEL.glass;
+    const { voxelAtlasSlots, atlasSlotUVs, atlasOpaqueMat, waterMat, glassMat } = this.worldMats;
+
+    // Cache 3x3 chunk data neighborhood once so voxel & corner-AO lookups stay zero-allocation
+    const nbrs: Array<Uint8Array | null> = new Array(9).fill(null);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        nbrs[(dz + 1) * 3 + (dx + 1)] =
+          dx === 0 && dz === 0 ? data : chunks.get(chunkKey(cx + dx, cz + dz))?.data ?? null;
+      }
+    }
+
+    const getV = (lx: number, y: number, lz: number): number => {
+      if (y < 0) return VOXEL_BEDROCK;
+      if (y >= sizeY) return VOXEL_AIR;
+      let cxOff = 1;
+      let czOff = 1;
+      let rx = lx;
+      let rz = lz;
+      if (rx < 0) { cxOff = 0; rx += 16; }
+      else if (rx >= 16) { cxOff = 2; rx -= 16; }
+      if (rz < 0) { czOff = 0; rz += 16; }
+      else if (rz >= 16) { czOff = 2; rz -= 16; }
+      const d = nbrs[czOff * 3 + cxOff];
+      return d ? d[(y * 16 + rz) * 16 + rx] : VOXEL_AIR;
+    };
+
+    const isOccluding = (lx: number, y: number, lz: number): number => {
+      const nv = getV(lx, y, lz);
+      return nv !== VOXEL_AIR &&
+        nv !== VOXEL_WATER &&
+        nv !== glassV &&
+        nv !== VOXEL_BED &&
+        !isTorchVoxel(nv)
+        ? 1
+        : 0;
+    };
+
+    const op = this.opaqueScratch;
+    const wa = this.waterScratch;
+    const gl = this.glassScratch;
+    op.reset();
+    wa.reset();
+    gl.reset();
+
+    const aoCorners = [1, 1, 1, 1];
+    const aoVals = [3, 3, 3, 3];
 
     for (let y = 0; y < sizeY; y++) {
+      const yOff = y * 256;
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
-        const wz = baseWz + lz;
+        const zOff = yOff + lz * 16;
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-          const idx = localIndex(lx, y, lz);
-          const v = data[idx];
-          if (v !== VOXEL_AIR && !isTorchVoxel(v) && isVoxelExposed(this.world, baseWx + lx, y, wz)) {
-            buckets[v].push(idx);
+          const v = data[zOff + lx];
+          if (v === VOXEL_AIR || isTorchVoxel(v)) continue;
+
+          const isWater = v === VOXEL_WATER;
+          const isGlass = v === glassV;
+          const isBed = v === VOXEL_BED;
+          const scaleX = isBed ? 0.96 : 1;
+          const scaleY = isWater ? 0.84 : isBed ? 0.56 : 1;
+          const scaleZ = isBed ? 0.98 : 1;
+          const offsetY = isWater ? 0.42 : isBed ? 0.28 : 0.5;
+          const bcx = lx + 0.5;
+          const bcy = y + offsetY;
+          const bcz = lz + 0.5;
+          const slotBase = v * 6;
+
+          for (let f = 0; f < 6; f++) {
+            const ft = VOXEL_FACES[f];
+            const ny = y + ft.dy;
+            if (!isBed && ny < 0) continue;
+
+            const nx = lx + ft.dx;
+            const nz = lz + ft.dz;
+            if (!isBed) {
+              const nv = getV(nx, ny, nz);
+              if (nv !== VOXEL_AIR && !isTorchVoxel(nv) && nv !== VOXEL_BED) {
+                if (isWater) {
+                  if (nv === VOXEL_WATER || nv !== glassV) continue;
+                } else if (isGlass) {
+                  if (nv === glassV || nv !== VOXEL_WATER) continue;
+                } else {
+                  if (nv !== VOXEL_WATER && nv !== glassV) continue;
+                }
+              }
+            }
+
+            if (isWater || isGlass) {
+              const target = isWater ? wa : gl;
+              const fi = target.faceCount;
+              target.ensure(fi + 1);
+              const vBase = fi * 4;
+              const fp = ft.pos;
+              const fu = ft.uv;
+              let pOff = vBase * 3;
+              let uOff = vBase * 2;
+              for (let vi = 0; vi < 4; vi++) {
+                const p3 = vi * 3;
+                const u2 = vi * 2;
+                target.pos[pOff] = bcx + fp[p3] * scaleX;
+                target.pos[pOff + 1] = bcy + fp[p3 + 1] * scaleY;
+                target.pos[pOff + 2] = bcz + fp[p3 + 2] * scaleZ;
+                target.nrm[pOff] = ft.nx;
+                target.nrm[pOff + 1] = ft.ny;
+                target.nrm[pOff + 2] = ft.nz;
+                target.uv[uOff] = fu[u2];
+                target.uv[uOff + 1] = fu[u2 + 1];
+                pOff += 3;
+                uOff += 2;
+              }
+              let iOff = fi * 6;
+              const fiArr = ft.idx;
+              for (let ii = 0; ii < 6; ii++) {
+                target.idx[iOff++] = vBase + fiArr[ii];
+              }
+              target.faceCount = fi + 1;
+              continue;
+            }
+
+            const slot = voxelAtlasSlots[slotBase + f];
+            if (slot < 0) continue;
+            const s4 = slot * 4;
+            const u0 = atlasSlotUVs[s4];
+            const vBot = atlasSlotUVs[s4 + 1];
+            const u1 = atlasSlotUVs[s4 + 2];
+            const vTop = atlasSlotUVs[s4 + 3];
+
+            const fi = op.faceCount;
+            op.ensure(fi + 1);
+            const vBase = fi * 4;
+            const fp = ft.pos;
+            const fu = ft.uv;
+            const shade = FACE_SHADE[f];
+            let pOff = vBase * 3;
+            let uOff = vBase * 2;
+
+            for (let vi = 0; vi < 4; vi++) {
+              const p3 = vi * 3;
+              const u2 = vi * 2;
+              op.pos[pOff] = bcx + fp[p3] * scaleX;
+              op.pos[pOff + 1] = bcy + fp[p3 + 1] * scaleY;
+              op.pos[pOff + 2] = bcz + fp[p3 + 2] * scaleZ;
+              op.nrm[pOff] = ft.nx;
+              op.nrm[pOff + 1] = ft.ny;
+              op.nrm[pOff + 2] = ft.nz;
+              op.uv[uOff] = fu[u2] > 0.5 ? u1 : u0;
+              op.uv[uOff + 1] = fu[u2 + 1] > 0.5 ? vTop : vBot;
+
+              let aoLevel = 3;
+              if (!isBed) {
+                const s1 = isOccluding(nx + ft.t1x[vi], ny + ft.t1y[vi], nz + ft.t1z[vi]);
+                const s2 = isOccluding(nx + ft.t2x[vi], ny + ft.t2y[vi], nz + ft.t2z[vi]);
+                if (s1 && s2) {
+                  aoLevel = 0;
+                } else {
+                  const cr = isOccluding(
+                    nx + ft.t1x[vi] + ft.t2x[vi],
+                    ny + ft.t1y[vi] + ft.t2y[vi],
+                    nz + ft.t1z[vi] + ft.t2z[vi],
+                  );
+                  aoLevel = 3 - (s1 + s2 + cr);
+                }
+              }
+              aoVals[vi] = aoLevel;
+              const cVal = shade * AO_LEVELS[aoLevel];
+              aoCorners[vi] = cVal;
+              op.col[pOff] = cVal;
+              op.col[pOff + 1] = cVal;
+              op.col[pOff + 2] = cVal;
+              pOff += 3;
+              uOff += 2;
+            }
+
+            // Flip quad diagonal when opposing corners are brighter to eliminate AO shading anisotropy
+            const useFlip =
+              aoVals[ft.diagA0] + aoVals[ft.diagA1] < aoVals[ft.diagB0] + aoVals[ft.diagB1];
+            const fiArr = useFlip ? ft.idxFlip : ft.idx;
+            let iOff = fi * 6;
+            for (let ii = 0; ii < 6; ii++) {
+              op.idx[iOff++] = vBase + fiArr[ii];
+            }
+            op.faceCount = fi + 1;
           }
         }
       }
     }
-    chunk.exposedByVoxel = buckets;
+
+    const baseWx = cx * CHUNK_SIZE;
+    const baseWz = cz * CHUNK_SIZE;
+    let entry = this.chunkMeshes.get(key);
+    if (!entry) {
+      entry = { opaque: null, alpha: null, cx, cz, dirty: false };
+      this.chunkMeshes.set(key, entry);
+    } else {
+      entry.dirty = false;
+    }
+
+    // Build / update chunk opaque mesh (1 draw call)
+    if (op.faceCount === 0) {
+      if (entry.opaque) {
+        this.worldGroup.remove(entry.opaque);
+        entry.opaque.geometry.dispose();
+        entry.opaque = null;
+      }
+    } else {
+      const vc = op.faceCount * 4;
+      const ic = op.faceCount * 6;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(op.pos.slice(0, vc * 3), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(op.nrm.slice(0, vc * 3), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(op.uv.slice(0, vc * 2), 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(op.col.slice(0, vc * 3), 3));
+      if (vc <= 65535) {
+        const idx16 = new Uint16Array(ic);
+        idx16.set(op.idx.subarray(0, ic));
+        geo.setIndex(new THREE.BufferAttribute(idx16, 1));
+      } else {
+        geo.setIndex(new THREE.BufferAttribute(op.idx.slice(0, ic), 1));
+      }
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      if (!entry.opaque) {
+        const mesh = new THREE.Mesh(geo, atlasOpaqueMat);
+        mesh.position.set(baseWx, 0, baseWz);
+        mesh.frustumCulled = true;
+        mesh.receiveShadow = true;
+        mesh.castShadow = this.isChunkShadowCaster(cx, cz);
+        this.worldGroup.add(mesh);
+        entry.opaque = mesh;
+      } else {
+        entry.opaque.geometry.dispose();
+        entry.opaque.geometry = geo;
+        entry.opaque.material = atlasOpaqueMat;
+        entry.opaque.castShadow = this.isChunkShadowCaster(cx, cz);
+      }
+    }
+
+    // Build / update chunk transparent mesh (water + glass, only allocated if chunk has any)
+    const alphaFaces = wa.faceCount + gl.faceCount;
+    if (alphaFaces === 0) {
+      if (entry.alpha) {
+        this.worldGroup.remove(entry.alpha);
+        entry.alpha.geometry.dispose();
+        entry.alpha = null;
+      }
+    } else {
+      const wVc = wa.faceCount * 4;
+      const gVc = gl.faceCount * 4;
+      const totalVc = wVc + gVc;
+      const wIc = wa.faceCount * 6;
+      const gIc = gl.faceCount * 6;
+      const totalIc = wIc + gIc;
+
+      const positions = new Float32Array(totalVc * 3);
+      const normals = new Float32Array(totalVc * 3);
+      const uvs = new Float32Array(totalVc * 2);
+      const indices = totalVc <= 65535 ? new Uint16Array(totalIc) : new Uint32Array(totalIc);
+
+      if (wa.faceCount > 0) {
+        positions.set(wa.pos.subarray(0, wVc * 3), 0);
+        normals.set(wa.nrm.subarray(0, wVc * 3), 0);
+        uvs.set(wa.uv.subarray(0, wVc * 2), 0);
+        indices.set(wa.idx.subarray(0, wIc), 0);
+      }
+      if (gl.faceCount > 0) {
+        positions.set(gl.pos.subarray(0, gVc * 3), wVc * 3);
+        normals.set(gl.nrm.subarray(0, gVc * 3), wVc * 3);
+        uvs.set(gl.uv.subarray(0, gVc * 2), wVc * 2);
+        for (let i = 0; i < gIc; i++) {
+          indices[wIc + i] = gl.idx[i] + wVc;
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+      let alphaMat: THREE.Material | THREE.Material[];
+      if (wa.faceCount > 0 && gl.faceCount > 0) {
+        geo.addGroup(0, wIc, 0);
+        geo.addGroup(wIc, gIc, 1);
+        alphaMat = [waterMat, glassMat];
+      } else {
+        alphaMat = wa.faceCount > 0 ? waterMat : glassMat;
+      }
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      if (!entry.alpha) {
+        const mesh = new THREE.Mesh(geo, alphaMat);
+        mesh.position.set(baseWx, 0, baseWz);
+        mesh.frustumCulled = true;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.renderOrder = 2;
+        this.worldGroup.add(mesh);
+        entry.alpha = mesh;
+      } else {
+        entry.alpha.geometry.dispose();
+        entry.alpha.geometry = geo;
+        entry.alpha.material = alphaMat;
+      }
+    }
+
     chunk.dirtyExposed = false;
   }
 
-  private syncAllVoxelMeshes(onlyIds?: Set<number>): void {
+  private findNextChunkToMesh(pcx: number, pcz: number): WorldChunk | null {
+    let best: WorldChunk | null = null;
+    let bestD2 = Number.POSITIVE_INFINITY;
     for (const chunk of this.world.chunks.values()) {
-      if (chunk.dirtyExposed) {
-        this.rebuildChunkExposed(chunk);
-      }
-    }
-    if (onlyIds) {
-      for (const v of onlyIds) {
-        if (v >= 1 && v < VOXEL_COUNT && !isTorchVoxel(v)) {
-          this.rebuildVoxelMesh(v);
-        }
-      }
-      return;
-    }
-    for (let v = 1; v < VOXEL_COUNT; v++) {
-      if (isTorchVoxel(v)) continue;
-      this.rebuildVoxelMesh(v);
-    }
-  }
-
-  private rebuildVoxelMesh(v: number): void {
-    if (!this.worldMats) return;
-    const mat = this.worldMats.materials[v];
-    if (!mat) return;
-
-    const existing = this.voxelMeshes[v];
-    const glassV = BLOCK_TO_VOXEL.glass;
-    const isWater = v === VOXEL_WATER;
-    const isGlass = v === glassV;
-    const isBed = v === VOXEL_BED;
-    const isTransparent = isWater || isGlass;
-    const isMultiMat = Array.isArray(mat);
-
-    const scaleX = isBed ? 0.96 : 1;
-    const scaleY = isWater ? 0.84 : isBed ? 0.56 : 1;
-    const scaleZ = isBed ? 0.98 : 1;
-    const offsetY = isWater ? 0.42 : isBed ? 0.28 : 0.5;
-    const slice = CHUNK_SIZE * CHUNK_SIZE;
-
-    // Collect only truly visible faces (culls 70-85% of hidden interior/adjacent faces!)
-    const posBuckets: number[][] = isMultiMat ? [[], [], [], [], [], []] : [[]];
-    const nrmBuckets: number[][] = isMultiMat ? [[], [], [], [], [], []] : [[]];
-    const uvBuckets: number[][] = isMultiMat ? [[], [], [], [], [], []] : [[]];
-    const idxBuckets: number[][] = isMultiMat ? [[], [], [], [], [], []] : [[]];
-    const vertCounts = isMultiMat ? [0, 0, 0, 0, 0, 0] : [0];
-
-    const shouldSkipFace = (nx: number, ny: number, nz: number): boolean => {
-      if (isBed) return false;
-      if (ny < 0) return true;
-      const nv = getVoxel(this.world, nx, ny, nz);
-      if (nv === VOXEL_AIR || isTorchVoxel(nv) || nv === VOXEL_BED) return false;
-      if (isWater) {
-        return nv === VOXEL_WATER || nv !== glassV;
-      }
-      if (isGlass) {
-        return nv === glassV || nv !== VOXEL_WATER;
-      }
-      // Solid opaque voxel: cull face only if neighbor is also solid opaque
-      return nv !== VOXEL_WATER && nv !== glassV;
-    };
-
-    let emittedFaces = 0;
-    for (const chunk of this.world.chunks.values()) {
-      const arr = chunk.exposedByVoxel[v];
-      if (!arr || arr.length === 0) continue;
-      const baseWx = chunk.cx * CHUNK_SIZE;
-      const baseWz = chunk.cz * CHUNK_SIZE;
-      for (let k = 0; k < arr.length; k++) {
-        const idx = arr[k];
-        const y = Math.floor(idx / slice);
-        const rem = idx - y * slice;
-        const lz = Math.floor(rem / CHUNK_SIZE);
-        const lx = rem - lz * CHUNK_SIZE;
-        const wx = baseWx + lx;
-        const wz = baseWz + lz;
-        const cx = wx + 0.5;
-        const cy = y + offsetY;
-        const cz = wz + 0.5;
-
-        for (let f = 0; f < 6; f++) {
-          const ft = VOXEL_FACES[f];
-          if (shouldSkipFace(wx + ft.dx, y + ft.dy, wz + ft.dz)) continue;
-          const b = isMultiMat ? f : 0;
-          const pb = posBuckets[b];
-          const nb = nrmBuckets[b];
-          const ub = uvBuckets[b];
-          const ib = idxBuckets[b];
-          const baseV = vertCounts[b];
-          const fp = ft.pos;
-          const fu = ft.uv;
-          for (let vi = 0; vi < 4; vi++) {
-            const p3 = vi * 3;
-            const u2 = vi * 2;
-            pb.push(cx + fp[p3] * scaleX, cy + fp[p3 + 1] * scaleY, cz + fp[p3 + 2] * scaleZ);
-            nb.push(ft.nx, ft.ny, ft.nz);
-            ub.push(fu[u2], fu[u2 + 1]);
-          }
-          const fi = ft.idx;
-          for (let ii = 0; ii < 6; ii++) ib.push(baseV + fi[ii]);
-          vertCounts[b] = baseV + 4;
-          emittedFaces++;
+      const entry = this.chunkMeshes.get(chunk.key);
+      if (!entry || entry.dirty || chunk.dirtyExposed) {
+        const dx = chunk.cx - pcx;
+        const dz = chunk.cz - pcz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = chunk;
         }
       }
     }
-
-    if (emittedFaces === 0) {
-      if (existing) {
-        existing.visible = false;
-      }
-      return;
-    }
-
-    const totalVerts = vertCounts.reduce((a, b) => a + b, 0);
-    const totalIndices = emittedFaces * 6;
-    const positions = new Float32Array(totalVerts * 3);
-    const normals = new Float32Array(totalVerts * 3);
-    const uvs = new Float32Array(totalVerts * 2);
-    const useUint32 = totalVerts > 65535;
-    const indices = useUint32 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
-
-    const geo = new THREE.BufferGeometry();
-    let vOff = 0;
-    let iOff = 0;
-    for (let b = 0; b < posBuckets.length; b++) {
-      const cnt = idxBuckets[b].length;
-      if (cnt === 0) continue;
-      positions.set(posBuckets[b], vOff * 3);
-      normals.set(nrmBuckets[b], vOff * 3);
-      uvs.set(uvBuckets[b], vOff * 2);
-      const ib = idxBuckets[b];
-      for (let ii = 0; ii < cnt; ii++) {
-        indices[iOff + ii] = ib[ii] + vOff;
-      }
-      if (isMultiMat) {
-        geo.addGroup(iOff, cnt, b);
-      }
-      vOff += vertCounts[b];
-      iOff += cnt;
-    }
-
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setIndex(new THREE.BufferAttribute(indices, 1));
-    geo.computeBoundingSphere();
-
-    if (!existing) {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      mesh.castShadow = !isTransparent && v !== VOXEL_BEDROCK;
-      mesh.receiveShadow = !isTransparent;
-      mesh.renderOrder = isTransparent ? 2 : 0;
-      this.worldGroup.add(mesh);
-      this.voxelMeshes[v] = mesh;
-    } else {
-      existing.geometry.dispose();
-      existing.geometry = geo;
-      existing.material = mat;
-      existing.visible = true;
-    }
+    return best;
   }
 
   private syncStreamedChunks(immediate = false): void {
@@ -1959,40 +2315,58 @@ export class SurvivalEngine {
       this.chunkRingComplete = false;
       this.lastChunkX = pcx;
       this.lastChunkZ = pcz;
-    }
-
-    // Throttle multi-chunk streaming slightly at large render distances (5..10) so FPS stays smooth
-    if (!immediate && this.chunkRingComplete === false && !movedChunk && this.streamRadius >= 5) {
-      this.chunkBuildTick = (this.chunkBuildTick + 1) & 1;
-      if (this.chunkBuildTick === 1) return;
-    }
-
-    const maxNew = immediate ? Number.POSITIVE_INFINITY : 1;
-    const created = ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, maxNew);
-    if (created.length === 0 || immediate) {
-      this.chunkRingComplete = true;
+      this.updateChunkShadowCasters();
     }
 
     const removed =
       movedChunk || immediate ? evictFarChunks(this.world, this.px, this.pz, this.streamRadius + 1) : false;
+    if (removed) {
+      this.pruneEvictedChunkMeshes();
+    }
 
-    if (created.length > 0 || removed) {
-      if (removed || immediate) {
-        this.syncAllVoxelMeshes();
-      } else {
-        // Zero-downgrade incremental mesh update: only rebuild voxel types present in newly created chunks
-        const dirtyIds = new Set<number>();
-        for (const chunk of created) {
-          this.rebuildChunkExposed(chunk);
-          for (let v = 1; v < VOXEL_COUNT; v++) {
-            if (!isTorchVoxel(v) && chunk.exposedByVoxel[v].length > 0) {
-              dirtyIds.add(v);
-            }
-          }
-        }
-        this.syncAllVoxelMeshes(dirtyIds);
-      }
+    if (immediate) {
+      ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, Number.POSITIVE_INFINITY);
+      this.syncAllChunkMeshes();
+      this.chunkRingComplete = true;
       this.rebuildTorches();
+      this.spawnMobsForLoadedChunks();
+      return;
+    }
+
+    // Strict per-frame budget (zero GC / zero stutter): build 1 pending mesh OR generate 1 new chunk
+    const pendingMesh = this.findNextChunkToMesh(pcx, pcz);
+    if (pendingMesh) {
+      this.buildChunkMesh(pendingMesh);
+      if (this.findNextChunkToMesh(pcx, pcz) === null) {
+        this.rebuildTorches();
+      }
+      return;
+    }
+
+    // Small pacing on huge stream radii (5..10) so CPU generation stays invisible
+    if (!movedChunk && this.streamRadius >= 5) {
+      this.chunkBuildTick = (this.chunkBuildTick + 1) & 1;
+      if (this.chunkBuildTick === 1) return;
+    }
+
+    const created = ensureChunksAround(this.world, this.px, this.pz, this.streamRadius, 1);
+    if (created.length === 0) {
+      this.chunkRingComplete = true;
+      if (removed) {
+        this.rebuildTorches();
+      }
+      return;
+    }
+
+    for (const chunk of created) {
+      // Queue neighboring already-meshed chunks to stitch seams cleanly on subsequent frames
+      this.markChunkDirty(chunk.cx + 1, chunk.cz);
+      this.markChunkDirty(chunk.cx - 1, chunk.cz);
+      this.markChunkDirty(chunk.cx, chunk.cz + 1);
+      this.markChunkDirty(chunk.cx, chunk.cz - 1);
+      chunk.dirtyExposed = true;
+    }
+    if (created.length > 0 || removed) {
       this.spawnMobsForLoadedChunks();
     }
   }
@@ -2001,14 +2375,6 @@ export class SurvivalEngine {
     if (!inWorldBounds(this.world, x, y, z) || y <= 0) return false;
     const prevV = getVoxel(this.world, x, y, z);
     if (prevV === nextV) return false;
-
-    const dirtyIds = new Set<number>();
-    if (prevV !== VOXEL_AIR && !isTorchVoxel(prevV)) dirtyIds.add(prevV);
-    if (nextV !== VOXEL_AIR && !isTorchVoxel(nextV)) dirtyIds.add(nextV);
-    for (const [dx, dy, dz] of NEIGHBOR_DIRS) {
-      const nv = getVoxel(this.world, x + dx, y + dy, z + dz);
-      if (nv !== VOXEL_AIR && !isTorchVoxel(nv)) dirtyIds.add(nv);
-    }
 
     setVoxel(this.world, x, y, z, nextV);
     if (recordEdit) {
@@ -2027,7 +2393,21 @@ export class SurvivalEngine {
       }
     }
 
-    this.syncAllVoxelMeshes(dirtyIds);
+    // Immediate local-only rebuild: 1 chunk (+ adjacent chunk only if editing a chunk border face)
+    const cx = worldToChunk(x);
+    const cz = worldToChunk(z);
+    const lx = ((x % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const lz = ((z % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const rebuildAt = (tcx: number, tcz: number) => {
+      const ch = this.world.chunks.get(chunkKey(tcx, tcz));
+      if (ch) this.buildChunkMesh(ch);
+    };
+    rebuildAt(cx, cz);
+    if (lx === 0) rebuildAt(cx - 1, cz);
+    else if (lx === CHUNK_SIZE - 1) rebuildAt(cx + 1, cz);
+    if (lz === 0) rebuildAt(cx, cz - 1);
+    else if (lz === CHUNK_SIZE - 1) rebuildAt(cx, cz + 1);
+
     if (isTorchVoxel(prevV) || isTorchVoxel(nextV) || prevV === BLOCK_TO_VOXEL.chest || nextV === BLOCK_TO_VOXEL.chest) {
       rebuildTorchAndChestLists(this.world);
       if (isTorchVoxel(prevV) || isTorchVoxel(nextV)) {
@@ -2037,42 +2417,52 @@ export class SurvivalEngine {
     return true;
   }
 
-  private rebuildTorches(): void {
+  private initTorchPools(): void {
     if (!this.worldMats) return;
-    const disposeMesh = (m: THREE.InstancedMesh | null) => {
-      if (m) {
-        this.worldGroup.remove(m);
-        m.dispose();
-      }
+    const makePool = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+      const m = new THREE.InstancedMesh(geo, mat, MAX_POOLED_TORCHES);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = false;
+      this.worldGroup.add(m);
+      return m;
     };
-    disposeMesh(this.torchStickMesh);
-    disposeMesh(this.torchCoalMesh);
-    disposeMesh(this.torchFlameOuterMesh);
-    disposeMesh(this.torchFlameInnerMesh);
-    disposeMesh(this.torchSoulOuterMesh);
-    disposeMesh(this.torchSoulInnerMesh);
-    disposeMesh(this.torchRedOuterMesh);
-    disposeMesh(this.torchRedInnerMesh);
-    this.torchStickMesh = null;
-    this.torchCoalMesh = null;
-    this.torchFlameOuterMesh = null;
-    this.torchFlameInnerMesh = null;
-    this.torchSoulOuterMesh = null;
-    this.torchSoulInnerMesh = null;
-    this.torchRedOuterMesh = null;
-    this.torchRedInnerMesh = null;
+    this.torchStickMesh = makePool(this.torchStickGeo, this.worldMats.torchWood);
+    this.torchCoalMesh = makePool(this.torchCoalGeo, this.worldMats.torchCoal);
+    this.torchFlameOuterMesh = makePool(this.torchFlameOuterGeo, this.worldMats.torchFlameOuter);
+    this.torchFlameInnerMesh = makePool(this.torchFlameInnerGeo, this.worldMats.torchFlameInner);
+    this.torchSoulOuterMesh = makePool(this.torchFlameOuterGeo, this.worldMats.soulTorchFlameOuter);
+    this.torchSoulInnerMesh = makePool(this.torchFlameInnerGeo, this.worldMats.soulTorchFlameInner);
+    this.torchRedOuterMesh = makePool(this.torchFlameOuterGeo, this.worldMats.redTorchFlameOuter);
+    this.torchRedInnerMesh = makePool(this.torchFlameInnerGeo, this.worldMats.redTorchFlameInner);
+  }
+
+  private rebuildTorches(): void {
+    if (!this.worldMats || !this.torchStickMesh || !this.torchCoalMesh) return;
     this.torchWarmIndices = [];
     this.torchSoulIndices = [];
     this.torchRedIndices = [];
     this.torchOffsets = [];
 
     const list = this.world.torches;
-    if (list.length === 0) return;
+    const total = Math.min(list.length, MAX_POOLED_TORCHES);
+    this.torchStickMesh.count = total;
+    this.torchStickMesh.visible = total > 0;
+    this.torchCoalMesh.count = total;
+    this.torchCoalMesh.visible = total > 0;
 
-    this.torchStickMesh = new THREE.InstancedMesh(this.torchStickGeo, this.worldMats.torchWood, list.length);
-    this.torchCoalMesh = new THREE.InstancedMesh(this.torchCoalGeo, this.worldMats.torchCoal, list.length);
+    if (total === 0) {
+      if (this.torchFlameOuterMesh) this.torchFlameOuterMesh.visible = false;
+      if (this.torchFlameInnerMesh) this.torchFlameInnerMesh.visible = false;
+      if (this.torchSoulOuterMesh) this.torchSoulOuterMesh.visible = false;
+      if (this.torchSoulInnerMesh) this.torchSoulInnerMesh.visible = false;
+      if (this.torchRedOuterMesh) this.torchRedOuterMesh.visible = false;
+      if (this.torchRedInnerMesh) this.torchRedInnerMesh.visible = false;
+      return;
+    }
 
-    for (let i = 0; i < list.length; i++) {
+    for (let i = 0; i < total; i++) {
       const t = list[i];
       const tv = getVoxel(this.world, t.x, t.y, t.z);
       if (tv === VOXEL_SOUL_TORCH) this.torchSoulIndices.push(i);
@@ -2104,28 +2494,16 @@ export class SurvivalEngine {
       this.torchCoalMesh.setMatrixAt(i, this.dummy.matrix);
     }
 
-    const activeMeshes: THREE.InstancedMesh[] = [this.torchStickMesh, this.torchCoalMesh];
-    if (this.torchWarmIndices.length > 0) {
-      this.torchFlameOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.torchFlameOuter, this.torchWarmIndices.length);
-      this.torchFlameInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.torchFlameInner, this.torchWarmIndices.length);
-      activeMeshes.push(this.torchFlameOuterMesh, this.torchFlameInnerMesh);
-    }
-    if (this.torchSoulIndices.length > 0) {
-      this.torchSoulOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.soulTorchFlameOuter, this.torchSoulIndices.length);
-      this.torchSoulInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.soulTorchFlameInner, this.torchSoulIndices.length);
-      activeMeshes.push(this.torchSoulOuterMesh, this.torchSoulInnerMesh);
-    }
-    if (this.torchRedIndices.length > 0) {
-      this.torchRedOuterMesh = new THREE.InstancedMesh(this.torchFlameOuterGeo, this.worldMats.redTorchFlameOuter, this.torchRedIndices.length);
-      this.torchRedInnerMesh = new THREE.InstancedMesh(this.torchFlameInnerGeo, this.worldMats.redTorchFlameInner, this.torchRedIndices.length);
-      activeMeshes.push(this.torchRedOuterMesh, this.torchRedInnerMesh);
-    }
+    this.torchStickMesh.instanceMatrix.needsUpdate = true;
+    this.torchCoalMesh.instanceMatrix.needsUpdate = true;
 
-    for (const m of activeMeshes) {
-      m.frustumCulled = false;
-      m.instanceMatrix.needsUpdate = true;
-      this.worldGroup.add(m);
-    }
+    const setVis = (outer: THREE.InstancedMesh | null, inner: THREE.InstancedMesh | null, len: number) => {
+      if (outer) { outer.count = len; outer.visible = len > 0; }
+      if (inner) { inner.count = len; inner.visible = len > 0; }
+    };
+    setVis(this.torchFlameOuterMesh, this.torchFlameInnerMesh, this.torchWarmIndices.length);
+    setVis(this.torchSoulOuterMesh, this.torchSoulInnerMesh, this.torchSoulIndices.length);
+    setVis(this.torchRedOuterMesh, this.torchRedInnerMesh, this.torchRedIndices.length);
     this.animateTorchFlames();
   }
 
@@ -3797,12 +4175,12 @@ export class SurvivalEngine {
             ? 2.05
             : (1 - dayFactor) * 1.35 + 0.18;
 
-    // Place up to 3 nearest torch point lights around camera (skipped on Smart TV fast path!)
+    // Place up to 3 nearest torch point lights around camera (active across PC, Mobile & Smart TV!)
     const refX = this.camera.position.x;
     const refY = this.camera.position.y;
     const refZ = this.camera.position.z;
     const torches = this.world.torches;
-    if (this.isTv || torches.length === 0) {
+    if (this.isSoftwareGl || torches.length === 0) {
       for (const tl of this.torchLights) tl.intensity = 0;
     } else {
       this.torchLightTimer -= dt;
@@ -4053,6 +4431,12 @@ export class SurvivalEngine {
     }
 
     this.updateCamera(dt);
+    if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
+      this.shadowFrameTick = (this.shadowFrameTick + 1) & 1;
+      if (this.shadowFrameTick === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     this.renderer.render(this.scene, this.camera);
 
     // Measure live smoothed FPS over 500ms windows (accurate at 120 FPS and on Smart TVs)
@@ -4065,41 +4449,18 @@ export class SurvivalEngine {
       this.fpsFrameCount = 0;
       this.fpsWindowStart = now;
       this.hudDirty = true;
-
-      // Gentle Smart TV dynamic resolution scaling if GPU struggles below 18 FPS
-      if (this.isTv && this.phase === 'playing') {
-        if (measured < 18 && this.tvDynScale > 0.72) {
-          this.tvLowFpsStreak++;
-          this.tvHighFpsStreak = 0;
-          if (this.tvLowFpsStreak >= 2) {
-            this.tvLowFpsStreak = 0;
-            this.tvDynScale = Math.max(0.72, Math.round((this.tvDynScale - 0.14) * 100) / 100);
-            const w = Math.max(1, this.container.clientWidth);
-            const h = Math.max(1, this.container.clientHeight);
-            this.renderer.setPixelRatio(this.computePixelRatio(w, h));
-            this.renderer.setSize(w, h);
-          }
-        } else if (measured >= 36 && this.tvDynScale < 1.0) {
-          this.tvHighFpsStreak++;
-          this.tvLowFpsStreak = 0;
-          if (this.tvHighFpsStreak >= 4) {
-            this.tvHighFpsStreak = 0;
-            this.tvDynScale = Math.min(1.0, Math.round((this.tvDynScale + 0.14) * 100) / 100);
-            const w = Math.max(1, this.container.clientWidth);
-            const h = Math.max(1, this.container.clientHeight);
-            this.renderer.setPixelRatio(this.computePixelRatio(w, h));
-            this.renderer.setSize(w, h);
-          }
-        } else {
-          this.tvLowFpsStreak = 0;
-          this.tvHighFpsStreak = 0;
-        }
-      }
     }
 
     this.hudAccum += dt;
-    if (this.hudDirty || (this.phase === 'playing' && this.hudAccum >= 0.14)) {
-      this.emitHud();
+    if (this.hudDirty || (this.phase === 'playing' && this.hudAccum >= 0.25)) {
+      const aimKey = this.aimHit ? `${this.aimHit.x},${this.aimHit.y},${this.aimHit.z},${this.aimHit.voxel}` : '';
+      const sig = `${Math.floor(this.px)},${Math.floor(this.py)},${Math.floor(this.pz)}|${formatCompass(this.yaw)}|${Math.floor(this.timeOfDay * 200)}|${aimKey}|${Math.round(this.hp)}|${Math.round(this.hunger)}|${this.currentFps}|${this.mineProgress.toFixed(2)}`;
+      if (this.hudDirty || sig !== this.lastHudSig) {
+        this.lastHudSig = sig;
+        this.emitHud();
+      } else {
+        this.hudAccum = 0;
+      }
     }
 
     this.scheduleNextFrame();
@@ -4123,10 +4484,10 @@ export class SurvivalEngine {
   private computePixelRatio(w: number, h: number): number {
     if (this.isSoftwareGl) return 1;
     if (this.isTv) {
-      // Cap Smart TV internal buffer at ~720x405 (auto-scaling down to ~610x343 if FPS < 18)
-      const maxPx = 720 * 405 * (this.tvDynScale * this.tvDynScale);
+      // Static crisp HD cap on Smart TV (up to 1280x720, zero mid-game resolution rescaling stalls)
+      const maxPx = 1280 * 720;
       const area = Math.max(1, w * h);
-      return area > maxPx ? Math.max(0.35, Math.sqrt(maxPx / area)) : 1;
+      return area > maxPx ? Math.max(0.33, Math.sqrt(maxPx / area)) : 1;
     }
     const maxDpr = this.isCompact ? 1.5 : 2;
     return Math.min(window.devicePixelRatio || 1, maxDpr);
@@ -4357,13 +4718,15 @@ export class SurvivalEngine {
     }
     this.resizeObserver?.disconnect();
 
-    for (const m of this.voxelMeshes) {
-      if (m) m.geometry.dispose();
-    }
+    this.clearAllChunkMeshes();
     this.torchStickMesh?.dispose();
     this.torchCoalMesh?.dispose();
     this.torchFlameOuterMesh?.dispose();
     this.torchFlameInnerMesh?.dispose();
+    this.torchSoulOuterMesh?.dispose();
+    this.torchSoulInnerMesh?.dispose();
+    this.torchRedOuterMesh?.dispose();
+    this.torchRedInnerMesh?.dispose();
     this.cloudMesh?.dispose();
     this.particleMesh.dispose();
 
