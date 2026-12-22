@@ -1,699 +1,190 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  CreateWorldScreen,
-  MainMenu,
-  SettingsModal,
-  WorldsScreen,
-} from './components/MenuScreens';
-import { HtmlPreviewModal } from './components/Modals';
-import { ShowcaseView } from './components/ShowcaseView';
-import {
-  BagCraftingModal,
-  ChestLootModal,
-  FurnaceModal,
-  GameOverModal,
-  SurvivalHud,
-  SurvivalPauseModal,
-} from './components/SurvivalHud';
-import { downloadStandaloneHtml } from './game/exportHtml';
-import { type HudSnapshot, SurvivalEngine } from './game/survivalEngine';
-import {
-  createWorldRecord,
-  deleteWorldRecord,
-  detectTvDevice,
-  listSavedWorlds,
-  loadSettings,
-  makeRandomSeedText,
-  pickRandomBiome,
-  resolveDeviceProfile,
-  saveSettings,
-  saveWorldRecord,
-  type ActiveChestModalState,
-  type GameSettings,
-  type SavedWorldRecord,
-} from './game/survivalState';
-import type { BiomePreset, SurvivalMode, WorldSize } from './game/worldGen';
+import { useCallback, useState } from 'react';
+import { Download } from 'lucide-react';
+import { GAME_ASSETS } from './game/assetManifest';
+import { AI_HUD_BUTTONS, type AiHudButton } from './hud/aiButtons';
+import { playHudClickSound } from './hud/soundFx';
+import { SnowfallCanvas } from './hud/components/SnowfallCanvas';
+import { ChapterMapScreen } from './components/ChapterMapScreen';
+import { StagePreviewScreen } from './components/StagePreviewScreen';
+import { AiPlate } from './components/AiPlate';
 
-type AppScreen = 'title' | 'worlds' | 'create' | 'playing' | 'paused' | 'gameover' | 'showcase';
+type AppView = 'lobby' | 'chapter-map' | 'stage-preview';
 
-function shouldAutostart(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('autostart') === '1';
-}
-
-function detectTouchDevice(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  return Boolean(
-    window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
-  );
-}
-
-function makeDefaultPreviewWorld(): SavedWorldRecord {
-  return createWorldRecord({
-    name: 'Thế Giới Ngẫu Nhiên',
-    seedText: makeRandomSeedText(),
-    mode: 'survival',
-    biome: pickRandomBiome(),
-    size: 'medium',
-    caves: true,
-    structures: true,
-  });
-}
-
+/**
+ * Pure Horizontal Winter Tower Defense UI/HUD Button Kit + 50-Stage Non-Snowy Chapter Map.
+ * All UI visuals load as lightweight cached external WebP files (zero base64 JS bloat).
+ */
 export default function App() {
-  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
-  const [savedWorlds, setSavedWorlds] = useState<SavedWorldRecord[]>(() => listSavedWorlds());
-  const [activeWorld, setActiveWorld] = useState<SavedWorldRecord>(() => {
-    const existing = listSavedWorlds();
-    return existing.length > 0 ? existing[0] : makeDefaultPreviewWorld();
-  });
-  const [screen, setScreen] = useState<AppScreen>(() =>
-    shouldAutostart() ? 'playing' : 'title',
-  );
-  const [hud, setHud] = useState<HudSnapshot | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showBag, setShowBag] = useState(false);
-  const [bagMode, setBagMode] = useState<'bag' | 'crafting'>('bag');
-  const [showFurnace, setShowFurnace] = useState(false);
-  const [chestLoot, setChestLoot] = useState<ActiveChestModalState | null>(null);
-  const [showHtmlModal, setShowHtmlModal] = useState(false);
-  const [gameOverStats, setGameOverStats] = useState<{
-    dayCount: number;
-    blocksMined: number;
-    mobsDefeated: number;
-  } | null>(null);
-  const [webglError, setWebglError] = useState<string | null>(null);
-  const [engineReady, setEngineReady] = useState(false);
-  const [isTouchDevice] = useState<boolean>(() => detectTouchDevice());
-  const [isTvDevice] = useState<boolean>(() => detectTvDevice());
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [view, setView] = useState<AppView>('lobby');
+  const [selectedStage, setSelectedStage] = useState<number>(1);
+  const [activeId, setActiveId] = useState<AiHudButton['id'] | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [bgReady, setBgReady] = useState<boolean>(false);
 
-  const canFullscreen =
-    typeof document !== 'undefined' && Boolean(document.documentElement.requestFullscreen);
-  const deviceProfile = resolveDeviceProfile(settings.deviceMode, isTouchDevice, isTvDevice);
-  const activeIsTv = deviceProfile.isTv;
-  const showTouch =
-    settings.touchMode === 'on'
-      ? true
-      : settings.touchMode === 'off'
-        ? false
-        : deviceProfile.isMobile;
-
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<SurvivalEngine | null>(null);
-  const activeWorldRef = useRef(activeWorld);
-  activeWorldRef.current = activeWorld;
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
-  const screenRef = useRef(screen);
-  screenRef.current = screen;
-
-  const persistCurrentWorld = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const snap = engine.exportSnapshot();
-    activeWorldRef.current = snap;
-    setActiveWorld(snap);
-    setSavedWorlds(saveWorldRecord(snap));
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 1800);
   }, []);
 
-  const callbacksRef = useRef({
-    onHudUpdate: (snap: HudSnapshot) => setHud(snap),
-    onPauseRequest: () => {
-      setShowBag(false);
-      setShowFurnace(false);
-      setScreen('paused');
-      engineRef.current?.setPhase('paused');
-      persistCurrentWorld();
-    },
-    onOpenBag: (mode: 'bag' | 'crafting' = 'bag') => {
-      if (document.pointerLockElement) document.exitPointerLock?.();
-      setShowFurnace(false);
-      setChestLoot(null);
-      setBagMode(mode);
-      setShowBag(true);
-      engineRef.current?.setPhase('paused');
-    },
-    onOpenFurnace: () => {
-      if (document.pointerLockElement) document.exitPointerLock?.();
-      setShowBag(false);
-      setChestLoot(null);
-      setShowFurnace(true);
-      engineRef.current?.setPhase('paused');
-    },
-    onOpenChest: (chest: ActiveChestModalState) => {
-      if (document.pointerLockElement) document.exitPointerLock?.();
-      setShowBag(false);
-      setShowFurnace(false);
-      setChestLoot(chest);
-      engineRef.current?.setPhase('paused');
-    },
-    onGameOver: (stats: { dayCount: number; blocksMined: number; mobsDefeated: number }) => {
-      setShowBag(false);
-      setShowFurnace(false);
-      setChestLoot(null);
-      setGameOverStats(stats);
-      setScreen('gameover');
-    },
-    onWebglError: (msg: string) => setWebglError(msg),
-  });
-  callbacksRef.current.onPauseRequest = () => {
-    setShowBag(false);
-    setShowFurnace(false);
-    setChestLoot(null);
-    setScreen('paused');
-    engineRef.current?.setPhase('paused');
-    persistCurrentWorld();
-  };
+  const handlePress = useCallback(
+    (btn: AiHudButton) => {
+      playHudClickSound(true, btn.variant === 'shield' ? 'shield' : 'soft');
+      setActiveId(btn.id);
+      window.setTimeout(() => setActiveId((curr) => (curr === btn.id ? null : curr)), 160);
 
-  // Sync TV font scale class
-  useEffect(() => {
-    document.documentElement.classList.toggle('tv-scale', settings.tvScale);
-  }, [settings.tvScale]);
-
-  // Sync body state attribute for crisp verification & styling hooks
-  useEffect(() => {
-    document.body.dataset.state =
-      screen === 'playing' && !showBag && !showFurnace && !chestLoot
-        ? 'playing'
-        : screen === 'paused' || showBag || showFurnace || Boolean(chestLoot)
-          ? 'paused'
-          : screen === 'gameover'
-            ? 'gameover'
-            : 'title';
-  }, [screen, showBag, showFurnace, chestLoot]);
-
-  // Mount SurvivalEngine lazily after initial paint (keeps 1 WebGL context max and lets TVs show the menu immediately)
-  const isShowcase = screen === 'showcase';
-  useEffect(() => {
-    if (isShowcase) {
-      setEngineReady(false);
-      return;
-    }
-    const el = mountRef.current;
-    if (!el) return;
-
-    let cancelled = false;
-    let engine: SurvivalEngine | null = null;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      try {
-        engine = new SurvivalEngine(el, activeWorldRef.current, settingsRef.current, {
-          onHudUpdate: (s) => callbacksRef.current.onHudUpdate(s),
-          onPauseRequest: () => callbacksRef.current.onPauseRequest(),
-          onOpenBag: (mode) => callbacksRef.current.onOpenBag(mode),
-          onOpenFurnace: () => callbacksRef.current.onOpenFurnace(),
-          onOpenChest: (chest) => callbacksRef.current.onOpenChest(chest),
-          onGameOver: (st) => callbacksRef.current.onGameOver(st),
-          onWebglError: (m) => callbacksRef.current.onWebglError(m),
-        });
-      } catch (err) {
-        callbacksRef.current.onWebglError(
-          err instanceof Error ? err.message : 'Không thể khởi tạo engine 3D trên trình duyệt này.',
-        );
+      if (btn.id === 'play') {
+        setView('chapter-map');
         return;
       }
-      engineRef.current = engine;
-      setEngineReady(true);
-
-      if (screenRef.current === 'playing') {
-        engine.setPhase('playing');
-        document.body.dataset.state = 'playing';
-      } else {
-        engine.setPhase('menu');
-      }
-    }, 0);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (engine) {
-        engine.dispose();
-      }
-      engineRef.current = null;
-    };
-  }, [isShowcase]);
-
-  // Periodic background auto-save every 30s via requestIdleCallback (no React re-render during active play)
-  useEffect(() => {
-    if (screen !== 'playing') return;
-    let idleId = 0;
-    const scheduleSilentSave = () => {
-      const runSave = () => {
-        const engine = engineRef.current;
-        if (!engine || screenRef.current !== 'playing') return;
-        const snap = engine.exportSnapshot();
-        activeWorldRef.current = snap;
-        saveWorldRecord(snap);
-      };
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (id: number) => void;
-      };
-      if (typeof win.requestIdleCallback === 'function') {
-        idleId = win.requestIdleCallback(runSave, { timeout: 2000 });
-      } else {
-        idleId = window.setTimeout(runSave, 0);
-      }
-    };
-    const id = window.setInterval(scheduleSilentSave, 30000);
-    const onBeforeUnload = () => persistCurrentWorld();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => {
-      window.clearInterval(id);
-      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
-      if (idleId && typeof win.cancelIdleCallback === 'function') {
-        win.cancelIdleCallback(idleId);
-      } else if (idleId) {
-        window.clearTimeout(idleId);
-      }
-      window.removeEventListener('beforeunload', onBeforeUnload);
-    };
-  }, [screen, persistCurrentWorld]);
-
-  // Track fullscreen state
-  useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
-  }, []);
-
-  const handleUpdateSettings = useCallback((next: GameSettings) => {
-    setSettings(next);
-    saveSettings(next);
-    engineRef.current?.updateSettings(next);
-  }, []);
-
-  // Global mute toggle (M) & customizable bag key to close bag
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || showSettings) return;
-      const t = e.target;
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
-      const bagCode = settingsRef.current.keybinds?.bag || 'KeyE';
-      if (e.code === 'KeyM') {
-        handleUpdateSettings({ ...settingsRef.current, muted: !settingsRef.current.muted });
-      } else if (e.code === bagCode && showBag && screenRef.current === 'playing') {
-        e.preventDefault();
-        setShowBag(false);
-        engineRef.current?.setPhase('playing');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showBag, showSettings, handleUpdateSettings]);
-
-  const startWorld = useCallback((record: SavedWorldRecord, reloadIfDifferent = true) => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    const isSame = activeWorldRef.current.id === record.id;
-    activeWorldRef.current = record;
-    setActiveWorld(record);
-    setSavedWorlds(saveWorldRecord(record));
-    setShowBag(false);
-    setShowFurnace(false);
-    setChestLoot(null);
-    setShowSettings(false);
-    setGameOverStats(null);
-    if (engineRef.current && (reloadIfDifferent || !isSame)) {
-      if (!isSame || reloadIfDifferent) {
-        engineRef.current.loadWorld(record, false);
-      }
-    }
-    document.body.dataset.state = 'playing';
-    setScreen('playing');
-    engineRef.current?.setPhase('playing');
-    engineRef.current?.playUiTick();
-  }, []);
-
-  const handleQuickPlay = useCallback(() => {
-    const target = savedWorlds.length > 0 ? savedWorlds[0] : activeWorldRef.current;
-    const isSame = activeWorldRef.current.id === target.id;
-    startWorld(target, !isSame);
-  }, [savedWorlds, startWorld]);
-
-  const handleRandomWorld = useCallback(() => {
-    const idx = savedWorlds.length + 1;
-    const rec = createWorldRecord({
-      name: `Bản Đồ #${idx}`,
-      seedText: makeRandomSeedText(),
-      mode: 'survival',
-      biome: pickRandomBiome(),
-      size: 'medium',
-      caves: true,
-      structures: true,
-    });
-    startWorld(rec, true);
-  }, [savedWorlds.length, startWorld]);
-
-  const handleCreateWorld = useCallback(
-    (params: {
-      name: string;
-      seedText: string;
-      mode: SurvivalMode;
-      biome: BiomePreset;
-      size: WorldSize;
-      caves: boolean;
-      structures: boolean;
-    }) => {
-      const rec = createWorldRecord(params);
-      startWorld(rec, true);
+      showToast(btn.label);
     },
-    [startWorld],
+    [showToast],
   );
 
-  const handleDeleteWorld = useCallback((id: string) => {
-    const next = deleteWorldRecord(id);
-    setSavedWorlds(next);
-    if (activeWorldRef.current.id === id) {
-      const fallback = next.length > 0 ? next[0] : makeDefaultPreviewWorld();
-      activeWorldRef.current = fallback;
-      setActiveWorld(fallback);
-      engineRef.current?.loadWorld(fallback);
-    }
-  }, []);
+  const handleDownload = useCallback(
+    (btn: AiHudButton) => {
+      playHudClickSound(true, 'soft');
+      const a = document.createElement('a');
+      a.href = btn.src;
+      a.download = btn.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast(`Đã tải ${btn.filename}`);
+    },
+    [showToast],
+  );
 
-  const handleToggleFullscreen = useCallback(() => {
-    if (!canFullscreen) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => {});
-    } else {
-      void document.documentElement.requestFullscreen?.().catch(() => {});
-    }
-  }, [canFullscreen]);
-
-  const handleDownloadHtml = useCallback(() => {
-    engineRef.current?.playUiTick();
-    downloadStandaloneHtml('grass', 'diamond');
-  }, []);
-
-  const handleResume = useCallback(() => {
-    setShowBag(false);
-    setShowFurnace(false);
-    setChestLoot(null);
-    setShowSettings(false);
-    document.body.dataset.state = 'playing';
-    setScreen('playing');
-    engineRef.current?.setPhase('playing');
-    engineRef.current?.playUiTick();
-  }, []);
-
-  const handleSaveAndExit = useCallback(() => {
-    persistCurrentWorld();
-    setShowBag(false);
-    setShowFurnace(false);
-    setChestLoot(null);
-    setShowSettings(false);
-    setGameOverStats(null);
-    document.body.dataset.state = 'title';
-    setScreen('title');
-    engineRef.current?.setPhase('menu');
-    engineRef.current?.playUiTick();
-  }, [persistCurrentWorld]);
-
-  const handleRespawn = useCallback(() => {
-    setGameOverStats(null);
-    document.body.dataset.state = 'playing';
-    setScreen('playing');
-    engineRef.current?.respawn();
-  }, []);
-
-  if (isShowcase) {
+  if (view === 'chapter-map') {
     return (
-      <main className="relative w-full h-full overflow-hidden bg-[#1b2e3d]">
-        <ShowcaseView
-          initialMuted={settings.muted}
-          onExit={() => {
-            setScreen('title');
-          }}
-        />
-      </main>
+      <ChapterMapScreen
+        selectedStage={selectedStage}
+        onSelectStage={setSelectedStage}
+        onOpenStagePreview={(stage) => {
+          setSelectedStage(stage);
+          setView('stage-preview');
+        }}
+        onBackToLobby={() => setView('lobby')}
+      />
+    );
+  }
+
+  if (view === 'stage-preview') {
+    return (
+      <StagePreviewScreen
+        stage={selectedStage}
+        onChangeStage={setSelectedStage}
+        onBackToMap={() => setView('chapter-map')}
+      />
     );
   }
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-[#1b2e3d]">
-      {/* Live 3D survival world canvas (rotates smoothly behind menus too) */}
-      <div
-        ref={mountRef}
-        data-testid="survival-canvas"
-        className="fixed inset-0 w-full h-full"
-        aria-label="Thế giới sinh tồn 3D TerraBlock"
+    <main className="relative flex h-screen w-screen flex-col justify-end overflow-hidden bg-[#5f89b8] select-none">
+      {/* Full-bleed horizontal winter snow castle backdrop (compact cached WebP) */}
+      <img
+        src={GAME_ASSETS.bg.lobbyWinter}
+        alt="Bối cảnh lâu đài mùa đông phủ tuyết"
+        referrerPolicy="no-referrer"
+        decoding="async"
+        fetchPriority="high"
+        onLoad={() => setBgReady(true)}
+        className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ${
+          bgReady ? 'opacity-100' : 'opacity-90'
+        }`}
       />
 
-      {!webglError && !engineReady && screen === 'playing' && (
-        <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#1b2e3d] text-center safe-pad">
-          <div className="font-display text-2xl font-extrabold text-[#faf5e6]">Đang dựng thế giới 3D…</div>
-          <p className="text-xs sm:text-sm text-[#cfd9df] max-w-sm">
-            TV hoặc điện thoại đời cũ có thể mất vài giây để tải xong địa hình.
-          </p>
-          <a
-            href="./terrablock-tv.html"
-            className="mc-btn-amber h-10 px-4 rounded-md text-xs sm:text-sm font-bold flex items-center justify-center mt-1"
-          >
-            Chuyển sang bản TV siêu nhẹ
-          </a>
-        </div>
-      )}
+      {/* Gentle bottom legibility scrim (explicit rgba for iOS Safari 15/16 compatibility) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(16, 35, 60, 0.56) 0%, rgba(16, 35, 60, 0.20) 55%, rgba(16, 35, 60, 0) 100%)',
+        }}
+      />
 
-      {webglError && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center safe-pad bg-[#131b22]">
-          <div className="mc-panel max-w-md rounded-lg p-6 text-center flex flex-col items-center gap-3">
-            <h1 className="font-display text-xl font-bold text-[#faf5e6]">Thiết bị chưa hỗ trợ bản đầy đủ</h1>
-            <p className="text-xs text-[#cfc7b4] break-words">{webglError}</p>
-            <div className="flex flex-wrap justify-center gap-2 mt-1">
-              <a
-                href="./terrablock-tv.html"
-                autoFocus
-                className="mc-btn-amber h-10 px-4 rounded-md text-sm font-bold flex items-center justify-center"
-              >
-                Chơi ngay bản TV siêu nhẹ
-              </a>
+      {/* Subtle ambient falling snow */}
+      <SnowfallCanvas enabled />
+
+      {/* Transient feedback toast using AI glossy navy plate */}
+      {toast ? (
+        <div role="status" aria-live="polite" className="pointer-events-none fixed top-4 left-1/2 z-30 -translate-x-1/2">
+          <AiPlate variant="navy" className="min-h-[34px] px-5 text-xs font-bold">
+            {toast}
+          </AiPlate>
+        </div>
+      ) : null}
+
+      {/* Strictly HORIZONTAL HUD Button Row — nothing else on screen */}
+      <nav
+        aria-label="Thanh nút giao diện thủ thành mùa đông"
+        className="relative z-20 mx-auto flex w-full max-w-[1160px] flex-row flex-nowrap items-end justify-center gap-[clamp(6px,2vw,26px)] px-3 pb-[clamp(8px,4.5vh,44px)]"
+      >
+        {AI_HUD_BUTTONS.map((btn) => {
+          const isShield = btn.variant === 'shield';
+          const isActive = activeId === btn.id;
+
+          return (
+            <div
+              key={btn.id}
+              className={`group relative flex shrink-0 flex-col items-center ${
+                isShield ? 'mr-[clamp(2px,1.2vw,16px)]' : ''
+              }`}
+            >
+              {/* Discreet corner download action shown on hover/focus */}
               <button
                 type="button"
-                onClick={() => window.location.reload()}
-                className="mc-btn-primary h-10 px-4 rounded-md text-sm font-bold"
+                onClick={() => handleDownload(btn)}
+                aria-label={`Tải WebP ${btn.label}`}
+                title={`Tải ${btn.filename}`}
+                className="absolute -top-1 -right-1 z-30 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-[#152236] text-[#152236] opacity-0 shadow-md transition-opacity duration-150 hover:bg-amber-100 focus-visible:opacity-100 group-hover:opacity-100"
+                style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
               >
-                Tải lại
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              {/* Main tactile AI-painted button */}
+              <button
+                type="button"
+                onClick={() => handlePress(btn)}
+                aria-label={btn.label}
+                data-hud-button={btn.id}
+                className={`relative flex cursor-pointer flex-col items-center transition-transform duration-150 hover:-translate-y-1.5 hover:scale-[1.03] active:translate-y-0.5 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
+                  isActive ? 'scale-[0.95]' : ''
+                }`}
+              >
+                <div
+                  className={`relative flex items-end justify-center ${
+                    isShield
+                      ? 'h-[clamp(56px,min(13.8vw,50vh),156px)] w-[clamp(56px,min(13.8vw,50vh),156px)]'
+                      : 'h-[clamp(48px,min(12.2vw,44vh),138px)] w-[clamp(48px,min(12.2vw,44vh),138px)]'
+                  }`}
+                >
+                  <img
+                    src={btn.src}
+                    alt={btn.label}
+                    draggable={false}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(12,24,44,0.34)]"
+                  />
+                </div>
+
+                {/* Crisp Vietnamese label using AI glossy navy plate (Safari-safe, zero blurry shadows) */}
+                <span
+                  className="mt-1 whitespace-nowrap rounded-full border border-white/40 px-[clamp(7px,1.1vw,12px)] py-[2px] text-[clamp(9.5px,min(1.5vw,4.6vh),13px)] font-bold leading-snug tracking-normal text-white antialiased shadow-[0_2px_6px_rgba(8,20,40,0.42)]"
+                  style={{ backgroundColor: 'rgba(14, 33, 61, 0.92)' }}
+                >
+                  {btn.label}
+                </span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {!webglError && screen === 'title' && !showSettings && !showHtmlModal && (
-        <MainMenu
-          hasSavedWorld={savedWorlds.length > 0}
-          isTv={activeIsTv}
-          onQuickPlay={handleQuickPlay}
-          onRandomWorld={handleRandomWorld}
-          onOpenWorlds={() => {
-            engineRef.current?.playUiTick();
-            setScreen('worlds');
-          }}
-          onOpenShowcase={() => {
-            engineRef.current?.playUiTick();
-            setScreen('showcase');
-          }}
-          onOpenSettings={() => {
-            engineRef.current?.playUiTick();
-            setShowSettings(true);
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'worlds' && (
-        <WorldsScreen
-          worlds={savedWorlds}
-          onPlayWorld={(w) => startWorld(w, true)}
-          onCreateNew={() => {
-            engineRef.current?.playUiTick();
-            setScreen('create');
-          }}
-          onDeleteWorld={handleDeleteWorld}
-          onBack={() => {
-            engineRef.current?.playUiTick();
-            setScreen('title');
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'create' && (
-        <CreateWorldScreen
-          defaultIndex={savedWorlds.length + 1}
-          onCreate={handleCreateWorld}
-          onBack={() => {
-            engineRef.current?.playUiTick();
-            setScreen('worlds');
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'playing' && hud && !showBag && !showFurnace && !chestLoot && (
-        <SurvivalHud
-          hud={hud}
-          muted={settings.muted}
-          showTouch={showTouch}
-          showTvDpad={settings.tvDpad}
-          showFps={settings.showFps}
-          isTv={activeIsTv}
-          isFullscreen={isFullscreen}
-          canFullscreen={canFullscreen}
-          onSelectSlot={(i) => engineRef.current?.selectSlot(i)}
-          onToggleCamera={() => engineRef.current?.toggleCameraView()}
-          onOpenBag={() => {
-            setBagMode('bag');
-            setShowBag(true);
-            engineRef.current?.setPhase('paused');
-            engineRef.current?.playUiTick();
-          }}
-          onOpenFurnace={() => {
-            setShowFurnace(true);
-            engineRef.current?.setPhase('paused');
-            engineRef.current?.playUiTick();
-          }}
-          onRestMorning={() => engineRef.current?.restUntilMorning()}
-          onToggleFullscreen={handleToggleFullscreen}
-          onToggleMute={() => handleUpdateSettings({ ...settings, muted: !settings.muted })}
-          onPause={() => {
-            setScreen('paused');
-            engineRef.current?.setPhase('paused');
-            persistCurrentWorld();
-          }}
-          onMoveAxis={(x, y) => engineRef.current?.setMoveAxis(x, y)}
-          onTurnAxis={(x, y) => engineRef.current?.setTurnAxis(x, y)}
-          onLookDelta={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
-          onCanvasTap={(x, y) => engineRef.current?.handleCanvasTap(x, y)}
-          onStartTouchMine={(x, y) => engineRef.current?.startTouchMine(x, y)}
-          onMoveTouchMine={(x, y) => engineRef.current?.moveTouchMine(x, y)}
-          onStopTouchMine={() => engineRef.current?.stopTouchMine()}
-          onMineHeld={(held) => engineRef.current?.setMineHeld(held)}
-          onUse={() => engineRef.current?.triggerUse()}
-          onJump={() => engineRef.current?.triggerJump()}
-          onToggleFly={() => engineRef.current?.toggleFly()}
-          onToggleSprint={() => engineRef.current?.toggleSprint()}
-        />
-      )}
-
-      {!webglError && screen === 'playing' && chestLoot && (
-        <ChestLootModal
-          chest={chestLoot}
-          hud={hud}
-          onDeposit={(source, index, all) => {
-            const eng = engineRef.current;
-            if (!eng) return;
-            const nextItems = eng.depositToChest(chestLoot.key, source, index, all);
-            setChestLoot((prev) => (prev ? { ...prev, storageItems: nextItems } : null));
-          }}
-          onWithdraw={(chestIndex, all) => {
-            const eng = engineRef.current;
-            if (!eng) return;
-            const nextItems = eng.withdrawFromChest(chestLoot.key, chestIndex, all);
-            setChestLoot((prev) => (prev ? { ...prev, storageItems: nextItems } : null));
-          }}
-          onSwitchToStorage={() => {
-            setChestLoot((prev) =>
-              prev ? { ...prev, isStorage: true, storageItems: prev.storageItems ?? [] } : null,
-            );
-          }}
-          onClose={() => {
-            setChestLoot(null);
-            persistCurrentWorld();
-            engineRef.current?.setPhase('playing');
-            engineRef.current?.playUiTick();
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'playing' && hud && showBag && (
-        <BagCraftingModal
-          hud={hud}
-          modalMode={bagMode}
-          onSelectSlot={(i) => engineRef.current?.selectSlot(i)}
-          onEquipBagItem={(idx) => engineRef.current?.equipBagItem(idx)}
-          onEquipCreativeAsset={(id, tier) => engineRef.current?.equipCreativeAsset(id, tier)}
-          onDropHotbarItem={(slotIdx, all) => engineRef.current?.dropHotbarItem(slotIdx, all)}
-          onDropBagItem={(bagIdx, all) => engineRef.current?.dropBagItem(bagIdx, all)}
-          onCraft={(key) => {
-            engineRef.current?.craftByKey(key);
-          }}
-          onOpenFurnace={() => {
-            setShowBag(false);
-            setShowFurnace(true);
-            engineRef.current?.playUiTick();
-          }}
-          onClose={() => {
-            setShowBag(false);
-            persistCurrentWorld();
-            engineRef.current?.setPhase('playing');
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'playing' && hud && showFurnace && (
-        <FurnaceModal
-          hud={hud}
-          onAddFuel={(id) => {
-            engineRef.current?.addFurnaceFuel(id);
-          }}
-          onStartSmelt={(key) => {
-            engineRef.current?.startFurnaceSmelt(key);
-          }}
-          onCollect={() => {
-            engineRef.current?.collectFurnaceOutput();
-          }}
-          onOpenCrafting={() => {
-            setShowFurnace(false);
-            setBagMode('crafting');
-            setShowBag(true);
-            engineRef.current?.playUiTick();
-          }}
-          onClose={() => {
-            setShowFurnace(false);
-            persistCurrentWorld();
-            engineRef.current?.setPhase('playing');
-          }}
-        />
-      )}
-
-      {!webglError && screen === 'paused' && hud && !showSettings && !showHtmlModal && (
-        <SurvivalPauseModal
-          hud={hud}
-          onResume={handleResume}
-          onOpenSettings={() => {
-            engineRef.current?.playUiTick();
-            setShowSettings(true);
-          }}
-          onSaveAndExit={handleSaveAndExit}
-        />
-      )}
-
-      {!webglError && screen === 'gameover' && gameOverStats && (
-        <GameOverModal
-          stats={gameOverStats}
-          onRespawn={handleRespawn}
-          onExitMenu={handleSaveAndExit}
-        />
-      )}
-
-      {showSettings && !showHtmlModal && (
-        <SettingsModal
-          settings={settings}
-          onChange={handleUpdateSettings}
-          onOpenHtml={() => setShowHtmlModal(true)}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
-
-      {showHtmlModal && (
-        <HtmlPreviewModal
-          selectedAsset="grass"
-          toolTier="diamond"
-          onClose={() => setShowHtmlModal(false)}
-          onDownload={handleDownloadHtml}
-        />
-      )}
+          );
+        })}
+      </nav>
     </main>
   );
 }

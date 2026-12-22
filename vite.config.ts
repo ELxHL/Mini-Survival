@@ -64,7 +64,14 @@ export default defineConfig(() => {
               minify: true,
               jsx: 'automatic',
               define: {'process.env.NODE_ENV': '"production"'},
-              loader: {'.css': 'empty'},
+              loader: {
+                '.css': 'empty',
+                '.jpg': 'file',
+                '.jpeg': 'file',
+                '.png': 'file',
+                '.webp': 'file',
+              },
+              assetNames: 'classic-[name]-[hash]',
               outfile: path.join(builtAssets, 'index-classic.js'),
             });
           }
@@ -83,6 +90,7 @@ export default defineConfig(() => {
       },
     },
     build: {
+      assetsInlineLimit: 0,
       target: ['es2017', 'chrome60', 'safari11'],
       cssTarget: ['chrome61', 'safari12'],
       rollupOptions: {
