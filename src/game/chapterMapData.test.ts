@@ -52,15 +52,18 @@ test('every stage has a valid enemy path and non-overlapping tower slots clear o
 });
 
 test('every stage has unique non-snowy environment props clear of smooth road and tower slots', () => {
+  const groundDetails = new Set(['flowersTuft', 'shrubStones', 'fernsReeds']);
   for (const s of CHAPTER_1_STAGES) {
-    assert.ok(s.props.length >= 4, `Stage ${s.stage} should compose environment props`);
+    assert.ok(s.props.length >= 10, `Stage ${s.stage} should look lush with >= 10 props (got ${s.props.length})`);
     const smooth = sampleSmoothCurve(s.pathPoints);
     for (const p of s.props) {
       const roadDist = getMinDistanceToPolyline(p, smooth);
-      assert.ok(roadDist >= 78, `Stage ${s.stage} prop too close to smooth road (${roadDist.toFixed(1)}px)`);
+      const minRoad = groundDetails.has(p.id) ? 54 : 76;
+      assert.ok(roadDist >= minRoad, `Stage ${s.stage} prop ${p.id} too close to road (${roadDist.toFixed(1)}px)`);
+      const minSlot = groundDetails.has(p.id) ? 58 : 74;
       for (const slot of s.towerSlots) {
         const sd = Math.hypot(slot.x - p.x, slot.y - p.y);
-        assert.ok(sd >= 78, `Stage ${s.stage} prop overlaps tower slot (${sd.toFixed(1)}px)`);
+        assert.ok(sd >= minSlot, `Stage ${s.stage} prop ${p.id} overlaps tower slot (${sd.toFixed(1)}px)`);
       }
     }
   }

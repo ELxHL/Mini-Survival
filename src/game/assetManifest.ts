@@ -27,6 +27,7 @@ export const GAME_ASSETS = {
     towerPad: './assets/game/arena/tower-pad.webp',
     spawnGate: './assets/game/arena/spawn-gate.webp',
     castleBase: './assets/game/arena/castle-base.webp',
+    roadTexture: './assets/game/arena/road-texture.webp',
   },
   props: {
     treeOak: './assets/game/props/tree-oak.webp',
@@ -35,6 +36,12 @@ export const GAME_ASSETS = {
     rock: './assets/game/props/prop-rock.webp',
     fence: './assets/game/props/prop-fence.webp',
     ruin: './assets/game/props/prop-ruin.webp',
+    bushDaisy: './assets/game/props/bush-daisy.webp',
+    flowersTuft: './assets/game/props/flowers-tuft.webp',
+    shrubStones: './assets/game/props/shrub-stones.webp',
+    cottageHut: './assets/game/props/cottage-hut.webp',
+    signpostLogs: './assets/game/props/signpost-logs.webp',
+    fernsReeds: './assets/game/props/ferns-reeds.webp',
   },
 } as const;
 

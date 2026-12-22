@@ -82,7 +82,14 @@ export default function App() {
   }
 
   return (
-    <main className="relative flex h-screen w-screen flex-col justify-end overflow-hidden bg-[#5f89b8] select-none">
+    <main
+      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col justify-end overflow-hidden bg-[#5f89b8] select-none"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
       {/* Full-bleed horizontal winter snow castle backdrop (compact cached WebP) */}
       <img
         src={GAME_ASSETS.bg.lobbyWinter}

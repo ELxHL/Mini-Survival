@@ -282,14 +282,55 @@ function getArenaToneFilter(zoneId: ChapterZoneId, stage: number): string {
 }
 
 const ZONE_PROP_POOLS: Record<ChapterZoneId, readonly AssetPropId[]> = {
-  meadow: ['treeOak', 'treeBlossom', 'treeOak', 'fence', 'rock', 'treeBlossom'],
-  valley: ['treeOak', 'treePine', 'rock', 'ruin', 'treePine', 'treeBlossom'],
-  highland: ['treePine', 'treePine', 'rock', 'ruin', 'ruin', 'fence'],
+  meadow: [
+    'treeOak',
+    'treeBlossom',
+    'bushDaisy',
+    'bushDaisy',
+    'flowersTuft',
+    'flowersTuft',
+    'shrubStones',
+    'cottageHut',
+    'signpostLogs',
+    'fence',
+    'fernsReeds',
+    'rock',
+  ],
+  valley: [
+    'treeOak',
+    'treePine',
+    'bushDaisy',
+    'fernsReeds',
+    'fernsReeds',
+    'flowersTuft',
+    'shrubStones',
+    'rock',
+    'ruin',
+    'signpostLogs',
+    'cottageHut',
+  ],
+  highland: [
+    'treePine',
+    'treePine',
+    'shrubStones',
+    'rock',
+    'rock',
+    'ruin',
+    'ruin',
+    'fernsReeds',
+    'signpostLogs',
+    'cottageHut',
+    'fence',
+  ],
 };
 
+/** Soft low-profile ground foliage props allowed to tuck closer to path borders for natural blending */
+const GROUND_DETAIL_IDS = new Set<AssetPropId>(['flowersTuft', 'shrubStones', 'fernsReeds']);
+
 /**
- * Compose 10–14 unique depth-sorted environmental props per stage from the external AI prop library.
- * Strictly avoids enemy roads, spawn gate, castle base, and tower placement pads.
+ * Compose 18–24 unique depth-sorted storybook props per stage from the external AI prop library.
+ * Strictly avoids enemy roads, spawn gate, castle base, and tower placement pads while
+ * eliminating sparse empty grass voids.
  */
 function buildStageProps(
   stage: number,
@@ -300,33 +341,42 @@ function buildStageProps(
   const rand = seededRand(stage * 173 + 29);
   const pool = ZONE_PROP_POOLS[zoneId];
   const smoothCurve = sampleSmoothCurve(pathPoints);
-  const targetCount = 9 + (stage % 5);
+  const targetCount = 19 + (stage % 5);
   const spawn = pathPoints[0];
   const base = pathPoints[pathPoints.length - 1];
   const placed: StageProp[] = [];
 
-  for (let attempt = 0; attempt < 340 && placed.length < targetCount; attempt++) {
-    const x = Math.round(70 + rand() * (ARENA_WIDTH - 140));
-    const y = Math.round(96 + rand() * (ARENA_HEIGHT - 134));
+  for (let attempt = 0; attempt < 650 && placed.length < targetCount; attempt++) {
+    const x = Math.round(52 + rand() * (ARENA_WIDTH - 104));
+    const y = Math.round(88 + rand() * (ARENA_HEIGHT - 120));
+    const id = pool[Math.floor(rand() * pool.length)];
+    const isGroundDetail = GROUND_DETAIL_IDS.has(id);
+
+    // Limit cottages to max 2 per stage so they read as cozy focal points
+    if (id === 'cottageHut' && placed.filter((p) => p.id === 'cottageHut').length >= 2) continue;
+    // Limit signposts to max 1 per stage
+    if (id === 'signpostLogs' && placed.some((p) => p.id === 'signpostLogs')) continue;
 
     // Keep generously clear of spawn gate, castle base, and their label badges underneath
-    if (Math.hypot(x - spawn.x, y - spawn.y) < 118) continue;
-    if (Math.hypot(x - base.x, y - base.y) < 130) continue;
-    if (Math.abs(x - base.x) < 92 && y >= base.y && y <= base.y + 125) continue;
-    if (Math.abs(x - spawn.x) < 88 && y >= spawn.y && y <= spawn.y + 115) continue;
+    if (Math.hypot(x - spawn.x, y - spawn.y) < (isGroundDetail ? 96 : 118)) continue;
+    if (Math.hypot(x - base.x, y - base.y) < (isGroundDetail ? 102 : 128)) continue;
+    if (Math.abs(x - base.x) < 88 && y >= base.y && y <= base.y + 115) continue;
+    if (Math.abs(x - spawn.x) < 84 && y >= spawn.y && y <= spawn.y + 110) continue;
 
-    // Keep both base AND visual canopy center clear of the smooth curved road
-    if (getMinDistanceToPolyline({ x, y }, smoothCurve) < 80) continue;
-    if (getMinDistanceToPolyline({ x, y: y - 28 }, smoothCurve) < 64) continue;
+    // Low grass tufts tuck nicely near road edge; tall trees/huts stand well clear
+    const minRoad = isGroundDetail ? 56 : 78;
+    if (getMinDistanceToPolyline({ x, y }, smoothCurve) < minRoad) continue;
+    if (!isGroundDetail && getMinDistanceToPolyline({ x, y: y - 24 }, smoothCurve) < 62) continue;
 
     // Keep clear of tower placement pads
-    if (towerSlots.some((slot) => Math.hypot(slot.x - x, slot.y - y) < 82)) continue;
+    const minSlot = isGroundDetail ? 60 : 76;
+    if (towerSlots.some((slot) => Math.hypot(slot.x - x, slot.y - y) < minSlot)) continue;
 
-    // Avoid crowding other props
-    if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < 78)) continue;
+    // Natural clustering without messy overlapping trunks
+    const minPropDist = isGroundDetail ? 52 : 66;
+    if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < minPropDist)) continue;
 
-    const id = pool[Math.floor(rand() * pool.length)];
-    const scale = Number((0.76 + rand() * 0.36).toFixed(2));
+    const scale = Number((isGroundDetail ? 0.78 + rand() * 0.34 : 0.78 + rand() * 0.30).toFixed(2));
     const flip = rand() > 0.5;
     placed.push({ id, x, y, scale, flip });
   }

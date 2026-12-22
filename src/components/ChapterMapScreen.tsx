@@ -22,8 +22,9 @@ interface ChapterMapScreenProps {
 }
 
 /**
- * Horizontal panoramic 50-stage single-chapter overworld map (non-snowy general theme).
- * Uses compact cached external WebP backgrounds and AI-rendered glossy button plates.
+ * Calm, clean, horizontal 50-stage single-chapter map (non-snowy general theme).
+ * Fits 100% inside iPhone Safari landscape via fixed 100dvh — zero vertical scrolling,
+ * understated circular markers, and ONE cohesive bottom dock combining play action + 1..50 jump strip.
  */
 export function ChapterMapScreen({
   selectedStage,
@@ -48,7 +49,6 @@ export function ChapterMapScreen({
     [],
   );
 
-  // Smoothly scroll the panoramic map so a chosen stage pin sits centered in view
   const scrollToStage = useCallback((stageNum: number, behavior: ScrollBehavior = 'smooth') => {
     const el = scrollRef.current;
     if (!el) return;
@@ -100,26 +100,27 @@ export function ChapterMapScreen({
   };
 
   const handlePickStage = (node: StageNode) => {
-    playHudClickSound(true, node.isBoss ? 'shield' : 'soft');
+    playHudClickSound(true, 'soft');
     onSelectStage(node.stage);
     scrollToStage(node.stage, 'smooth');
   };
 
-  const handleStep = (delta: number) => {
-    const next = Math.max(1, Math.min(TOTAL_STAGES, selectedStage + delta));
-    playHudClickSound(true, 'soft');
-    onSelectStage(next);
-    scrollToStage(next, 'smooth');
-  };
-
   return (
-    <main className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#58a860] select-none">
-      {/* Compact Top Bar using AI glossy WebP plates (Safari-safe) */}
+    <main
+      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#4d9352] select-none"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      {/* Slim Top Header — compact enough for short landscape phones */}
       <header
-        className="relative z-30 flex shrink-0 items-center justify-between gap-2 px-2.5 py-1.5 sm:px-5 sm:py-2.5"
+        className="relative z-30 flex h-[44px] shrink-0 items-center justify-between gap-2 px-2.5 sm:h-[52px] sm:px-5"
         style={{
           background:
-            'linear-gradient(to bottom, rgba(16, 36, 58, 0.72) 0%, rgba(16, 36, 58, 0.25) 75%, rgba(16, 36, 58, 0) 100%)',
+            'linear-gradient(to bottom, rgba(16, 36, 58, 0.72) 0%, rgba(16, 36, 58, 0.16) 80%, rgba(16, 36, 58, 0) 100%)',
         }}
       >
         <AiPlateButton
@@ -128,7 +129,7 @@ export function ChapterMapScreen({
             playHudClickSound(true, 'soft');
             onBackToLobby();
           }}
-          className="min-h-[36px] px-4 text-xs sm:min-h-[42px] sm:px-5 sm:text-sm"
+          className="min-h-[30px] px-3 text-[11px] sm:min-h-[36px] sm:px-4 sm:text-sm"
         >
           <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
           <span>Quay lại</span>
@@ -136,15 +137,13 @@ export function ChapterMapScreen({
 
         <AiPlate
           variant="red"
-          className="min-h-[36px] max-w-[52vw] px-4 text-xs font-extrabold sm:min-h-[42px] sm:px-7 sm:text-base"
+          className="min-h-[30px] max-w-[52vw] px-3.5 text-[11px] font-extrabold sm:min-h-[36px] sm:px-6 sm:text-sm"
         >
-          <span className="truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]">
-            Chương 1 · {activeZoneName}
-          </span>
+          <span className="truncate">Chương 1 · {activeZoneName}</span>
         </AiPlate>
 
-        <AiPlate variant="navy" className="min-h-[36px] px-3.5 text-xs font-bold sm:min-h-[42px] sm:px-5 sm:text-sm">
-          <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300 sm:h-4 sm:w-4" aria-hidden="true" />
+        <AiPlate variant="navy" className="min-h-[30px] px-3 text-[11px] font-bold sm:min-h-[36px] sm:px-4 sm:text-sm">
+          <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />
           <span className="font-mono tabular-nums">
             {totalStars}/{TOTAL_STAGES * 3}
           </span>
@@ -152,28 +151,26 @@ export function ChapterMapScreen({
       </header>
 
       {/* Main Panoramic Scrollable 50-Stage Map */}
-      <div className="relative flex-1 overflow-hidden">
-        {/* Left/Right quick-pan arrows (explicit rgba for Safari compatibility) */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <button
           type="button"
           aria-label="Cuộn bản đồ sang trái"
-          onClick={() => scrollRef.current?.scrollBy({ left: -520, behavior: 'smooth' })}
-          className="absolute top-1/2 left-2 z-20 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-white text-white shadow-md transition-transform hover:scale-105 active:scale-95 sm:h-11 sm:w-11"
-          style={{ backgroundColor: 'rgba(16, 37, 63, 0.88)' }}
+          onClick={() => scrollRef.current?.scrollBy({ left: -500, behavior: 'smooth' })}
+          className="absolute top-1/2 left-2 z-20 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/80 text-white shadow transition-transform hover:scale-105 active:scale-95 sm:h-10 sm:w-10"
+          style={{ backgroundColor: 'rgba(18, 38, 56, 0.78)' }}
         >
-          <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+          <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
         </button>
         <button
           type="button"
           aria-label="Cuộn bản đồ sang phải"
-          onClick={() => scrollRef.current?.scrollBy({ left: 520, behavior: 'smooth' })}
-          className="absolute top-1/2 right-2 z-20 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-white text-white shadow-md transition-transform hover:scale-105 active:scale-95 sm:h-11 sm:w-11"
-          style={{ backgroundColor: 'rgba(16, 37, 63, 0.88)' }}
+          onClick={() => scrollRef.current?.scrollBy({ left: 500, behavior: 'smooth' })}
+          className="absolute top-1/2 right-2 z-20 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/80 text-white shadow transition-transform hover:scale-105 active:scale-95 sm:h-10 sm:w-10"
+          style={{ backgroundColor: 'rgba(18, 38, 56, 0.78)' }}
         >
-          <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+          <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
         </button>
 
-        {/* Scrollable World Container */}
         <div
           ref={scrollRef}
           onScroll={handleScroll}
@@ -185,8 +182,8 @@ export function ChapterMapScreen({
           className="h-full w-full cursor-grab overflow-x-auto overflow-y-hidden active:cursor-grabbing"
           style={{ scrollbarWidth: 'none' }}
         >
-          <div className="relative h-full min-w-[2100px] sm:min-w-[2800px] lg:min-w-[3400px]">
-            {/* 3 seamless non-snowy sunlit WebP zones cross-faded with horizontal alpha masks */}
+          <div className="relative h-full min-w-[2000px] sm:min-w-[2700px] lg:min-w-[3300px]">
+            {/* 3 seamless sunlit non-snowy zones cross-faded cleanly */}
             <div className="absolute inset-0 h-full w-full overflow-hidden">
               <div className="absolute inset-y-0 left-0 w-[37%] overflow-hidden">
                 <img
@@ -233,7 +230,7 @@ export function ChapterMapScreen({
               </div>
             </div>
 
-            {/* Winding dashed trail connecting Màn 1 -> 50 */}
+            {/* Subtle soft storybook dotted trail connecting Màn 1 -> 50 */}
             <svg
               viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`}
               preserveAspectRatio="none"
@@ -243,23 +240,24 @@ export function ChapterMapScreen({
               <path
                 d={trailPath}
                 fill="none"
-                stroke="#2c3e18"
-                strokeWidth="12"
-                strokeDasharray="18 16"
+                stroke="#2d3b1e"
+                strokeWidth="8"
+                strokeDasharray="10 16"
                 strokeLinecap="round"
-                opacity="0.34"
+                opacity="0.32"
               />
               <path
                 d={trailPath}
                 fill="none"
-                stroke="#fff8db"
-                strokeWidth="7"
-                strokeDasharray="18 16"
+                stroke="#fbf5df"
+                strokeWidth="4.5"
+                strokeDasharray="10 16"
                 strokeLinecap="round"
+                opacity="0.92"
               />
             </svg>
 
-            {/* 50 Interactive Stage Shield Pins */}
+            {/* Clean, understated circular stage pins (no loud red boxes or fuzzy orange blobs) */}
             {CHAPTER_1_STAGES.map((node) => {
               const isSelected = node.stage === selectedStage;
               const leftPct = (node.x / WORLD_WIDTH) * 100;
@@ -273,49 +271,47 @@ export function ChapterMapScreen({
                   onClick={() => handlePickStage(node)}
                   aria-label={`Màn ${node.stage}${node.isBoss ? ' (Trùm)' : ''}`}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  className={`group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center transition-transform duration-150 hover:z-20 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                  className={`group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center transition-transform duration-150 hover:z-20 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                     isSelected ? 'z-20 scale-115' : 'z-10'
                   }`}
                 >
-                  {isSelected ? (
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[58%] rounded-full border-[3px] border-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.85)] ${
-                        node.isBoss ? 'h-16 w-16 sm:h-[72px] sm:w-[72px]' : 'h-14 w-14'
-                      }`}
-                      style={{ backgroundColor: 'rgba(251, 191, 36, 0.25)' }}
-                    />
-                  ) : null}
-
                   <div
-                    className={`relative flex items-center justify-center rounded-xl border-[2.5px] font-mono font-extrabold shadow-[0_3px_0_rgba(15,23,42,0.55),0_5px_10px_rgba(0,0,0,0.3)] ${
-                      node.isBoss
-                        ? 'h-9 w-10 border-amber-200 bg-gradient-to-b from-[#ef4444] to-[#b91c1c] text-sm text-amber-100 sm:h-11 sm:w-12 sm:text-base'
-                        : isSelected
-                          ? 'h-8 w-8 border-white bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] text-xs text-white sm:h-10 sm:w-10 sm:text-sm'
-                          : 'h-7 w-7 border-[#fef3c7] bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-xs text-white sm:h-9 sm:w-9 sm:text-sm'
+                    className={`relative flex h-7 w-7 items-center justify-center rounded-full border-2 font-mono text-[11px] font-extrabold shadow-[0_2px_4px_rgba(15,23,42,0.45)] sm:h-8 sm:w-8 sm:text-xs ${
+                      isSelected
+                        ? 'border-white text-white ring-2 ring-amber-300'
+                        : node.isBoss
+                          ? 'border-amber-200 text-amber-100'
+                          : 'border-[#e8dec0] text-[#2c2519]'
                     }`}
+                    style={{
+                      backgroundColor: isSelected
+                        ? '#1f5e9c'
+                        : node.isBoss
+                          ? '#8c3b34'
+                          : '#f7efd8',
+                    }}
                   >
                     {node.isBoss ? (
                       <Crown
-                        className="absolute -top-2.5 h-3.5 w-3.5 fill-amber-300 text-amber-600 sm:-top-3 sm:h-4 sm:w-4"
+                        className="absolute -top-2.5 h-3 w-3 fill-amber-300 text-amber-700"
                         aria-hidden="true"
                       />
                     ) : null}
                     <span className="tabular-nums">{node.stage}</span>
                   </div>
 
+                  {/* Minimal subtle 3-star indicator */}
                   <div className="mt-0.5 flex items-center gap-[1px]">
                     {[1, 2, 3].map((idx) => (
                       <Star
                         key={idx}
                         aria-hidden="true"
-                        className={`h-2.5 w-2.5 sm:h-3 sm:w-3 ${
+                        className={`h-2 w-2 sm:h-2.5 sm:w-2.5 ${
                           idx <= node.starsEarned
-                            ? 'fill-amber-300 text-amber-500'
+                            ? 'fill-amber-300 text-amber-600'
                             : 'fill-slate-900 text-white'
                         }`}
-                        style={{ opacity: idx <= node.starsEarned ? 1 : 0.72 }}
+                        style={{ opacity: idx <= node.starsEarned ? 1 : 0.6 }}
                       />
                     ))}
                   </div>
@@ -324,59 +320,42 @@ export function ChapterMapScreen({
             })}
           </div>
         </div>
-
-        {/* Floating Selected-Stage Action Bar using AI glossy Navy + Emerald Green plates */}
-        <div className="pointer-events-none fixed inset-x-0 bottom-[52px] z-20 flex justify-center px-3 sm:bottom-[58px]">
-          <div className="pointer-events-auto">
-            <AiPlate variant="navy" className="gap-2.5 px-4 py-1.5 sm:gap-4 sm:px-6 sm:py-2">
-              <div className="flex items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
-                <span className="font-extrabold text-amber-300 whitespace-nowrap">
-                  Màn {currentStage.stage}
-                </span>
-                <span className="text-white/60" aria-hidden="true">·</span>
-                <span className="font-semibold text-white whitespace-nowrap">
-                  {currentStage.difficulty}
-                </span>
-                <span className="hidden text-white/60 sm:inline" aria-hidden="true">·</span>
-                <span className="hidden text-sky-200 whitespace-nowrap sm:inline">
-                  {currentStage.waveCount} đợt quái
-                </span>
-              </div>
-
-              <AiPlateButton
-                variant="green"
-                onClick={() => {
-                  playHudClickSound(true, 'shield');
-                  onOpenStagePreview(currentStage.stage);
-                }}
-                className="min-h-[34px] px-4 text-xs sm:min-h-[38px] sm:px-5 sm:text-sm"
-              >
-                <Play className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
-                <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]">Xem sân đấu</span>
-              </AiPlateButton>
-            </AiPlate>
-          </div>
-        </div>
       </div>
 
-      {/* Bottom Quick-Jump Number Ribbon (1 -> 50) — Safari-safe solid rgba */}
+      {/* ONE Single Sleek Bottom Dock: Selected Stage Info + Play + Calm 1..50 Strip */}
       <footer
-        className="relative z-30 flex h-[44px] shrink-0 items-center gap-1.5 border-t border-white/30 px-2 sm:h-[50px] sm:px-4"
-        style={{ backgroundColor: 'rgba(14, 33, 56, 0.96)' }}
+        className="relative z-30 flex h-[44px] shrink-0 items-center gap-2 border-t border-white/25 px-2.5 sm:h-[50px] sm:gap-3 sm:px-4"
+        style={{ backgroundColor: 'rgba(18, 36, 52, 0.96)' }}
       >
-        <button
-          type="button"
-          onClick={() => handleStep(-10)}
-          aria-label="Lùi 10 màn"
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/30 text-xs font-bold text-white hover:brightness-125 sm:h-8 sm:w-8"
-          style={{ backgroundColor: 'rgba(255, 255, 255, 0.14)' }}
-        >
-          «
-        </button>
+        {/* Compact Selected Stage + Play Trigger */}
+        <div className="flex shrink-0 items-center gap-2 pr-2 sm:border-r sm:border-white/20 sm:pr-3">
+          <div className="flex items-center gap-1.5 text-[11px] text-white sm:text-xs">
+            <span className="font-extrabold text-amber-300 whitespace-nowrap">
+              Màn {currentStage.stage}
+            </span>
+            <span className="hidden text-white/60 md:inline">·</span>
+            <span className="hidden font-medium text-white md:inline whitespace-nowrap">
+              {currentStage.difficulty}
+            </span>
+          </div>
 
+          <AiPlateButton
+            variant="green"
+            onClick={() => {
+              playHudClickSound(true, 'shield');
+              onOpenStagePreview(currentStage.stage);
+            }}
+            className="min-h-[30px] px-3 text-[11px] sm:min-h-[34px] sm:px-4 sm:text-xs"
+          >
+            <Play className="h-3 w-3 fill-white" aria-hidden="true" />
+            <span>Vào màn</span>
+          </AiPlateButton>
+        </div>
+
+        {/* Calm Muted 1 -> 50 Quick-Jump Ribbon */}
         <div
           ref={stripRef}
-          className="flex flex-1 items-center gap-1 overflow-x-auto py-1"
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
           style={{ scrollbarWidth: 'none' }}
         >
           {CHAPTER_1_STAGES.map((node) => {
@@ -387,12 +366,12 @@ export function ChapterMapScreen({
                 type="button"
                 data-jump-stage={node.stage}
                 onClick={() => handlePickStage(node)}
-                className={`flex h-7 min-w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-md border px-1.5 font-mono text-[11px] font-extrabold tabular-nums transition-colors sm:h-8 sm:min-w-[32px] sm:text-xs ${
+                className={`flex h-6 min-w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md border px-1 font-mono text-[10.5px] font-bold tabular-nums transition-colors sm:h-7 sm:min-w-[28px] sm:text-[11px] ${
                   active
-                    ? 'border-emerald-200 bg-emerald-500 text-white shadow-[0_0_0_2px_rgba(110,231,183,0.45)]'
+                    ? 'border-white bg-[#1f5e9c] text-white'
                     : node.isBoss
-                      ? 'border-amber-300 bg-red-600 text-amber-100 hover:bg-red-500'
-                      : 'border-amber-200 bg-amber-400 text-[#1b2b3a] hover:bg-amber-300'
+                      ? 'border-amber-300/80 bg-[#7a3530] text-amber-100 hover:bg-[#91403a]'
+                      : 'border-white/20 bg-white/10 text-white/90 hover:bg-white/20'
                 }`}
               >
                 {node.stage}
@@ -400,16 +379,6 @@ export function ChapterMapScreen({
             );
           })}
         </div>
-
-        <button
-          type="button"
-          onClick={() => handleStep(10)}
-          aria-label="Tiến 10 màn"
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/30 text-xs font-bold text-white hover:brightness-125 sm:h-8 sm:w-8"
-          style={{ backgroundColor: 'rgba(255, 255, 255, 0.14)' }}
-        >
-          »
-        </button>
       </footer>
     </main>
   );
