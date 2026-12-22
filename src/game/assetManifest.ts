@@ -33,19 +33,81 @@ export const GAME_ASSETS = {
     treeOak: './assets/game/props/tree-oak.webp',
     treeBlossom: './assets/game/props/tree-blossom.webp',
     treePine: './assets/game/props/tree-pine.webp',
-    rock: './assets/game/props/prop-rock.webp',
-    fence: './assets/game/props/prop-fence.webp',
-    ruin: './assets/game/props/prop-ruin.webp',
+    autumnTree: './assets/game/props/autumn-tree.webp',
     bushDaisy: './assets/game/props/bush-daisy.webp',
     flowersTuft: './assets/game/props/flowers-tuft.webp',
     shrubStones: './assets/game/props/shrub-stones.webp',
-    cottageHut: './assets/game/props/cottage-hut.webp',
-    signpostLogs: './assets/game/props/signpost-logs.webp',
     fernsReeds: './assets/game/props/ferns-reeds.webp',
+    mushrooms: './assets/game/props/mushrooms.webp',
+    cottageHut: './assets/game/props/cottage-hut.webp',
+    windmill: './assets/game/props/windmill.webp',
+    wishingWell: './assets/game/props/wishing-well.webp',
+    haystack: './assets/game/props/haystack.webp',
+    pumpkinPatch: './assets/game/props/pumpkin-patch.webp',
+    scoutTent: './assets/game/props/scout-tent.webp',
+    campfire: './assets/game/props/campfire.webp',
+    lanternPost: './assets/game/props/lantern-post.webp',
+    signpostLogs: './assets/game/props/signpost-logs.webp',
+    fence: './assets/game/props/prop-fence.webp',
+    rock: './assets/game/props/prop-rock.webp',
+    ruin: './assets/game/props/prop-ruin.webp',
+    obelisk: './assets/game/props/obelisk.webp',
+    stoneBench: './assets/game/props/stone-bench.webp',
+    lilyPond: './assets/game/props/lily-pond.webp',
   },
 } as const;
 
 export type AssetPropId = keyof typeof GAME_ASSETS.props;
+export type PropCategory = 'nature' | 'village' | 'stone';
+
+export interface PropCatalogItem {
+  id: AssetPropId;
+  label: string;
+  category: PropCategory;
+  w: number;
+  h: number;
+  isGroundDetail?: boolean;
+}
+
+export const PROP_CATALOG: readonly PropCatalogItem[] = [
+  // Cây & hoa (9)
+  { id: 'treeOak', label: 'Cây sồi', category: 'nature', w: 78, h: 86 },
+  { id: 'treeBlossom', label: 'Cây hoa', category: 'nature', w: 74, h: 84 },
+  { id: 'treePine', label: 'Cây thông', category: 'nature', w: 64, h: 88 },
+  { id: 'autumnTree', label: 'Cây phong vàng', category: 'nature', w: 76, h: 84 },
+  { id: 'bushDaisy', label: 'Bụi hoa cúc', category: 'nature', w: 72, h: 46, isGroundDetail: true },
+  { id: 'flowersTuft', label: 'Khóm hoa dại', category: 'nature', w: 58, h: 38, isGroundDetail: true },
+  { id: 'shrubStones', label: 'Bụi rêu đá', category: 'nature', w: 60, h: 40, isGroundDetail: true },
+  { id: 'fernsReeds', label: 'Dương xỉ', category: 'nature', w: 62, h: 48, isGroundDetail: true },
+  { id: 'mushrooms', label: 'Cụm nấm đỏ', category: 'nature', w: 62, h: 48, isGroundDetail: true },
+
+  // Làng & trại (10)
+  { id: 'cottageHut', label: 'Nhà tranh', category: 'village', w: 82, h: 82 },
+  { id: 'windmill', label: 'Cối xay gió', category: 'village', w: 76, h: 102 },
+  { id: 'wishingWell', label: 'Giếng đá', category: 'village', w: 62, h: 82 },
+  { id: 'haystack', label: 'Đống rơm', category: 'village', w: 66, h: 60 },
+  { id: 'pumpkinPatch', label: 'Ruộng bí ngô', category: 'village', w: 78, h: 52, isGroundDetail: true },
+  { id: 'scoutTent', label: 'Lều trinh sát', category: 'village', w: 82, h: 62 },
+  { id: 'campfire', label: 'Lửa trại', category: 'village', w: 74, h: 40, isGroundDetail: true },
+  { id: 'lanternPost', label: 'Cột đèn gỗ', category: 'village', w: 40, h: 86 },
+  { id: 'signpostLogs', label: 'Biển chỉ đường', category: 'village', w: 74, h: 68 },
+  { id: 'fence', label: 'Hàng rào gỗ', category: 'village', w: 68, h: 56 },
+
+  // Đá & nước (5)
+  { id: 'lilyPond', label: 'Hồ sen xanh', category: 'stone', w: 96, h: 58, isGroundDetail: true },
+  { id: 'rock', label: 'Cụm đá rêu', category: 'stone', w: 60, h: 52 },
+  { id: 'ruin', label: 'Trụ đá cổ', category: 'stone', w: 50, h: 62 },
+  { id: 'obelisk', label: 'Bia đá dây leo', category: 'stone', w: 44, h: 82 },
+  { id: 'stoneBench', label: 'Ghế đá hoa', category: 'stone', w: 76, h: 50, isGroundDetail: true },
+] as const;
+
+export const PROP_META: Record<AssetPropId, PropCatalogItem> = PROP_CATALOG.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<AssetPropId, PropCatalogItem>,
+);
 
 export const LOBBY_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.lobbyWinter,

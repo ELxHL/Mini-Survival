@@ -52,7 +52,17 @@ test('every stage has a valid enemy path and non-overlapping tower slots clear o
 });
 
 test('every stage has unique non-snowy environment props clear of smooth road and tower slots', () => {
-  const groundDetails = new Set(['flowersTuft', 'shrubStones', 'fernsReeds']);
+  const groundDetails = new Set([
+    'flowersTuft',
+    'shrubStones',
+    'fernsReeds',
+    'mushrooms',
+    'bushDaisy',
+    'pumpkinPatch',
+    'campfire',
+    'stoneBench',
+    'lilyPond',
+  ]);
   for (const s of CHAPTER_1_STAGES) {
     assert.ok(s.props.length >= 10, `Stage ${s.stage} should look lush with >= 10 props (got ${s.props.length})`);
     const smooth = sampleSmoothCurve(s.pathPoints);

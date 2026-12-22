@@ -35,6 +35,18 @@ test('all external WebP game assets exist and stay lightweight (no multi-MB bloa
     'public/assets/game/props/cottage-hut.webp',
     'public/assets/game/props/signpost-logs.webp',
     'public/assets/game/props/ferns-reeds.webp',
+    'public/assets/game/props/windmill.webp',
+    'public/assets/game/props/wishing-well.webp',
+    'public/assets/game/props/haystack.webp',
+    'public/assets/game/props/pumpkin-patch.webp',
+    'public/assets/game/props/mushrooms.webp',
+    'public/assets/game/props/stone-bench.webp',
+    'public/assets/game/props/scout-tent.webp',
+    'public/assets/game/props/campfire.webp',
+    'public/assets/game/props/lantern-post.webp',
+    'public/assets/game/props/lily-pond.webp',
+    'public/assets/game/props/autumn-tree.webp',
+    'public/assets/game/props/obelisk.webp',
   ];
 
   for (const rel of expectedFiles) {
