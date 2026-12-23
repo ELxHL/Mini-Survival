@@ -18,7 +18,7 @@ import {
 } from './chapterMapData.ts';
 import { PROP_META } from './assetManifest.ts';
 
-test('chapter 1 contains exactly 50 sequentially numbered stages across 3 zones and 5 distinct arena biomes', () => {
+test('chapter 1 contains exactly 50 sequentially numbered stages across 3 zones and 10 non-repeating arena biomes', () => {
   assert.equal(CHAPTER_1_STAGES.length, TOTAL_STAGES);
   assert.equal(TOTAL_STAGES, 50);
   assert.equal(CHAPTER_ZONES.length, 3);
@@ -32,10 +32,17 @@ test('chapter 1 contains exactly 50 sequentially numbered stages across 3 zones 
     assert.ok(s.x > 60 && s.x < WORLD_WIDTH - 60);
     assert.ok(s.y >= 300 && s.y <= WORLD_HEIGHT - 280, `Stage ${s.stage} y=${s.y} out of safe band`);
     assert.equal(s.isBoss, s.stage % 10 === 0);
+    if (i > 0) {
+      assert.notEqual(
+        s.arenaBgKey,
+        CHAPTER_1_STAGES[i - 1].arenaBgKey,
+        `Stage ${s.stage} repeats background ${s.arenaBgKey} right after stage ${i}`,
+      );
+    }
     seenBiomes.add(s.arenaBgKey);
     prevX = s.x;
   }
-  assert.equal(seenBiomes.size, 5, '50 stages must showcase all 5 distinct non-snowy battlefield terrains');
+  assert.equal(seenBiomes.size, 10, '50 stages must showcase all 10 distinct non-snowy battlefield terrains');
 });
 
 test('every stage keeps spawn gate, castle, and 4-5 well-separated tower slots clear of UI and each other', () => {

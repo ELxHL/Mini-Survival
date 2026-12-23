@@ -13,6 +13,11 @@ export const GAME_ASSETS = {
     arenaValley: './assets/game/bg/arena-valley.webp',
     arenaRuins: './assets/game/bg/arena-ruins.webp',
     arenaHighland: './assets/game/bg/arena-highland.webp',
+    arenaSunset: './assets/game/bg/arena-sunset.webp',
+    arenaBamboo: './assets/game/bg/arena-bamboo.webp',
+    arenaCoast: './assets/game/bg/arena-coast.webp',
+    arenaCanyon: './assets/game/bg/arena-canyon.webp',
+    arenaBlossom: './assets/game/bg/arena-blossom.webp',
   },
   hud: {
     play: './assets/game/hud/btn-play.webp',
@@ -37,6 +42,12 @@ export const GAME_ASSETS = {
     archer: './assets/game/towers/tower-archer.webp',
     cannon: './assets/game/towers/tower-cannon.webp',
     mage: './assets/game/towers/tower-mage.webp',
+  },
+  defenders: {
+    archer: './assets/game/defenders/defender-archer.webp',
+    gunner: './assets/game/defenders/defender-gunner.webp',
+    cannon: './assets/game/defenders/defender-cannon.webp',
+    mage: './assets/game/defenders/defender-mage.webp',
   },
   props: {
     treeOak: './assets/game/props/tree-oak.webp',
@@ -136,8 +147,14 @@ export const ARENA_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.arenaValley,
   GAME_ASSETS.bg.arenaRuins,
   GAME_ASSETS.bg.arenaHighland,
+  GAME_ASSETS.bg.arenaSunset,
+  GAME_ASSETS.bg.arenaBamboo,
+  GAME_ASSETS.bg.arenaCoast,
+  GAME_ASSETS.bg.arenaCanyon,
+  GAME_ASSETS.bg.arenaBlossom,
   ...Object.values(GAME_ASSETS.arena),
   ...Object.values(GAME_ASSETS.towers),
+  ...Object.values(GAME_ASSETS.defenders),
   ...Object.values(GAME_ASSETS.props),
 ];
 

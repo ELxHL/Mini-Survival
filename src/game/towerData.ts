@@ -1,8 +1,100 @@
 /**
- * Pure Defense Tower definitions & state helpers (Step 3).
- * Decoupled from UI so costs, upgrade curves, sell refunds, and ranges are unit-testable.
+ * Pure Defense Tower & 5-Tier Rarity System definitions & state helpers.
+ * Rarity order (weakest -> strongest):
+ *   Phổ biến (common, weakest) -> Thông thường (uncommon) -> Hiếm (rare) -> Sử thi (epic) -> Huyền thoại (legendary)
  */
 export type TowerTypeId = 'archer' | 'cannon' | 'mage';
+export type TowerRarityId = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export interface TowerRarityDef {
+  id: TowerRarityId;
+  label: string;
+  shortLabel: string;
+  color: string;
+  bgTint: string;
+  borderColor: string;
+  glowColor: string;
+  damageMult: number;
+  rateMult: number;
+  rangeBonus: number;
+  costMult: number;
+}
+
+export const RARITY_ORDER: readonly TowerRarityId[] = [
+  'common',
+  'uncommon',
+  'rare',
+  'epic',
+  'legendary',
+] as const;
+
+export const TOWER_RARITIES: Record<TowerRarityId, TowerRarityDef> = {
+  common: {
+    id: 'common',
+    label: 'Phổ biến',
+    shortLabel: 'Phổ biến',
+    color: '#cbd5e1',
+    bgTint: 'rgba(100, 116, 139, 0.28)',
+    borderColor: '#94a3b8',
+    glowColor: 'rgba(148, 163, 184, 0.35)',
+    damageMult: 1.0,
+    rateMult: 1.0,
+    rangeBonus: 0,
+    costMult: 1.0,
+  },
+  uncommon: {
+    id: 'uncommon',
+    label: 'Thông thường',
+    shortLabel: 'Th.thường',
+    color: '#4ade80',
+    bgTint: 'rgba(34, 197, 94, 0.22)',
+    borderColor: '#22c55e',
+    glowColor: 'rgba(34, 197, 94, 0.50)',
+    damageMult: 1.25,
+    rateMult: 1.07,
+    rangeBonus: 8,
+    costMult: 1.2,
+  },
+  rare: {
+    id: 'rare',
+    label: 'Hiếm',
+    shortLabel: 'Hiếm',
+    color: '#38bdf8',
+    bgTint: 'rgba(56, 189, 248, 0.22)',
+    borderColor: '#38bdf8',
+    glowColor: 'rgba(56, 189, 248, 0.58)',
+    damageMult: 1.55,
+    rateMult: 1.14,
+    rangeBonus: 16,
+    costMult: 1.45,
+  },
+  epic: {
+    id: 'epic',
+    label: 'Sử thi',
+    shortLabel: 'Sử thi',
+    color: '#c084fc',
+    bgTint: 'rgba(168, 85, 247, 0.24)',
+    borderColor: '#a855f7',
+    glowColor: 'rgba(168, 85, 247, 0.68)',
+    damageMult: 1.95,
+    rateMult: 1.22,
+    rangeBonus: 24,
+    costMult: 1.75,
+  },
+  legendary: {
+    id: 'legendary',
+    label: 'Huyền thoại',
+    shortLabel: 'H.thoại',
+    color: '#fbbf24',
+    bgTint: 'rgba(245, 158, 11, 0.26)',
+    borderColor: '#f59e0b',
+    glowColor: 'rgba(245, 158, 11, 0.80)',
+    damageMult: 2.5,
+    rateMult: 1.32,
+    rangeBonus: 34,
+    costMult: 2.15,
+  },
+};
 
 export interface TowerLevelStats {
   level: 1 | 2 | 3;
@@ -28,11 +120,12 @@ export interface TowerDef {
 export interface BuiltTower {
   slotIndex: number;
   typeId: TowerTypeId;
+  rarity: TowerRarityId;
   level: 1 | 2 | 3;
   totalSpent: number;
 }
 
-export const INITIAL_SANDBOX_GOLD = 600;
+export const INITIAL_SANDBOX_GOLD = 1500;
 export const SELL_REFUND_RATIO = 0.7;
 
 export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
@@ -86,12 +179,30 @@ export const TOWER_LIST: readonly TowerDef[] = [
   TOWER_DEFS.mage,
 ] as const;
 
-export function getTowerStatsAtLevel(typeId: TowerTypeId, level: 1 | 2 | 3): TowerLevelStats {
-  return TOWER_DEFS[typeId].levels[level - 1];
+export function getTowerBuildCost(typeId: TowerTypeId, rarity: TowerRarityId = 'common'): number {
+  return Math.round(TOWER_DEFS[typeId].buildCost * TOWER_RARITIES[rarity].costMult);
+}
+
+export function getTowerStatsAtLevel(
+  typeId: TowerTypeId,
+  level: 1 | 2 | 3,
+  rarity: TowerRarityId = 'common',
+): TowerLevelStats {
+  const base = TOWER_DEFS[typeId].levels[level - 1];
+  const r = TOWER_RARITIES[rarity];
+  return {
+    level: base.level,
+    damage: Math.round(base.damage * r.damageMult),
+    range: Math.round(base.range + r.rangeBonus),
+    fireRate: Number((base.fireRate * r.rateMult).toFixed(2)),
+    upgradeCost: base.upgradeCost !== null ? Math.round(base.upgradeCost * r.costMult) : null,
+    arrowsPerShot: base.arrowsPerShot,
+    splashRadius: base.splashRadius,
+  };
 }
 
 export function getUpgradeCost(tower: BuiltTower): number | null {
-  return getTowerStatsAtLevel(tower.typeId, tower.level).upgradeCost;
+  return getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity).upgradeCost;
 }
 
 export function getSellRefund(tower: BuiltTower): number {
@@ -109,9 +220,10 @@ export function buildTowerOnSlot(
   towers: Record<number, BuiltTower>,
   slotIndex: number,
   typeId: TowerTypeId,
+  rarity: TowerRarityId = 'common',
 ): TowerActionResult {
   if (towers[slotIndex]) return { ok: false, gold, towers };
-  const cost = TOWER_DEFS[typeId].buildCost;
+  const cost = getTowerBuildCost(typeId, rarity);
   if (gold < cost) return { ok: false, gold, towers };
   return {
     ok: true,
@@ -121,6 +233,7 @@ export function buildTowerOnSlot(
       [slotIndex]: {
         slotIndex,
         typeId,
+        rarity,
         level: 1,
         totalSpent: cost,
       },

@@ -1,6 +1,6 @@
 // Lightweight Cache-First Service Worker dedicated to external game assets.
 // Keeps every WebP sprite/background cached on device for instant reload & weak-network resilience.
-const CACHE_NAME = 'td-assets-v7';
+const CACHE_NAME = 'td-assets-v8';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

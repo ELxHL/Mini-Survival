@@ -1,9 +1,39 @@
 import { PROP_META, type AssetPropId } from './assetManifest';
 
 export type ChapterZoneId = 'meadow' | 'valley' | 'highland';
-export type ArenaBiomeId = 'meadow' | 'autumn' | 'valley' | 'ruins' | 'highland';
-export type ArenaBgKey = 'arenaMeadow' | 'arenaAutumn' | 'arenaValley' | 'arenaRuins' | 'arenaHighland';
-export type RoadThemeId = 'dirt' | 'autumnDirt' | 'riverSand' | 'mossStone' | 'highlandCobble';
+export type ArenaBiomeId =
+  | 'meadow'
+  | 'blossom'
+  | 'autumn'
+  | 'bamboo'
+  | 'valley'
+  | 'coast'
+  | 'sunset'
+  | 'canyon'
+  | 'ruins'
+  | 'highland';
+export type ArenaBgKey =
+  | 'arenaMeadow'
+  | 'arenaBlossom'
+  | 'arenaAutumn'
+  | 'arenaBamboo'
+  | 'arenaValley'
+  | 'arenaCoast'
+  | 'arenaSunset'
+  | 'arenaCanyon'
+  | 'arenaRuins'
+  | 'arenaHighland';
+export type RoadThemeId =
+  | 'dirt'
+  | 'blossomPath'
+  | 'autumnDirt'
+  | 'bambooStone'
+  | 'riverSand'
+  | 'coastSand'
+  | 'sunsetDirt'
+  | 'canyonSand'
+  | 'mossStone'
+  | 'highlandCobble';
 
 export interface ChapterZoneInfo {
   id: ChapterZoneId;
@@ -89,45 +119,36 @@ interface BiomeSpec {
   roadTheme: RoadThemeId;
 }
 
+const BIOME_SPECS: Record<ArenaBiomeId, BiomeSpec> = {
+  meadow: { biomeId: 'meadow', biomeLabel: 'Đồng cỏ nắng mai', arenaBgKey: 'arenaMeadow', roadTheme: 'dirt' },
+  blossom: { biomeId: 'blossom', biomeLabel: 'Vườn anh đào xuân', arenaBgKey: 'arenaBlossom', roadTheme: 'blossomPath' },
+  autumn: { biomeId: 'autumn', biomeLabel: 'Rừng phong vàng', arenaBgKey: 'arenaAutumn', roadTheme: 'autumnDirt' },
+  bamboo: { biomeId: 'bamboo', biomeLabel: 'Rừng trúc xanh', arenaBgKey: 'arenaBamboo', roadTheme: 'bambooStone' },
+  valley: { biomeId: 'valley', biomeLabel: 'Thung lũng suối đá', arenaBgKey: 'arenaValley', roadTheme: 'riverSand' },
+  coast: { biomeId: 'coast', biomeLabel: 'Bờ biển vách trắng', arenaBgKey: 'arenaCoast', roadTheme: 'coastSand' },
+  sunset: { biomeId: 'sunset', biomeLabel: 'Thảo nguyên hoàng hôn', arenaBgKey: 'arenaSunset', roadTheme: 'sunsetDirt' },
+  canyon: { biomeId: 'canyon', biomeLabel: 'Hẻm núi sa mạc', arenaBgKey: 'arenaCanyon', roadTheme: 'canyonSand' },
+  ruins: { biomeId: 'ruins', biomeLabel: 'Cổ tự rêu phong', arenaBgKey: 'arenaRuins', roadTheme: 'mossStone' },
+  highland: { biomeId: 'highland', biomeLabel: 'Cao nguyên pháo đài', arenaBgKey: 'arenaHighland', roadTheme: 'highlandCobble' },
+};
+
+// Interleaved rotation ensuring NO two consecutive stages share the same arena background
+const BIOME_ROTATION: readonly ArenaBiomeId[] = [
+  'meadow', 'blossom', 'valley', 'autumn', 'coast',
+  'bamboo', 'sunset', 'ruins', 'canyon', 'highland',
+  'valley', 'sunset', 'blossom', 'bamboo', 'meadow',
+  'canyon', 'coast', 'highland', 'autumn', 'ruins',
+  'bamboo', 'meadow', 'canyon', 'blossom', 'highland',
+  'sunset', 'valley', 'ruins', 'coast', 'autumn',
+  'ruins', 'coast', 'sunset', 'canyon', 'meadow',
+  'highland', 'autumn', 'valley', 'bamboo', 'blossom',
+  'canyon', 'highland', 'meadow', 'ruins', 'sunset',
+  'blossom', 'coast', 'bamboo', 'autumn', 'highland',
+];
+
 function getBiomeForStage(stage: number): BiomeSpec {
-  if (stage <= 9) {
-    return {
-      biomeId: 'meadow',
-      biomeLabel: 'Đồng cỏ nắng mai',
-      arenaBgKey: 'arenaMeadow',
-      roadTheme: 'dirt',
-    };
-  }
-  if (stage <= 17) {
-    return {
-      biomeId: 'autumn',
-      biomeLabel: 'Rừng phong vàng',
-      arenaBgKey: 'arenaAutumn',
-      roadTheme: 'autumnDirt',
-    };
-  }
-  if (stage <= 26) {
-    return {
-      biomeId: 'valley',
-      biomeLabel: 'Thung lũng suối đá',
-      arenaBgKey: 'arenaValley',
-      roadTheme: 'riverSand',
-    };
-  }
-  if (stage <= 37) {
-    return {
-      biomeId: 'ruins',
-      biomeLabel: 'Cổ tự rêu phong',
-      arenaBgKey: 'arenaRuins',
-      roadTheme: 'mossStone',
-    };
-  }
-  return {
-    biomeId: 'highland',
-    biomeLabel: 'Cao nguyên pháo đài',
-    arenaBgKey: 'arenaHighland',
-    roadTheme: 'highlandCobble',
-  };
+  const id = BIOME_ROTATION[(stage - 1) % BIOME_ROTATION.length] ?? 'meadow';
+  return BIOME_SPECS[id];
 }
 
 /** Distance from point p to segment ab */
@@ -400,86 +421,35 @@ const Y_WAVE_PATTERN = [
 ];
 
 function getArenaToneFilter(biomeId: ArenaBiomeId, stage: number): string {
-  const slight = ((stage % 4) - 1.5) * 1.6;
+  const slight = ((stage % 4) - 1.5) * 1.4;
   switch (biomeId) {
     case 'meadow':
+    case 'blossom':
+    case 'bamboo':
+    case 'coast':
       return `saturate(${103 + slight}%) brightness(${101 + slight * 0.4}%)`;
     case 'autumn':
+    case 'sunset':
+    case 'canyon':
       return `saturate(${102 + slight}%) brightness(${100 + slight * 0.4}%)`;
     case 'valley':
-      return `saturate(${102 + slight}%) brightness(${100 + slight * 0.4}%)`;
     case 'ruins':
-      return `saturate(${101 + slight}%) brightness(${101 + slight * 0.4}%)`;
     case 'highland':
-      return `saturate(${103 + slight}%) brightness(${101 + slight * 0.4}%)`;
+      return `saturate(${102 + slight}%) brightness(${101 + slight * 0.4}%)`;
   }
 }
 
 const BIOME_PROP_POOLS: Record<ArenaBiomeId, readonly AssetPropId[]> = {
-  meadow: [
-    'treeOak',
-    'treeBlossom',
-    'bushDaisy',
-    'flowersTuft',
-    'cottageHut',
-    'windmill',
-    'wishingWell',
-    'fence',
-    'signpostLogs',
-    'stoneBench',
-    'lilyPond',
-    'rock',
-  ],
-  autumn: [
-    'autumnTree',
-    'treeOak',
-    'haystack',
-    'pumpkinPatch',
-    'windmill',
-    'cottageHut',
-    'mushrooms',
-    'fence',
-    'signpostLogs',
-    'wishingWell',
-    'rock',
-  ],
-  valley: [
-    'treeBlossom',
-    'treeOak',
-    'lilyPond',
-    'fernsReeds',
-    'flowersTuft',
-    'mushrooms',
-    'wishingWell',
-    'stoneBench',
-    'scoutTent',
-    'signpostLogs',
-    'rock',
-  ],
-  ruins: [
-    'ruin',
-    'obelisk',
-    'shrubStones',
-    'rock',
-    'treePine',
-    'fernsReeds',
-    'mushrooms',
-    'lanternPost',
-    'campfire',
-    'cottageHut',
-  ],
-  highland: [
-    'obelisk',
-    'ruin',
-    'rock',
-    'shrubStones',
-    'treePine',
-    'scoutTent',
-    'campfire',
-    'lanternPost',
-    'signpostLogs',
-    'fence',
-  ],
+  meadow: ['treeOak', 'treeBlossom', 'bushDaisy', 'flowersTuft', 'cottageHut', 'windmill', 'wishingWell', 'fence', 'signpostLogs', 'stoneBench', 'lilyPond', 'rock'],
+  blossom: ['treeBlossom', 'bushDaisy', 'flowersTuft', 'stoneBench', 'lilyPond', 'lanternPost', 'wishingWell', 'fence', 'cottageHut', 'rock'],
+  autumn: ['autumnTree', 'treeOak', 'haystack', 'pumpkinPatch', 'windmill', 'cottageHut', 'mushrooms', 'fence', 'signpostLogs', 'wishingWell', 'rock'],
+  bamboo: ['fernsReeds', 'mushrooms', 'lilyPond', 'lanternPost', 'stoneBench', 'rock', 'shrubStones', 'wishingWell', 'ruin', 'signpostLogs'],
+  valley: ['treeBlossom', 'treeOak', 'lilyPond', 'fernsReeds', 'flowersTuft', 'mushrooms', 'wishingWell', 'stoneBench', 'scoutTent', 'signpostLogs', 'rock'],
+  coast: ['bushDaisy', 'flowersTuft', 'rock', 'shrubStones', 'scoutTent', 'campfire', 'signpostLogs', 'fence', 'stoneBench', 'wishingWell'],
+  sunset: ['autumnTree', 'haystack', 'windmill', 'cottageHut', 'scoutTent', 'campfire', 'lanternPost', 'fence', 'rock', 'signpostLogs'],
+  canyon: ['rock', 'shrubStones', 'scoutTent', 'campfire', 'ruin', 'obelisk', 'signpostLogs', 'fence', 'haystack'],
+  ruins: ['ruin', 'obelisk', 'shrubStones', 'rock', 'treePine', 'fernsReeds', 'mushrooms', 'lanternPost', 'campfire', 'cottageHut'],
+  highland: ['obelisk', 'ruin', 'rock', 'shrubStones', 'treePine', 'scoutTent', 'campfire', 'lanternPost', 'signpostLogs', 'fence'],
 };
 
 /**

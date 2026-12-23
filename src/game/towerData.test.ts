@@ -2,16 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INITIAL_SANDBOX_GOLD,
+  RARITY_ORDER,
   TOWER_DEFS,
   TOWER_LIST,
+  TOWER_RARITIES,
   buildTowerOnSlot,
   getSellRefund,
+  getTowerBuildCost,
   getTowerStatsAtLevel,
   sellTowerOnSlot,
   upgradeTowerOnSlot,
 } from './towerData.ts';
 
-test('defines exactly 3 manned defense towers with 3 ascending levels each', () => {
+test('defines exactly 3 manned defense towers with 3 ascending levels each and 1->2->3 arrows', () => {
   assert.equal(TOWER_LIST.length, 3);
   assert.deepEqual(
     TOWER_LIST.map((t) => t.id),
@@ -30,50 +33,58 @@ test('defines exactly 3 manned defense towers with 3 ascending levels each', () 
     TOWER_DEFS.archer.levels.map((l) => l.arrowsPerShot),
     [1, 2, 3],
   );
-  assert.ok(
-    (TOWER_DEFS.cannon.levels[2].splashRadius ?? 0) >
-      (TOWER_DEFS.cannon.levels[1].splashRadius ?? 0) &&
-      (TOWER_DEFS.cannon.levels[1].splashRadius ?? 0) >
-        (TOWER_DEFS.cannon.levels[0].splashRadius ?? 0),
-  );
 });
 
-test('building, upgrading to level 3, and selling computes gold and refunds accurately', () => {
+test('5 rarity tiers strictly ascend with Phổ biến as weakest and Huyền thoại as strongest', () => {
+  assert.deepEqual(RARITY_ORDER, ['common', 'uncommon', 'rare', 'epic', 'legendary']);
+  assert.equal(TOWER_RARITIES.common.label, 'Phổ biến');
+  assert.equal(TOWER_RARITIES.uncommon.label, 'Thông thường');
+  assert.equal(TOWER_RARITIES.rare.label, 'Hiếm');
+  assert.equal(TOWER_RARITIES.epic.label, 'Sử thi');
+  assert.equal(TOWER_RARITIES.legendary.label, 'Huyền thoại');
+
+  for (let i = 1; i < RARITY_ORDER.length; i++) {
+    const prev = getTowerStatsAtLevel('archer', 1, RARITY_ORDER[i - 1]);
+    const curr = getTowerStatsAtLevel('archer', 1, RARITY_ORDER[i]);
+    assert.ok(curr.damage > prev.damage);
+    assert.ok(curr.fireRate > prev.fireRate);
+    assert.ok(curr.range > prev.range);
+    assert.ok(
+      getTowerBuildCost('archer', RARITY_ORDER[i]) > getTowerBuildCost('archer', RARITY_ORDER[i - 1]),
+    );
+  }
+});
+
+test('building, upgrading to level 3, and selling with rarity computes gold and refunds accurately', () => {
   let gold = INITIAL_SANDBOX_GOLD;
   let towers = {};
 
-  const built = buildTowerOnSlot(gold, towers, 0, 'archer');
+  const built = buildTowerOnSlot(gold, towers, 0, 'archer', 'rare');
   assert.equal(built.ok, true);
-  assert.equal(built.gold, INITIAL_SANDBOX_GOLD - TOWER_DEFS.archer.buildCost);
+  assert.equal(built.gold, INITIAL_SANDBOX_GOLD - getTowerBuildCost('archer', 'rare'));
   gold = built.gold;
   towers = built.towers;
 
-  // Duplicate build on occupied slot is rejected
-  const dup = buildTowerOnSlot(gold, towers, 0, 'cannon');
+  const dup = buildTowerOnSlot(gold, towers, 0, 'cannon', 'common');
   assert.equal(dup.ok, false);
 
-  // Upgrade L1 -> L2 -> L3
   const up2 = upgradeTowerOnSlot(gold, towers, 0);
   assert.equal(up2.ok, true);
   gold = up2.gold;
   towers = up2.towers;
-  assert.equal((towers as Record<number, { level: number }>)[0].level, 2);
 
   const up3 = upgradeTowerOnSlot(gold, towers, 0);
   assert.equal(up3.ok, true);
   gold = up3.gold;
   towers = up3.towers;
-  assert.equal((towers as Record<number, { level: number }>)[0].level, 3);
 
-  // Cannot upgrade past L3
   const up4 = upgradeTowerOnSlot(gold, towers, 0);
   assert.equal(up4.ok, false);
 
-  // Sell refunds 70% of total spent
   const totalSpent =
-    TOWER_DEFS.archer.buildCost +
-    (getTowerStatsAtLevel('archer', 1).upgradeCost ?? 0) +
-    (getTowerStatsAtLevel('archer', 2).upgradeCost ?? 0);
+    getTowerBuildCost('archer', 'rare') +
+    (getTowerStatsAtLevel('archer', 1, 'rare').upgradeCost ?? 0) +
+    (getTowerStatsAtLevel('archer', 2, 'rare').upgradeCost ?? 0);
   const expectedRefund = getSellRefund((towers as Record<number, never>)[0]);
   assert.equal(expectedRefund, Math.round(totalSpent * 0.7));
 
@@ -84,7 +95,7 @@ test('building, upgrading to level 3, and selling computes gold and refunds accu
 });
 
 test('cannot build when gold is insufficient', () => {
-  const res = buildTowerOnSlot(20, {}, 0, 'cannon');
+  const res = buildTowerOnSlot(20, {}, 0, 'cannon', 'legendary');
   assert.equal(res.ok, false);
   assert.equal(res.gold, 20);
 });

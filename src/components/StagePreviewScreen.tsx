@@ -24,15 +24,19 @@ import {
 } from '../game/chapterMapData';
 import {
   INITIAL_SANDBOX_GOLD,
+  RARITY_ORDER,
   TOWER_DEFS,
   TOWER_LIST,
+  TOWER_RARITIES,
   buildTowerOnSlot,
   getSellRefund,
+  getTowerBuildCost,
   getTowerStatsAtLevel,
   getUpgradeCost,
   sellTowerOnSlot,
   upgradeTowerOnSlot,
   type BuiltTower,
+  type TowerRarityId,
   type TowerTypeId,
 } from '../game/towerData';
 import {
@@ -126,59 +130,44 @@ interface RoadPalette {
 
 const ROAD_PALETTES: Record<RoadThemeId, RoadPalette> = {
   dirt: {
-    shoulder: '#4f7e2d',
-    shadow: '#4b5a22',
-    border: '#8c6d42',
-    tint: '#e2bd84',
-    tintOpacity: 0.12,
-    centerBevel: '#f9ecc8',
-    seamColor: '#b78e52',
-    seamDash: '24 22',
-    bgFallback: '#4e9946',
+    shoulder: '#4f7e2d', shadow: '#4b5a22', border: '#8c6d42', tint: '#e2bd84',
+    tintOpacity: 0.12, centerBevel: '#f9ecc8', seamColor: '#b78e52', seamDash: '24 22', bgFallback: '#4e9946',
+  },
+  blossomPath: {
+    shoulder: '#4f8236', shadow: '#44592c', border: '#9c7c66', tint: '#f3dfd0',
+    tintOpacity: 0.34, centerBevel: '#fff5ec', seamColor: '#b8947e', seamDash: '20 22', bgFallback: '#589b49',
   },
   autumnDirt: {
-    shoulder: '#6c7424',
-    shadow: '#4d411c',
-    border: '#7a542d',
-    tint: '#e5b873',
-    tintOpacity: 0.24,
-    centerBevel: '#fae5ba',
-    seamColor: '#9c6c39',
-    seamDash: '24 22',
-    bgFallback: '#7e8632',
+    shoulder: '#6c7424', shadow: '#4d411c', border: '#7a542d', tint: '#e5b873',
+    tintOpacity: 0.24, centerBevel: '#fae5ba', seamColor: '#9c6c39', seamDash: '24 22', bgFallback: '#7e8632',
+  },
+  bambooStone: {
+    shoulder: '#3a6e41', shadow: '#2b4731', border: '#5c6b52', tint: '#cfd8be',
+    tintOpacity: 0.44, centerBevel: '#f0f4e6', seamColor: '#7f8c74', seamDash: '16 14', bgFallback: '#3c7a48',
   },
   riverSand: {
-    shoulder: '#32784f',
-    shadow: '#2b5239',
-    border: '#5f734b',
-    tint: '#f2e8cf',
-    tintOpacity: 0.34,
-    centerBevel: '#fcf8ea',
-    seamColor: '#9ea88b',
-    seamDash: '18 24',
-    bgFallback: '#2e8857',
+    shoulder: '#32784f', shadow: '#2b5239', border: '#5f734b', tint: '#f2e8cf',
+    tintOpacity: 0.34, centerBevel: '#fcf8ea', seamColor: '#9ea88b', seamDash: '18 24', bgFallback: '#2e8857',
+  },
+  coastSand: {
+    shoulder: '#3f8a64', shadow: '#355c4a', border: '#9e8b64', tint: '#f7ead0',
+    tintOpacity: 0.46, centerBevel: '#fffbf0', seamColor: '#b9a67c', seamDash: '22 22', bgFallback: '#3d9978',
+  },
+  sunsetDirt: {
+    shoulder: '#706825', shadow: '#4e3c1b', border: '#875731', tint: '#f0ba73',
+    tintOpacity: 0.28, centerBevel: '#fce3b8', seamColor: '#a66b3a', seamDash: '24 20', bgFallback: '#887430',
+  },
+  canyonSand: {
+    shoulder: '#9c6d39', shadow: '#634121', border: '#7d4d2a', tint: '#edd0a4',
+    tintOpacity: 0.32, centerBevel: '#faebd2', seamColor: '#a67444', seamDash: '20 22', bgFallback: '#a87642',
   },
   mossStone: {
-    shoulder: '#3a622a',
-    shadow: '#2f3d26',
-    border: '#4d5443',
-    tint: '#bcc0ab',
-    tintOpacity: 0.56,
-    centerBevel: '#e5e7d8',
-    seamColor: '#69705d',
-    seamDash: '14 10',
-    bgFallback: '#3c682f',
+    shoulder: '#3a622a', shadow: '#2f3d26', border: '#4d5443', tint: '#bcc0ab',
+    tintOpacity: 0.56, centerBevel: '#e5e7d8', seamColor: '#69705d', seamDash: '14 10', bgFallback: '#3c682f',
   },
   highlandCobble: {
-    shoulder: '#5d6b2d',
-    shadow: '#47432a',
-    border: '#685b46',
-    tint: '#dfd1b4',
-    tintOpacity: 0.48,
-    centerBevel: '#f5ecd8',
-    seamColor: '#8d7d62',
-    seamDash: '16 10',
-    bgFallback: '#6b7b37',
+    shoulder: '#5d6b2d', shadow: '#47432a', border: '#685b46', tint: '#dfd1b4',
+    tintOpacity: 0.48, centerBevel: '#f5ecd8', seamColor: '#8d7d62', seamDash: '16 10', bgFallback: '#6b7b37',
   },
 };
 
@@ -196,6 +185,7 @@ export function StagePreviewScreen({
   const info = useMemo(() => getStageByNumber(stage), [stage]);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [previewTypeId, setPreviewTypeId] = useState<TowerTypeId | null>(null);
+  const [selectedRarity, setSelectedRarity] = useState<TowerRarityId>('common');
   const [gold, setGold] = useState<number>(INITIAL_SANDBOX_GOLD);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
   const [isTestingFire, setIsTestingFire] = useState<boolean>(true);
@@ -309,7 +299,7 @@ export function StagePreviewScreen({
         const slot = slots[slotIdx];
         if (!tower || !slot) continue;
 
-        const stats = getTowerStatsAtLevel(tower.typeId, tower.level);
+        const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
         s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
 
         // Find farthest-along slime within elliptical firing range
@@ -521,27 +511,30 @@ export function StagePreviewScreen({
     if (!selectedSlot) return null;
     if (selectedTower) {
       const def = TOWER_DEFS[selectedTower.typeId];
-      const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level);
+      const rar = TOWER_RARITIES[selectedTower.rarity];
+      const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity);
       return {
         cx: selectedSlot.x,
         cy: selectedSlot.y,
         r: stats.range,
         fill: def.rangeFill,
-        stroke: def.rangeStroke,
+        stroke: selectedTower.rarity === 'common' ? def.rangeStroke : rar.borderColor,
       };
     }
     if (previewTypeId) {
       const def = TOWER_DEFS[previewTypeId];
+      const rar = TOWER_RARITIES[selectedRarity];
+      const previewStats = getTowerStatsAtLevel(previewTypeId, 1, selectedRarity);
       return {
         cx: selectedSlot.x,
         cy: selectedSlot.y,
-        r: def.levels[0].range,
+        r: previewStats.range,
         fill: def.rangeFill,
-        stroke: def.rangeStroke,
+        stroke: selectedRarity === 'common' ? def.rangeStroke : rar.borderColor,
       };
     }
     return null;
-  }, [selectedSlot, selectedTower, previewTypeId]);
+  }, [selectedSlot, selectedTower, previewTypeId, selectedRarity]);
 
   const handleShiftStage = (delta: number) => {
     const next = Math.max(1, Math.min(TOTAL_STAGES, stage + delta));
@@ -556,7 +549,7 @@ export function StagePreviewScreen({
 
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
-    const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId);
+    const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, selectedRarity);
     if (!res.ok) return;
     playHudClickSound(true, 'shield');
     setGold(res.gold);
@@ -938,24 +931,28 @@ export function StagePreviewScreen({
                   className="h-auto w-full select-none drop-shadow-[0_2px_3px_rgba(20,42,14,0.28)]"
                 />
 
-                {/* Standing Hand-Painted Base + Simple Animated Defender (FIXED size for L1, L2, L3) */}
+                {/* Standing Hand-Painted Base + Simple Painted Chibi Defender (FIXED size for L1, L2, L3 & all rarities) */}
                 {built ? (
                   <>
                     <span className="pointer-events-none absolute bottom-[14%] left-1/2 h-[175%] w-[108%] -translate-x-1/2">
                       <TowerUnit
                         typeId={built.typeId}
                         level={built.level}
+                        rarity={built.rarity}
                         facing={anim?.facing ?? 1}
                         aimAngleDeg={anim?.aimAngleDeg ?? -6}
                         shotPulse={anim?.shotPulse ?? 0}
                       />
                     </span>
 
-                    {/* Subtle level pips underneath the tower base */}
+                    {/* Compact rarity-tinted border + level stars underneath tower base */}
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-[1px] rounded-full border border-white/70 px-1 py-[1px]"
-                      style={{ backgroundColor: 'rgba(15, 32, 48, 0.88)' }}
+                      className="pointer-events-none absolute -bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-[1px] rounded-full border px-1 py-[1px]"
+                      style={{
+                        backgroundColor: 'rgba(15, 32, 48, 0.90)',
+                        borderColor: TOWER_RARITIES[built.rarity].borderColor,
+                      }}
                     >
                       {[1, 2, 3].map((lvl) => (
                         <Star
@@ -1163,82 +1160,134 @@ export function StagePreviewScreen({
       >
         {selectedSlotIdx !== null && !selectedTower ? (
           <div
-            className="pointer-events-auto flex max-w-[96vw] items-center gap-1.5 rounded-2xl border border-white/35 px-2.5 py-1.5 shadow-xl sm:gap-2.5 sm:px-3.5 sm:py-2"
-            style={{ backgroundColor: 'rgba(13, 29, 46, 0.94)' }}
+            className="pointer-events-auto flex max-w-[97vw] flex-col items-center gap-1 rounded-2xl border border-white/30 px-2 py-1.5 shadow-xl sm:gap-1.5 sm:px-3 sm:py-2"
+            style={{ backgroundColor: 'rgba(13, 29, 46, 0.95)' }}
           >
-            {TOWER_LIST.map((def) => {
-              const affordable = gold >= def.buildCost;
-              const isPreviewing = previewTypeId === def.id;
-              return (
-                <button
-                  key={def.id}
-                  type="button"
-                  disabled={!affordable}
-                  onMouseEnter={() => setPreviewTypeId(def.id)}
-                  onMouseLeave={() => setPreviewTypeId(null)}
-                  onFocus={() => setPreviewTypeId(def.id)}
-                  onClick={() => handleBuild(def.id)}
-                  aria-label={`Dựng ${def.name} giá ${def.buildCost} vàng`}
-                  className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-1 text-left transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-3 sm:py-1.5 ${
-                    isPreviewing ? 'border-amber-300 ring-1 ring-amber-300' : 'border-white/20 hover:border-amber-200'
-                  }`}
-                  style={{
-                    backgroundColor: isPreviewing
-                      ? 'rgba(251, 191, 36, 0.20)'
-                      : 'rgba(255, 255, 255, 0.10)',
-                  }}
-                >
-                  <span className="mt-1 h-10 w-8 shrink-0 sm:h-12 sm:w-9">
-                    <TowerUnit typeId={def.id} level={1} compact />
-                  </span>
-                  <div className="flex flex-col leading-tight">
-                    <span className="whitespace-nowrap text-[10px] font-bold text-white sm:text-xs">
-                      {def.name}
-                    </span>
-                    <span className="hidden whitespace-nowrap text-[9px] text-white/75 md:inline">
-                      {def.role}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 font-mono text-[9.5px] font-bold text-amber-300 sm:text-[10.5px]">
-                      <Coins className="h-2.5 w-2.5" aria-hidden="true" />
-                      {def.buildCost}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+            {/* 5-Tier Rarity Selector (Phổ biến weakest -> Huyền thoại strongest) */}
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {RARITY_ORDER.map((rid) => {
+                const r = TOWER_RARITIES[rid];
+                const active = selectedRarity === rid;
+                return (
+                  <button
+                    key={rid}
+                    type="button"
+                    onClick={() => {
+                      playHudClickSound(true, 'soft');
+                      setSelectedRarity(rid);
+                    }}
+                    className={`cursor-pointer whitespace-nowrap rounded-full border px-2 py-[2px] text-[9px] font-bold transition-transform active:scale-95 sm:px-2.5 sm:text-[10.5px] ${
+                      active ? 'scale-[1.04] shadow-sm' : 'opacity-72 hover:opacity-100'
+                    }`}
+                    style={{
+                      color: active ? '#0f172a' : r.color,
+                      backgroundColor: active ? r.color : 'rgba(255,255,255,0.06)',
+                      borderColor: r.borderColor,
+                    }}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedSlotIdx(null);
-                setPreviewTypeId(null);
-              }}
-              aria-label="Đóng bảng dựng tháp"
-              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/30 text-white hover:brightness-125"
-              style={{ backgroundColor: 'rgba(255, 255, 255, 0.12)' }}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            {/* 3 Tower Buttons priced for selected rarity */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
+              {TOWER_LIST.map((def) => {
+                const cost = getTowerBuildCost(def.id, selectedRarity);
+                const r = TOWER_RARITIES[selectedRarity];
+                const stats1 = getTowerStatsAtLevel(def.id, 1, selectedRarity);
+                const affordable = gold >= cost;
+                const isPreviewing = previewTypeId === def.id;
+                return (
+                  <button
+                    key={def.id}
+                    type="button"
+                    disabled={!affordable}
+                    onMouseEnter={() => setPreviewTypeId(def.id)}
+                    onMouseLeave={() => setPreviewTypeId(null)}
+                    onFocus={() => setPreviewTypeId(def.id)}
+                    onClick={() => handleBuild(def.id)}
+                    aria-label={`Dựng ${def.name} ${r.label} giá ${cost} vàng`}
+                    className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-1 text-left transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-3 sm:py-1.5 ${
+                      isPreviewing ? 'ring-1' : ''
+                    }`}
+                    style={{
+                      backgroundColor: isPreviewing ? r.bgTint : 'rgba(255, 255, 255, 0.08)',
+                      borderColor: isPreviewing ? r.color : r.borderColor,
+                    }}
+                  >
+                    <span className="mt-1 h-9 w-7 shrink-0 sm:h-11 sm:w-8">
+                      <TowerUnit typeId={def.id} level={1} rarity={selectedRarity} compact />
+                    </span>
+                    <div className="flex flex-col leading-tight">
+                      <span className="whitespace-nowrap text-[10px] font-bold text-white sm:text-xs">
+                        {def.name}
+                      </span>
+                      <span className="hidden whitespace-nowrap text-[9px] text-white/75 md:inline">
+                        ST {stats1.damage} · {def.role}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 font-mono text-[9.5px] font-bold text-amber-300 sm:text-[10.5px]">
+                        <Coins className="h-2.5 w-2.5" aria-hidden="true" />
+                        {cost}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSlotIdx(null);
+                  setPreviewTypeId(null);
+                }}
+                aria-label="Đóng bảng dựng tháp"
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/30 text-white hover:brightness-125"
+                style={{ backgroundColor: 'rgba(255, 255, 255, 0.12)' }}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         ) : selectedSlotIdx !== null && selectedTower ? (
           (() => {
             const def = TOWER_DEFS[selectedTower.typeId];
-            const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level);
+            const rar = TOWER_RARITIES[selectedTower.rarity];
+            const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity);
             const upgradeCost = getUpgradeCost(selectedTower);
             const refund = getSellRefund(selectedTower);
             const canUpgrade = upgradeCost !== null && gold >= upgradeCost;
 
             return (
               <div
-                className="pointer-events-auto flex max-w-[96vw] items-center gap-2 rounded-2xl border border-white/35 px-3 py-1.5 text-white shadow-xl sm:gap-3 sm:px-4 sm:py-2"
-                style={{ backgroundColor: 'rgba(13, 29, 46, 0.94)' }}
+                className="pointer-events-auto flex max-w-[96vw] items-center gap-2 rounded-2xl border px-3 py-1.5 text-white shadow-xl sm:gap-3 sm:px-4 sm:py-2"
+                style={{
+                  backgroundColor: 'rgba(13, 29, 46, 0.95)',
+                  borderColor: rar.borderColor,
+                }}
               >
                 <span className="mt-1 h-10 w-8 shrink-0 sm:h-12 sm:w-9">
-                  <TowerUnit typeId={selectedTower.typeId} level={selectedTower.level} compact />
+                  <TowerUnit
+                    typeId={selectedTower.typeId}
+                    level={selectedTower.level}
+                    rarity={selectedTower.rarity}
+                    compact
+                  />
                 </span>
                 <div className="flex flex-col leading-tight">
-                  <span className="whitespace-nowrap text-[11px] font-extrabold text-amber-300 sm:text-xs">
-                    {def.name} · Cấp {selectedTower.level}/3
+                  <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-extrabold text-white sm:text-xs">
+                    <span>{def.name} · Cấp {selectedTower.level}/3</span>
+                    <span
+                      className="rounded-full border px-1.5 py-[1px] text-[8.5px] font-bold sm:text-[9.5px]"
+                      style={{
+                        color: rar.color,
+                        backgroundColor: rar.bgTint,
+                        borderColor: rar.borderColor,
+                      }}
+                    >
+                      {rar.label}
+                    </span>
                   </span>
                   <span className="whitespace-nowrap text-[9.5px] text-white/85 sm:text-[10.5px]">
                     ST {stats.damage} · Tầm {stats.range}
