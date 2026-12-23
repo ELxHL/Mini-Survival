@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpCircle,
   ChevronLeft,
   ChevronRight,
   Coins,
+  Pause,
+  Play,
   RotateCcw,
   Shield,
   Star,
@@ -33,8 +35,76 @@ import {
   type BuiltTower,
   type TowerTypeId,
 } from '../game/towerData';
+import {
+  getArcherSpreadAngles,
+  measurePolyline,
+  offsetVectorByAngle,
+  samplePolylineAt,
+} from '../game/roadMotion';
 import { playHudClickSound } from '../hud/soundFx';
 import { AiPlate, AiPlateButton } from './AiPlate';
+import { TowerUnit } from './TowerUnit';
+
+interface TestSlime {
+  id: number;
+  progress: number;
+  hp: number;
+  maxHp: number;
+  speed: number; // progress per second
+  hitFlash: number; // 0..1
+  color: string;
+}
+
+interface ActiveProjectile {
+  id: number;
+  kind: TowerTypeId;
+  level: 1 | 2 | 3;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  x: number;
+  y: number;
+  angleDeg: number;
+  progress: number;
+  duration: number;
+  damage: number;
+  splashRadius: number;
+}
+
+interface BlastEffect {
+  id: number;
+  kind: 'explosion' | 'magic' | 'spark';
+  x: number;
+  y: number;
+  radius: number;
+  age: number;
+  duration: number;
+}
+
+interface DamagePop {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  age: number;
+  duration: number;
+}
+
+interface TowerAnimState {
+  facing: 1 | -1;
+  aimAngleDeg: number;
+  shotPulse: number;
+}
+
+interface SimFrameSnapshot {
+  slimes: TestSlime[];
+  projectiles: ActiveProjectile[];
+  blasts: BlastEffect[];
+  pops: DamagePop[];
+  towerAnims: Record<number, TowerAnimState>;
+}
 
 interface StagePreviewScreenProps {
   stage: number;
@@ -128,12 +198,319 @@ export function StagePreviewScreen({
   const [previewTypeId, setPreviewTypeId] = useState<TowerTypeId | null>(null);
   const [gold, setGold] = useState<number>(INITIAL_SANDBOX_GOLD);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
+  const [isTestingFire, setIsTestingFire] = useState<boolean>(true);
+  const [simSnap, setSimSnap] = useState<SimFrameSnapshot>({
+    slimes: [],
+    projectiles: [],
+    blasts: [],
+    pops: [],
+    towerAnims: {},
+  });
 
   const pathD = useMemo(() => buildSmoothSvgPath(info.pathPoints), [info.pathPoints]);
+  const roadMetrics = useMemo(() => measurePolyline(info.pathPoints), [info.pathPoints]);
   const spawn = info.pathPoints[0];
   const base = info.pathPoints[info.pathPoints.length - 1];
   const roadStyle = ROAD_PALETTES[info.roadTheme];
   const arenaBgUrl = GAME_ASSETS.bg[info.arenaBgKey];
+
+  // Mutable simulation state kept in refs for crisp 60fps animation without React churn
+  const towersRef = useRef<Record<number, BuiltTower>>(towers);
+  towersRef.current = towers;
+  const slotsRef = useRef(info.towerSlots);
+  slotsRef.current = info.towerSlots;
+  const metricsRef = useRef(roadMetrics);
+  metricsRef.current = roadMetrics;
+  const simRef = useRef<{
+    nextId: number;
+    slimes: TestSlime[];
+    projectiles: ActiveProjectile[];
+    blasts: BlastEffect[];
+    pops: DamagePop[];
+    cooldowns: Record<number, number>;
+    towerAnims: Record<number, TowerAnimState>;
+    spawnTimer: number;
+  }>({
+    nextId: 1,
+    slimes: [],
+    projectiles: [],
+    blasts: [],
+    pops: [],
+    cooldowns: {},
+    towerAnims: {},
+    spawnTimer: 0,
+  });
+
+  // Smooth preview combat loop (cute marching practice slimes + real aiming/firing animations)
+  useEffect(() => {
+    const builtAny = Object.keys(towers).length > 0;
+    if (!isTestingFire || !builtAny) {
+      setSimSnap((prev) =>
+        prev.slimes.length || prev.projectiles.length || prev.blasts.length || prev.pops.length
+          ? { slimes: [], projectiles: [], blasts: [], pops: [], towerAnims: {} }
+          : prev,
+      );
+      simRef.current.slimes = [];
+      simRef.current.projectiles = [];
+      simRef.current.blasts = [];
+      simRef.current.pops = [];
+      return;
+    }
+
+    // Seed 2 starter slimes right along the opening path so player sees immediate action
+    if (simRef.current.slimes.length === 0) {
+      const s = simRef.current;
+      s.slimes.push(
+        { id: s.nextId++, progress: 0.14, hp: 140, maxHp: 140, speed: 0.088, hitFlash: 0, color: '#e05763' },
+        { id: s.nextId++, progress: 0.34, hp: 140, maxHp: 140, speed: 0.088, hitFlash: 0, color: '#a855f7' },
+      );
+      s.spawnTimer = 1.6;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const s = simRef.current;
+      const metrics = metricsRef.current;
+
+      // Spawn lightweight practice slimes continuously (cap 4 on screen)
+      s.spawnTimer -= dt;
+      if (s.spawnTimer <= 0 && s.slimes.length < 4) {
+        const colors = ['#e05763', '#a855f7', '#38bdf8', '#f59e0b'];
+        const color = colors[s.nextId % colors.length];
+        s.slimes.push({
+          id: s.nextId++,
+          progress: 0.02,
+          hp: 150,
+          maxHp: 150,
+          speed: 0.084,
+          hitFlash: 0,
+          color,
+        });
+        s.spawnTimer = 1.9;
+      }
+
+      // Move slimes smoothly along road
+      for (const slime of s.slimes) {
+        slime.progress += slime.speed * dt;
+        slime.hitFlash = Math.max(0, slime.hitFlash - dt * 4.5);
+      }
+      s.slimes = s.slimes.filter((sl) => sl.progress < 0.99 && sl.hp > 0);
+
+      // Update tower cooldowns, aiming, and firing (1/2/3 arrows for archer!)
+      const activeTowers = towersRef.current;
+      const slots = slotsRef.current;
+      for (const key of Object.keys(activeTowers)) {
+        const slotIdx = Number(key);
+        const tower = activeTowers[slotIdx];
+        const slot = slots[slotIdx];
+        if (!tower || !slot) continue;
+
+        const stats = getTowerStatsAtLevel(tower.typeId, tower.level);
+        s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
+
+        // Find farthest-along slime within elliptical firing range
+        let bestSlime: TestSlime | null = null;
+        let bestPos = { x: 0, y: 0 };
+        for (const slime of s.slimes) {
+          const p = samplePolylineAt(metrics, slime.progress);
+          const nx = (p.x - slot.x) / stats.range;
+          const ny = (p.y - slot.y) / (stats.range * 0.72);
+          if (nx * nx + ny * ny <= 1.04) {
+            if (!bestSlime || slime.progress > bestSlime.progress) {
+              bestSlime = slime;
+              bestPos = p;
+            }
+          }
+        }
+
+        const prevAnim = s.towerAnims[slotIdx] ?? { facing: 1 as const, aimAngleDeg: -6, shotPulse: 0 };
+        if (bestSlime) {
+          const dx = bestPos.x - slot.x;
+          const dy = bestPos.y - (slot.y - 38);
+          const facing: 1 | -1 = dx >= 0 ? 1 : -1;
+          const rawAngle = (Math.atan2(dy, Math.abs(dx)) * 180) / Math.PI;
+          const nextAnim: TowerAnimState = {
+            facing,
+            aimAngleDeg: Math.max(-28, Math.min(28, rawAngle)),
+            shotPulse: prevAnim.shotPulse,
+          };
+
+          if (s.cooldowns[slotIdx] <= 0) {
+            nextAnim.shotPulse = prevAnim.shotPulse + 1;
+            s.cooldowns[slotIdx] = 1 / stats.fireRate;
+            const originX = slot.x + facing * 14;
+            const originY = slot.y - 42;
+
+            if (tower.typeId === 'archer') {
+              const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
+              const angles = getArcherSpreadAngles(count);
+              const baseDx = bestPos.x - originX;
+              const baseDy = bestPos.y - 10 - originY;
+              for (const deg of angles) {
+                const spread = offsetVectorByAngle(baseDx, baseDy, deg);
+                const tx = originX + spread.x;
+                const ty = originY + spread.y;
+                s.projectiles.push({
+                  id: s.nextId++,
+                  kind: 'archer',
+                  level: tower.level,
+                  startX: originX,
+                  startY: originY,
+                  targetX: tx,
+                  targetY: ty,
+                  x: originX,
+                  y: originY,
+                  angleDeg: (Math.atan2(ty - originY, tx - originX) * 180) / Math.PI,
+                  progress: 0,
+                  duration: 0.25,
+                  damage: stats.damage,
+                  splashRadius: 0,
+                });
+              }
+            } else if (tower.typeId === 'cannon') {
+              s.projectiles.push({
+                id: s.nextId++,
+                kind: 'cannon',
+                level: tower.level,
+                startX: originX,
+                startY: originY - 6,
+                targetX: bestPos.x,
+                targetY: bestPos.y - 6,
+                x: originX,
+                y: originY - 6,
+                angleDeg: 0,
+                progress: 0,
+                duration: 0.44,
+                damage: stats.damage,
+                splashRadius: stats.splashRadius ?? 52,
+              });
+            } else {
+              s.projectiles.push({
+                id: s.nextId++,
+                kind: 'mage',
+                level: tower.level,
+                startX: originX,
+                startY: originY - 14,
+                targetX: bestPos.x,
+                targetY: bestPos.y - 10,
+                x: originX,
+                y: originY - 14,
+                angleDeg: (Math.atan2(bestPos.y - originY, bestPos.x - originX) * 180) / Math.PI,
+                progress: 0,
+                duration: 0.32,
+                damage: stats.damage,
+                splashRadius: 0,
+              });
+            }
+          }
+          s.towerAnims[slotIdx] = nextAnim;
+        }
+      }
+
+      // Advance projectiles & apply hits/explosions
+      const survivingProj: ActiveProjectile[] = [];
+      for (const p of s.projectiles) {
+        p.progress += dt / p.duration;
+        const arc = p.kind === 'cannon' ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 58 : 0;
+        const t = Math.min(1, p.progress);
+        const nx = p.startX + (p.targetX - p.startX) * t;
+        const ny = p.startY + (p.targetY - p.startY) * t + arc;
+        p.angleDeg = (Math.atan2(ny - p.y, nx - p.x) * 180) / Math.PI;
+        p.x = nx;
+        p.y = ny;
+
+        if (p.progress >= 1) {
+          if (p.kind === 'cannon') {
+            s.blasts.push({
+              id: s.nextId++,
+              kind: 'explosion',
+              x: p.targetX,
+              y: p.targetY,
+              radius: p.splashRadius,
+              age: 0,
+              duration: 0.34,
+            });
+            for (const sl of s.slimes) {
+              const sp = samplePolylineAt(metrics, sl.progress);
+              if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 18) {
+                sl.hp -= p.damage;
+                sl.hitFlash = 1;
+              }
+            }
+            s.pops.push({
+              id: s.nextId++,
+              x: p.targetX,
+              y: p.targetY - 22,
+              text: `-${p.damage}`,
+              color: '#fbbf24',
+              age: 0,
+              duration: 0.65,
+            });
+          } else {
+            s.blasts.push({
+              id: s.nextId++,
+              kind: p.kind === 'mage' ? 'magic' : 'spark',
+              x: p.targetX,
+              y: p.targetY,
+              radius: p.kind === 'mage' ? 24 + p.level * 5 : 12,
+              age: 0,
+              duration: p.kind === 'mage' ? 0.28 : 0.18,
+            });
+            // Hit closest slime near impact
+            let hitSlime: TestSlime | null = null;
+            let bestDist = 36;
+            for (const sl of s.slimes) {
+              const sp = samplePolylineAt(metrics, sl.progress);
+              const d = Math.hypot(sp.x - p.targetX, sp.y - p.targetY);
+              if (d < bestDist) {
+                bestDist = d;
+                hitSlime = sl;
+              }
+            }
+            if (hitSlime) {
+              hitSlime.hp -= p.damage;
+              hitSlime.hitFlash = 1;
+              s.pops.push({
+                id: s.nextId++,
+                x: p.targetX,
+                y: p.targetY - 18,
+                text: `-${p.damage}`,
+                color: p.kind === 'mage' ? '#7dd3fc' : '#ffffff',
+                age: 0,
+                duration: 0.56,
+              });
+            }
+          }
+        } else {
+          survivingProj.push(p);
+        }
+      }
+      s.projectiles = survivingProj;
+
+      for (const b of s.blasts) b.age += dt;
+      s.blasts = s.blasts.filter((b) => b.age < b.duration);
+
+      for (const pop of s.pops) pop.age += dt;
+      s.pops = s.pops.filter((pop) => pop.age < pop.duration);
+
+      setSimSnap({
+        slimes: s.slimes.map((x) => ({ ...x })),
+        projectiles: s.projectiles.map((x) => ({ ...x })),
+        blasts: s.blasts.map((x) => ({ ...x })),
+        pops: s.pops.map((x) => ({ ...x })),
+        towerAnims: { ...s.towerAnims },
+      });
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [isTestingFire, towers, stage]);
 
   const selectedSlot = selectedSlotIdx !== null ? info.towerSlots[selectedSlotIdx] : null;
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
@@ -212,6 +589,8 @@ export function StagePreviewScreen({
     setGold(INITIAL_SANDBOX_GOLD);
     setSelectedSlotIdx(null);
     setPreviewTypeId(null);
+    simRef.current.cooldowns = {};
+    simRef.current.towerAnims = {};
   };
 
   return (
@@ -309,16 +688,43 @@ export function StagePreviewScreen({
 
         <div className="pointer-events-auto flex items-center gap-1.5">
           {builtCount > 0 ? (
-            <button
-              type="button"
-              onClick={handleResetTowers}
-              aria-label="Dỡ tất cả tháp"
-              title="Dỡ tất cả tháp và trả vàng thử nghiệm"
-              className="flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-full border border-white/60 text-white shadow hover:brightness-125 sm:h-[34px] sm:w-[34px]"
-              style={{ backgroundColor: 'rgba(18, 38, 56, 0.85)' }}
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  playHudClickSound(true, 'soft');
+                  setIsTestingFire((v) => !v);
+                }}
+                aria-label={isTestingFire ? 'Tạm dừng bắn thử' : 'Chạy bắn thử'}
+                title={isTestingFire ? 'Tạm dừng hoạt ảnh bắn thử' : 'Chạy hoạt ảnh bắn thử'}
+                className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-full border border-white/60 px-2.5 text-[10px] font-bold text-white shadow hover:brightness-125 sm:h-[34px] sm:px-3 sm:text-xs"
+                style={{
+                  backgroundColor: isTestingFire
+                    ? 'rgba(22, 101, 52, 0.90)'
+                    : 'rgba(18, 38, 56, 0.85)',
+                }}
+              >
+                {isTestingFire ? (
+                  <Pause className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span className="hidden whitespace-nowrap sm:inline">
+                  {isTestingFire ? 'Đang bắn thử' : 'Bắn thử'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetTowers}
+                aria-label="Dỡ tất cả tháp"
+                title="Dỡ tất cả tháp và trả vàng thử nghiệm"
+                className="flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-full border border-white/60 text-white shadow hover:brightness-125 sm:h-[34px] sm:w-[34px]"
+                style={{ backgroundColor: 'rgba(18, 38, 56, 0.85)' }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
           ) : null}
 
           <AiPlate
@@ -480,13 +886,13 @@ export function StagePreviewScreen({
             })}
           </div>
 
-          {/* Interactive Tower Plots & Built Defense Towers */}
+          {/* Interactive Tower Plots & Built Defense Towers (FIXED size across L1->L2->L3) */}
           {info.towerSlots.map((slot, idx) => {
             const leftPct = (slot.x / ARENA_WIDTH) * 100;
             const topPct = (slot.y / ARENA_HEIGHT) * 100;
             const isSelected = selectedSlotIdx === idx;
             const built = towers[idx] ?? null;
-            const tierScale = built ? 1 + (built.level - 1) * 0.08 : 1;
+            const anim = simSnap.towerAnims[idx];
 
             return (
               <button
@@ -532,24 +938,18 @@ export function StagePreviewScreen({
                   className="h-auto w-full select-none drop-shadow-[0_2px_3px_rgba(20,42,14,0.28)]"
                 />
 
-                {/* Standing Defense Tower sprite anchored neatly on top of the pad */}
+                {/* Standing Hand-Painted Base + Simple Animated Defender (FIXED size for L1, L2, L3) */}
                 {built ? (
                   <>
-                    <img
-                      src={GAME_ASSETS.towers[built.typeId]}
-                      alt={`${TOWER_DEFS[built.typeId].name} cấp ${built.level}`}
-                      draggable={false}
-                      decoding="async"
-                      style={{
-                        transform: `translateX(-50%) scale(${tierScale})`,
-                        transformOrigin: 'bottom center',
-                        filter:
-                          built.level === 3
-                            ? 'drop-shadow(0 0 8px rgba(251, 191, 36, 0.72)) drop-shadow(0 4px 5px rgba(18, 32, 16, 0.42))'
-                            : 'drop-shadow(0 4px 5px rgba(18, 32, 16, 0.40))',
-                      }}
-                      className="pointer-events-none absolute bottom-[14%] left-1/2 w-[98%] max-w-none select-none object-contain transition-transform duration-200"
-                    />
+                    <span className="pointer-events-none absolute bottom-[14%] left-1/2 h-[175%] w-[108%] -translate-x-1/2">
+                      <TowerUnit
+                        typeId={built.typeId}
+                        level={built.level}
+                        facing={anim?.facing ?? 1}
+                        aimAngleDeg={anim?.aimAngleDeg ?? -6}
+                        shotPulse={anim?.shotPulse ?? 0}
+                      />
+                    </span>
 
                     {/* Subtle level pips underneath the tower base */}
                     <span
@@ -573,6 +973,132 @@ export function StagePreviewScreen({
               </button>
             );
           })}
+
+          {/* Live Animation Overlay: Cute Practice Slimes, 1/2/3 Arrows, Cannonballs, Magic Bolts & Damage Pops */}
+          {simSnap.slimes.length > 0 ||
+          simSnap.projectiles.length > 0 ||
+          simSnap.blasts.length > 0 ||
+          simSnap.pops.length > 0 ? (
+            <svg
+              viewBox={`0 0 ${ARENA_WIDTH} ${ARENA_HEIGHT}`}
+              className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+              style={{ zIndex: 960 }}
+              aria-hidden="true"
+            >
+              {/* Practice Slimes marching along curved road */}
+              {simSnap.slimes.map((sl) => {
+                const p = samplePolylineAt(roadMetrics, sl.progress);
+                const hpPct = Math.max(0, Math.min(1, sl.hp / sl.maxHp));
+                return (
+                  <g key={sl.id} transform={`translate(${p.x}, ${p.y})`}>
+                    <ellipse cx="0" cy="4" rx="14" ry="5.5" fill="rgba(22, 38, 16, 0.30)" />
+                    <g className="td-anim-slime">
+                      <path
+                        d="M-14,2 Q-15,-18 0,-19 Q15,-18 14,2 Q0,8 -14,2 Z"
+                        fill={sl.hitFlash > 0.25 ? '#ffffff' : sl.color}
+                        stroke="#241822"
+                        strokeWidth="2.8"
+                        strokeLinejoin="round"
+                      />
+                      <circle cx="-4.5" cy="-6" r="2.2" fill="#1b141a" />
+                      <circle cx="5" cy="-6" r="2.2" fill="#1b141a" />
+                    </g>
+                    {/* Tiny crisp HP bar */}
+                    <rect x="-15" y="-29" width="30" height="4.5" rx="2" fill="rgba(15, 23, 42, 0.78)" />
+                    <rect
+                      x="-14"
+                      y="-28"
+                      width={28 * hpPct}
+                      height="2.5"
+                      rx="1.2"
+                      fill={hpPct > 0.45 ? '#4ade80' : '#f87171'}
+                    />
+                  </g>
+                );
+              })}
+
+              {/* Projectiles */}
+              {simSnap.projectiles.map((pr) =>
+                pr.kind === 'archer' ? (
+                  <g
+                    key={pr.id}
+                    transform={`translate(${pr.x}, ${pr.y}) rotate(${pr.angleDeg})`}
+                  >
+                    <line x1="-18" y1="0" x2="8" y2="0" stroke="rgba(255,255,255,0.45)" strokeWidth="2" />
+                    <line x1="-10" y1="0" x2="9" y2="0" stroke="#4f2f16" strokeWidth="2.8" strokeLinecap="round" />
+                    <polygon points="14,0 6,-4 6,4" fill="#eef2f6" stroke="#1f2937" strokeWidth="1.2" />
+                    <polygon points="-10,0 -15,-3.5 -12,0 -15,3.5" fill="#e53e3e" />
+                  </g>
+                ) : pr.kind === 'cannon' ? (
+                  <g key={pr.id} transform={`translate(${pr.x}, ${pr.y})`}>
+                    <circle r="7.5" fill="#2d343b" stroke="#111315" strokeWidth="2" />
+                    <circle cx="-2.2" cy="-2.2" r="2.1" fill="#8b95a1" />
+                  </g>
+                ) : (
+                  <g key={pr.id} transform={`translate(${pr.x}, ${pr.y})`}>
+                    <circle r={6 + pr.level * 1.5} fill="#38bdf8" opacity="0.45" />
+                    <circle r={3.8 + pr.level * 0.9} fill="#e0f2fe" stroke="#2563eb" strokeWidth="2" />
+                  </g>
+                ),
+              )}
+
+              {/* Impact explosions, magic bursts & arrow sparks */}
+              {simSnap.blasts.map((b) => {
+                const t = Math.min(1, b.age / b.duration);
+                const r = b.radius * (0.35 + t * 0.85);
+                const opacity = Math.max(0, 1 - t);
+                if (b.kind === 'explosion') {
+                  return (
+                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={opacity}>
+                      <circle r={r} fill="#fb923c" opacity="0.48" />
+                      <circle r={r * 0.65} fill="none" stroke="#fef08a" strokeWidth="4" />
+                      <circle r={r * 0.38} fill="#fff7ed" />
+                    </g>
+                  );
+                }
+                if (b.kind === 'magic') {
+                  return (
+                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={opacity}>
+                      <circle r={r} fill="none" stroke="#38bdf8" strokeWidth="3.5" />
+                      <circle r={r * 0.5} fill="#bae6fd" opacity="0.65" />
+                    </g>
+                  );
+                }
+                return (
+                  <circle
+                    key={b.id}
+                    cx={b.x}
+                    cy={b.y}
+                    r={r}
+                    fill="#fef08a"
+                    opacity={opacity}
+                  />
+                );
+              })}
+
+              {/* Crisp floating damage pops */}
+              {simSnap.pops.map((pop) => {
+                const t = Math.min(1, pop.age / pop.duration);
+                return (
+                  <text
+                    key={pop.id}
+                    x={pop.x}
+                    y={pop.y - t * 24}
+                    textAnchor="middle"
+                    fontSize="15"
+                    fontWeight="800"
+                    fill={pop.color}
+                    stroke="#0f172a"
+                    strokeWidth="3.2"
+                    paintOrder="stroke"
+                    opacity={Math.max(0, 1 - t * 0.9)}
+                  >
+                    {pop.text}
+                  </text>
+                );
+              })}
+            </svg>
+          ) : null}
 
           {/* Clean, Iconic Cedar-Timber Spawn Gate */}
           <div
@@ -662,12 +1188,9 @@ export function StagePreviewScreen({
                       : 'rgba(255, 255, 255, 0.10)',
                   }}
                 >
-                  <img
-                    src={GAME_ASSETS.towers[def.id]}
-                    alt={def.name}
-                    draggable={false}
-                    className="h-10 w-7 shrink-0 object-contain sm:h-14 sm:w-9"
-                  />
+                  <span className="mt-1 h-10 w-8 shrink-0 sm:h-12 sm:w-9">
+                    <TowerUnit typeId={def.id} level={1} compact />
+                  </span>
                   <div className="flex flex-col leading-tight">
                     <span className="whitespace-nowrap text-[10px] font-bold text-white sm:text-xs">
                       {def.name}
@@ -710,18 +1233,18 @@ export function StagePreviewScreen({
                 className="pointer-events-auto flex max-w-[96vw] items-center gap-2 rounded-2xl border border-white/35 px-3 py-1.5 text-white shadow-xl sm:gap-3 sm:px-4 sm:py-2"
                 style={{ backgroundColor: 'rgba(13, 29, 46, 0.94)' }}
               >
-                <img
-                  src={GAME_ASSETS.towers[selectedTower.typeId]}
-                  alt={def.name}
-                  draggable={false}
-                  className="h-10 w-8 shrink-0 object-contain sm:h-14 sm:w-9"
-                />
+                <span className="mt-1 h-10 w-8 shrink-0 sm:h-12 sm:w-9">
+                  <TowerUnit typeId={selectedTower.typeId} level={selectedTower.level} compact />
+                </span>
                 <div className="flex flex-col leading-tight">
                   <span className="whitespace-nowrap text-[11px] font-extrabold text-amber-300 sm:text-xs">
                     {def.name} · Cấp {selectedTower.level}/3
                   </span>
                   <span className="whitespace-nowrap text-[9.5px] text-white/85 sm:text-[10.5px]">
-                    Sát thương {stats.damage} · Tầm {stats.range} · Tốc độ {stats.fireRate}/s
+                    ST {stats.damage} · Tầm {stats.range}
+                    {stats.arrowsPerShot ? ` · ${stats.arrowsPerShot} mũi tên` : ''}
+                    {stats.splashRadius ? ` · Nổ ${stats.splashRadius}` : ''}
+                    {` · ${stats.fireRate}/s`}
                   </span>
                 </div>
 

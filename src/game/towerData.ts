@@ -10,6 +10,8 @@ export interface TowerLevelStats {
   range: number; // arena coordinates (1200x560)
   fireRate: number; // shots per second
   upgradeCost: number | null; // null at max level (3)
+  arrowsPerShot?: 1 | 2 | 3; // archer multi-arrow volley count
+  splashRadius?: number; // cannon explosion radius
 }
 
 export interface TowerDef {
@@ -37,43 +39,43 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
   archer: {
     id: 'archer',
     name: 'Tháp Cung',
-    role: 'Cung thủ · Bắn nhanh',
+    role: 'Bắn 1→3 mũi tên',
     buildCost: 70,
     accentColor: '#c94c38',
     rangeFill: 'rgba(239, 108, 72, 0.14)',
     rangeStroke: 'rgba(217, 79, 52, 0.78)',
     levels: [
-      { level: 1, damage: 16, range: 175, fireRate: 1.6, upgradeCost: 90 },
-      { level: 2, damage: 26, range: 198, fireRate: 1.9, upgradeCost: 130 },
-      { level: 3, damage: 40, range: 222, fireRate: 2.2, upgradeCost: null },
+      { level: 1, damage: 16, range: 175, fireRate: 1.45, arrowsPerShot: 1, upgradeCost: 90 },
+      { level: 2, damage: 24, range: 192, fireRate: 1.65, arrowsPerShot: 2, upgradeCost: 130 },
+      { level: 3, damage: 34, range: 210, fireRate: 1.85, arrowsPerShot: 3, upgradeCost: null },
     ],
   },
   cannon: {
     id: 'cannon',
     name: 'Tháp Pháo',
-    role: 'Pháo thủ · Sát thương lan',
+    role: 'Pháo · Sát thương lan',
     buildCost: 110,
     accentColor: '#c98a2e',
     rangeFill: 'rgba(245, 179, 66, 0.15)',
     rangeStroke: 'rgba(217, 140, 32, 0.80)',
     levels: [
-      { level: 1, damage: 36, range: 150, fireRate: 0.65, upgradeCost: 120 },
-      { level: 2, damage: 58, range: 168, fireRate: 0.75, upgradeCost: 170 },
-      { level: 3, damage: 88, range: 186, fireRate: 0.88, upgradeCost: null },
+      { level: 1, damage: 38, range: 152, fireRate: 0.68, splashRadius: 52, upgradeCost: 120 },
+      { level: 2, damage: 64, range: 168, fireRate: 0.78, splashRadius: 64, upgradeCost: 170 },
+      { level: 3, damage: 98, range: 184, fireRate: 0.9, splashRadius: 78, upgradeCost: null },
     ],
   },
   mage: {
     id: 'mage',
     name: 'Tháp Phép',
-    role: 'Pháp sư · Xuyên giáp',
+    role: 'Phép · Xuyên giáp',
     buildCost: 100,
     accentColor: '#5c6bc0',
     rangeFill: 'rgba(105, 128, 255, 0.16)',
     rangeStroke: 'rgba(84, 105, 224, 0.82)',
     levels: [
-      { level: 1, damage: 28, range: 165, fireRate: 1.0, upgradeCost: 110 },
-      { level: 2, damage: 46, range: 185, fireRate: 1.15, upgradeCost: 155 },
-      { level: 3, damage: 72, range: 205, fireRate: 1.35, upgradeCost: null },
+      { level: 1, damage: 30, range: 165, fireRate: 1.0, upgradeCost: 110 },
+      { level: 2, damage: 52, range: 182, fireRate: 1.15, upgradeCost: 155 },
+      { level: 3, damage: 82, range: 200, fireRate: 1.32, upgradeCost: null },
     ],
   },
 };

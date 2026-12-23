@@ -96,6 +96,86 @@ input[type="range"].studio-slider::-moz-range-thumb {
   border-radius: 999px;
 }
 
+/* Smooth tower & defender idle/attack animations (GPU transform/opacity only) */
+@keyframes td-idle-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.4px); }
+}
+
+@keyframes td-flag-wave {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(-5deg) scaleX(0.92); }
+}
+
+@keyframes td-torch-flicker {
+  0%, 100% { transform: scaleY(1) scaleX(1); opacity: 0.96; }
+  50% { transform: scaleY(1.22) scaleX(0.9); opacity: 1; }
+}
+
+@keyframes td-orb-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3.2px) scale(1.08); }
+}
+
+@keyframes td-star-twinkle {
+  0%, 100% { transform: scale(0.8) rotate(0deg); opacity: 0.72; }
+  50% { transform: scale(1.18) rotate(18deg); opacity: 1; }
+}
+
+@keyframes td-recoil-left {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes td-float-up {
+  0% { transform: translate(-50%, 0) scale(0.92); opacity: 1; }
+  100% { transform: translate(-50%, -26px) scale(1.06); opacity: 0; }
+}
+
+@keyframes td-slime-hop {
+  0%, 100% { transform: translateY(0) scale(1.05, 0.95); }
+  50% { transform: translateY(-5px) scale(0.95, 1.06); }
+}
+
+.td-anim-bob {
+  animation: td-idle-bob 2.2s ease-in-out infinite;
+}
+
+.td-anim-flag {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: td-flag-wave 1.15s ease-in-out infinite;
+}
+
+.td-anim-flame {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: td-torch-flicker 0.34s ease-in-out infinite;
+}
+
+.td-anim-orb {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: td-orb-bob 1.9s ease-in-out infinite;
+}
+
+.td-anim-twinkle {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: td-star-twinkle 1.4s ease-in-out infinite;
+}
+
+.td-anim-recoil {
+  animation: td-recoil-left 180ms ease-out;
+}
+
+.td-anim-slime {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: td-slime-hop 0.56s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

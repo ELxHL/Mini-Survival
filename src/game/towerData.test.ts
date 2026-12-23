@@ -26,6 +26,16 @@ test('defines exactly 3 manned defense towers with 3 ascending levels each', () 
     assert.ok(def.levels[2].range > def.levels[1].range);
     assert.equal(def.levels[2].upgradeCost, null);
   }
+  assert.deepEqual(
+    TOWER_DEFS.archer.levels.map((l) => l.arrowsPerShot),
+    [1, 2, 3],
+  );
+  assert.ok(
+    (TOWER_DEFS.cannon.levels[2].splashRadius ?? 0) >
+      (TOWER_DEFS.cannon.levels[1].splashRadius ?? 0) &&
+      (TOWER_DEFS.cannon.levels[1].splashRadius ?? 0) >
+        (TOWER_DEFS.cannon.levels[0].splashRadius ?? 0),
+  );
 });
 
 test('building, upgrading to level 3, and selling computes gold and refunds accurately', () => {
