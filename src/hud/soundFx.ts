@@ -50,12 +50,42 @@ export function playHudClickSound(enabled: boolean, variant: 'soft' | 'shield' =
  */
 export function playGeoBowSound(
   enabled: boolean,
-  event: 'twang' | 'hit' | 'kill' | 'upgrade' | 'build' | 'leak',
+  event: 'twang' | 'hit' | 'kill' | 'upgrade' | 'build' | 'leak' | 'boom' | 'cast',
 ): void {
   if (!enabled) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;
+
+  if (event === 'boom') {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.19);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+    return;
+  }
+
+  if (event === 'cast') {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+    return;
+  }
 
   if (event === 'twang') {
     const osc = ctx.createOscillator();

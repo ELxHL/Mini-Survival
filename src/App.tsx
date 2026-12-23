@@ -6,17 +6,17 @@ import { playHudClickSound } from './hud/soundFx';
 import { SnowfallCanvas } from './hud/components/SnowfallCanvas';
 import { ChapterMapScreen } from './components/ChapterMapScreen';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
-import { SvgArcherShowcase } from './components/SvgArcherShowcase';
+import { SvgTrioShowcase } from './components/SvgTrioShowcase';
 import { AiPlate } from './components/AiPlate';
 
-type AppView = 'svg-archer' | 'lobby' | 'chapter-map' | 'stage-preview';
+type AppView = 'svg-trio' | 'lobby' | 'chapter-map' | 'stage-preview';
 
 /**
  * Pure Horizontal Winter Tower Defense UI/HUD Button Kit + 50-Stage Non-Snowy Chapter Map.
  * All UI visuals load as lightweight cached external WebP files (zero base64 JS bloat).
  */
 export default function App() {
-  const [view, setView] = useState<AppView>('svg-archer');
+  const [view, setView] = useState<AppView>('svg-trio');
   const [selectedStage, setSelectedStage] = useState<number>(1);
   const [activeId, setActiveId] = useState<AiHudButton['id'] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -58,9 +58,9 @@ export default function App() {
     [showToast],
   );
 
-  if (view === 'svg-archer') {
+  if (view === 'svg-trio') {
     return (
-      <SvgArcherShowcase
+      <SvgTrioShowcase
         onOpenLegacyMap={() => setView('chapter-map')}
       />
     );
