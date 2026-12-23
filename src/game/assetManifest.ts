@@ -33,6 +33,12 @@ export const GAME_ASSETS = {
     castleBase: './assets/game/arena/castle-base.webp',
     roadTexture: './assets/game/arena/road-texture.webp',
   },
+  towers: {
+    archer: './assets/game/towers/tower-archer.webp',
+    cannon: './assets/game/towers/tower-cannon.webp',
+    mage: './assets/game/towers/tower-mage.webp',
+    frost: './assets/game/towers/tower-frost.webp',
+  },
   props: {
     treeOak: './assets/game/props/tree-oak.webp',
     treeBlossom: './assets/game/props/tree-blossom.webp',
@@ -132,6 +138,7 @@ export const ARENA_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.arenaRuins,
   GAME_ASSETS.bg.arenaHighland,
   ...Object.values(GAME_ASSETS.arena),
+  ...Object.values(GAME_ASSETS.towers),
   ...Object.values(GAME_ASSETS.props),
 ];
 

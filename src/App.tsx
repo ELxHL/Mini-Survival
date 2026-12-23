@@ -125,10 +125,10 @@ export default function App() {
         </div>
       ) : null}
 
-      {/* Strictly HORIZONTAL HUD Button Row — nothing else on screen */}
+      {/* Strictly HORIZONTAL HUD Button Row — balanced compact sizing */}
       <nav
         aria-label="Thanh nút giao diện thủ thành mùa đông"
-        className="relative z-20 mx-auto flex w-full max-w-[1160px] flex-row flex-nowrap items-end justify-center gap-[clamp(6px,2vw,26px)] px-3 pb-[clamp(8px,4.5vh,44px)]"
+        className="relative z-20 mx-auto flex w-full max-w-[920px] flex-row flex-nowrap items-end justify-center gap-[clamp(6px,1.5vw,20px)] px-3 pb-[clamp(8px,3.2vh,26px)]"
       >
         {AI_HUD_BUTTONS.map((btn) => {
           const isShield = btn.variant === 'shield';
@@ -138,7 +138,7 @@ export default function App() {
             <div
               key={btn.id}
               className={`group relative flex shrink-0 flex-col items-center ${
-                isShield ? 'mr-[clamp(2px,1.2vw,16px)]' : ''
+                isShield ? 'mr-[clamp(2px,0.8vw,10px)]' : ''
               }`}
             >
               {/* Discreet corner download action shown on hover/focus */}
@@ -147,10 +147,10 @@ export default function App() {
                 onClick={() => handleDownload(btn)}
                 aria-label={`Tải WebP ${btn.label}`}
                 title={`Tải ${btn.filename}`}
-                className="absolute -top-1 -right-1 z-30 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-[#152236] text-[#152236] opacity-0 shadow-md transition-opacity duration-150 hover:bg-amber-100 focus-visible:opacity-100 group-hover:opacity-100"
+                className="absolute -top-1 -right-1 z-30 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border-2 border-[#152236] text-[#152236] opacity-0 shadow-md transition-opacity duration-150 hover:bg-amber-100 focus-visible:opacity-100 group-hover:opacity-100"
                 style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <Download className="h-3 w-3" aria-hidden="true" />
               </button>
 
               {/* Main tactile AI-painted button */}
@@ -159,15 +159,15 @@ export default function App() {
                 onClick={() => handlePress(btn)}
                 aria-label={btn.label}
                 data-hud-button={btn.id}
-                className={`relative flex cursor-pointer flex-col items-center transition-transform duration-150 hover:-translate-y-1.5 hover:scale-[1.03] active:translate-y-0.5 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
+                className={`relative flex cursor-pointer flex-col items-center transition-transform duration-150 hover:-translate-y-1 hover:scale-[1.03] active:translate-y-0.5 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
                   isActive ? 'scale-[0.95]' : ''
                 }`}
               >
                 <div
                   className={`relative flex items-end justify-center ${
                     isShield
-                      ? 'h-[clamp(56px,min(13.8vw,50vh),156px)] w-[clamp(56px,min(13.8vw,50vh),156px)]'
-                      : 'h-[clamp(48px,min(12.2vw,44vh),138px)] w-[clamp(48px,min(12.2vw,44vh),138px)]'
+                      ? 'h-[clamp(48px,min(8.6vw,31vh),104px)] w-[clamp(48px,min(8.6vw,31vh),104px)]'
+                      : 'h-[clamp(42px,min(7.4vw,26vh),88px)] w-[clamp(42px,min(7.4vw,26vh),88px)]'
                   }`}
                 >
                   <img
@@ -176,13 +176,13 @@ export default function App() {
                     draggable={false}
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(12,24,44,0.34)]"
+                    className="h-full w-full object-contain object-bottom drop-shadow-[0_4px_9px_rgba(12,24,44,0.34)]"
                   />
                 </div>
 
-                {/* Crisp Vietnamese label using AI glossy navy plate (Safari-safe, zero blurry shadows) */}
+                {/* Crisp Vietnamese label using compact navy pill (Safari-safe) */}
                 <span
-                  className="mt-1 whitespace-nowrap rounded-full border border-white/40 px-[clamp(7px,1.1vw,12px)] py-[2px] text-[clamp(9.5px,min(1.5vw,4.6vh),13px)] font-bold leading-snug tracking-normal text-white antialiased shadow-[0_2px_6px_rgba(8,20,40,0.42)]"
+                  className="mt-1 whitespace-nowrap rounded-full border border-white/40 px-[clamp(6px,0.9vw,10px)] py-[1.5px] text-[clamp(9px,min(1.05vw,3.4vh),11.5px)] font-bold leading-snug tracking-normal text-white antialiased shadow-[0_2px_5px_rgba(8,20,40,0.42)]"
                   style={{ backgroundColor: 'rgba(14, 33, 61, 0.92)' }}
                 >
                   {btn.label}
