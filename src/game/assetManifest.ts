@@ -37,7 +37,6 @@ export const GAME_ASSETS = {
     archer: './assets/game/towers/tower-archer.webp',
     cannon: './assets/game/towers/tower-cannon.webp',
     mage: './assets/game/towers/tower-mage.webp',
-    frost: './assets/game/towers/tower-frost.webp',
   },
   props: {
     treeOak: './assets/game/props/tree-oak.webp',

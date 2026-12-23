@@ -11,8 +11,12 @@ import {
   upgradeTowerOnSlot,
 } from './towerData.ts';
 
-test('defines exactly 4 balanced defense towers with 3 ascending levels each', () => {
-  assert.equal(TOWER_LIST.length, 4);
+test('defines exactly 3 manned defense towers with 3 ascending levels each', () => {
+  assert.equal(TOWER_LIST.length, 3);
+  assert.deepEqual(
+    TOWER_LIST.map((t) => t.id),
+    ['archer', 'cannon', 'mage'],
+  );
   for (const def of TOWER_LIST) {
     assert.ok(def.buildCost > 0);
     assert.equal(def.levels.length, 3);

@@ -2,7 +2,7 @@
  * Pure Defense Tower definitions & state helpers (Step 3).
  * Decoupled from UI so costs, upgrade curves, sell refunds, and ranges are unit-testable.
  */
-export type TowerTypeId = 'archer' | 'cannon' | 'mage' | 'frost';
+export type TowerTypeId = 'archer' | 'cannon' | 'mage';
 
 export interface TowerLevelStats {
   level: 1 | 2 | 3;
@@ -37,7 +37,7 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
   archer: {
     id: 'archer',
     name: 'Tháp Cung',
-    role: 'Bắn nhanh · Tầm xa',
+    role: 'Cung thủ · Bắn nhanh',
     buildCost: 70,
     accentColor: '#c94c38',
     rangeFill: 'rgba(239, 108, 72, 0.14)',
@@ -51,7 +51,7 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
   cannon: {
     id: 'cannon',
     name: 'Tháp Pháo',
-    role: 'Sát thương lan',
+    role: 'Pháo thủ · Sát thương lan',
     buildCost: 110,
     accentColor: '#c98a2e',
     rangeFill: 'rgba(245, 179, 66, 0.15)',
@@ -64,8 +64,8 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
   },
   mage: {
     id: 'mage',
-    name: 'Tháp Pháp Sư',
-    role: 'Xuyên giáp · Ma pháp',
+    name: 'Tháp Phép',
+    role: 'Pháp sư · Xuyên giáp',
     buildCost: 100,
     accentColor: '#5c6bc0',
     rangeFill: 'rgba(105, 128, 255, 0.16)',
@@ -76,27 +76,12 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
       { level: 3, damage: 72, range: 205, fireRate: 1.35, upgradeCost: null },
     ],
   },
-  frost: {
-    id: 'frost',
-    name: 'Tháp Băng',
-    role: 'Làm chậm quái',
-    buildCost: 90,
-    accentColor: '#2ea8c9',
-    rangeFill: 'rgba(66, 198, 232, 0.16)',
-    rangeStroke: 'rgba(38, 165, 204, 0.82)',
-    levels: [
-      { level: 1, damage: 14, range: 155, fireRate: 0.95, upgradeCost: 100 },
-      { level: 2, damage: 24, range: 174, fireRate: 1.1, upgradeCost: 145 },
-      { level: 3, damage: 38, range: 194, fireRate: 1.25, upgradeCost: null },
-    ],
-  },
 };
 
 export const TOWER_LIST: readonly TowerDef[] = [
   TOWER_DEFS.archer,
   TOWER_DEFS.cannon,
   TOWER_DEFS.mage,
-  TOWER_DEFS.frost,
 ] as const;
 
 export function getTowerStatsAtLevel(typeId: TowerTypeId, level: 1 | 2 | 3): TowerLevelStats {

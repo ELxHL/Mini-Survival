@@ -114,7 +114,7 @@ const ROAD_PALETTES: Record<RoadThemeId, RoadPalette> = {
 
 /**
  * Full-bleed Widescreen TD Battlefield Screen (1200x560 clearing) with Step 3 Defense Towers.
- * - Tap any '+' foundation pad to build one of 4 hand-painted towers (Cung, Pháo, Pháp Sư, Băng).
+ * - Tap any '+' foundation pad to build one of 3 hand-painted manned towers (Cung, Pháo, Phép).
  * - Live SVG range preview ring around the selected slot/tower.
  * - Upgrade towers Cấp 1 -> 2 -> 3 or sell for 70% gold refund inside a compact mobile-safe bottom dock.
  */
@@ -548,7 +548,7 @@ export function StagePreviewScreen({
                             ? 'drop-shadow(0 0 8px rgba(251, 191, 36, 0.72)) drop-shadow(0 4px 5px rgba(18, 32, 16, 0.42))'
                             : 'drop-shadow(0 4px 5px rgba(18, 32, 16, 0.40))',
                       }}
-                      className="pointer-events-none absolute bottom-[16%] left-1/2 w-[92%] max-w-none select-none object-contain transition-transform duration-200"
+                      className="pointer-events-none absolute bottom-[14%] left-1/2 w-[98%] max-w-none select-none object-contain transition-transform duration-200"
                     />
 
                     {/* Subtle level pips underneath the tower base */}
@@ -630,7 +630,7 @@ export function StagePreviewScreen({
         </div>
       </div>
 
-      {/* Bottom Floating Dock: Build 4 Towers OR Upgrade/Sell Selected Tower OR Slim Status */}
+      {/* Bottom Floating Dock: Build 3 Manned Towers OR Upgrade/Sell Selected Tower OR Slim Status */}
       <footer
         className="pointer-events-none absolute inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
@@ -666,7 +666,7 @@ export function StagePreviewScreen({
                     src={GAME_ASSETS.towers[def.id]}
                     alt={def.name}
                     draggable={false}
-                    className="h-8 w-7 shrink-0 object-contain sm:h-11 sm:w-9"
+                    className="h-10 w-7 shrink-0 object-contain sm:h-14 sm:w-9"
                   />
                   <div className="flex flex-col leading-tight">
                     <span className="whitespace-nowrap text-[10px] font-bold text-white sm:text-xs">
@@ -714,7 +714,7 @@ export function StagePreviewScreen({
                   src={GAME_ASSETS.towers[selectedTower.typeId]}
                   alt={def.name}
                   draggable={false}
-                  className="h-9 w-8 shrink-0 object-contain sm:h-11 sm:w-9"
+                  className="h-10 w-8 shrink-0 object-contain sm:h-14 sm:w-9"
                 />
                 <div className="flex flex-col leading-tight">
                   <span className="whitespace-nowrap text-[11px] font-extrabold text-amber-300 sm:text-xs">
@@ -770,7 +770,7 @@ export function StagePreviewScreen({
             <span className="truncate text-center">
               {builtCount > 0
                 ? `Đã dựng ${builtCount}/${info.towerSlots.length} tháp · Màn ${info.stage} · ${info.biomeLabel}`
-                : `Bấm vào ô (+) để dựng 1 trong 4 loại tháp · ${info.biomeLabel}`}
+                : `Bấm vào ô (+) để dựng 1 trong 3 loại tháp · ${info.biomeLabel}`}
             </span>
           </AiPlate>
         )}

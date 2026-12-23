@@ -30,7 +30,6 @@ test('all external WebP game assets exist and stay lightweight (no multi-MB bloa
     'public/assets/game/towers/tower-archer.webp',
     'public/assets/game/towers/tower-cannon.webp',
     'public/assets/game/towers/tower-mage.webp',
-    'public/assets/game/towers/tower-frost.webp',
     'public/assets/game/props/tree-oak.webp',
     'public/assets/game/props/tree-blossom.webp',
     'public/assets/game/props/tree-pine.webp',
