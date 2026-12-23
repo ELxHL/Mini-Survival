@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Crown, Play, Star } from 'lucide-
 import { GAME_ASSETS } from '../game/assetManifest';
 import {
   CHAPTER_1_STAGES,
+  CHAPTER_ZONES,
   TOTAL_STAGES,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -22,9 +23,10 @@ interface ChapterMapScreenProps {
 }
 
 /**
- * Calm, clean, horizontal 50-stage single-chapter map (non-snowy general theme).
- * Fits 100% inside iPhone Safari landscape via fixed 100dvh — zero vertical scrolling,
- * understated circular markers, and ONE cohesive bottom dock combining play action + 1..50 jump strip.
+ * Clean, spacious, horizontal 50-stage Chapter 1 Map (non-snowy general theme).
+ * - Seamless 3-zone panorama fills behind the floating top header (no jarring green top bar).
+ * - Wide stage pin spacing keeps all 50 markers crisp and uncrowded on both phones & desktops.
+ * - Fits 100% inside iPhone Safari landscape via fixed 100dvh (zero vertical scroll).
  */
 export function ChapterMapScreen({
   selectedStage,
@@ -115,43 +117,48 @@ export function ChapterMapScreen({
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Slim Top Header — compact enough for short landscape phones */}
-      <header
-        className="relative z-30 flex h-[44px] shrink-0 items-center justify-between gap-2 px-2.5 sm:h-[52px] sm:px-5"
-        style={{
-          background:
-            'linear-gradient(to bottom, rgba(16, 36, 58, 0.72) 0%, rgba(16, 36, 58, 0.16) 80%, rgba(16, 36, 58, 0) 100%)',
-        }}
-      >
-        <AiPlateButton
-          variant="navy"
-          onClick={() => {
-            playHudClickSound(true, 'soft');
-            onBackToLobby();
-          }}
-          className="min-h-[30px] px-3 text-[11px] sm:min-h-[36px] sm:px-4 sm:text-sm"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-          <span>Quay lại</span>
-        </AiPlateButton>
-
-        <AiPlate
-          variant="red"
-          className="min-h-[30px] max-w-[52vw] px-3.5 text-[11px] font-extrabold sm:min-h-[36px] sm:px-6 sm:text-sm"
-        >
-          <span className="truncate">Chương 1 · {activeZoneName}</span>
-        </AiPlate>
-
-        <AiPlate variant="navy" className="min-h-[30px] px-3 text-[11px] font-bold sm:min-h-[36px] sm:px-4 sm:text-sm">
-          <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />
-          <span className="font-mono tabular-nums">
-            {totalStars}/{TOTAL_STAGES * 3}
-          </span>
-        </AiPlate>
-      </header>
-
-      {/* Main Panoramic Scrollable 50-Stage Map */}
+      {/* Main Panoramic Scrollable 50-Stage World (extends cleanly under floating top HUD) */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Floating Slim Top Header */}
+        <header
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[44px] items-center justify-between gap-2 px-2.5 sm:h-[52px] sm:px-5"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(16, 36, 58, 0.62) 0%, rgba(16, 36, 58, 0.14) 75%, rgba(16, 36, 58, 0) 100%)',
+          }}
+        >
+          <div className="pointer-events-auto">
+            <AiPlateButton
+              variant="navy"
+              onClick={() => {
+                playHudClickSound(true, 'soft');
+                onBackToLobby();
+              }}
+              className="min-h-[30px] px-3 text-[11px] sm:min-h-[36px] sm:px-4 sm:text-sm"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+              <span>Quay lại</span>
+            </AiPlateButton>
+          </div>
+
+          <AiPlate
+            variant="red"
+            className="pointer-events-auto min-h-[30px] max-w-[54vw] px-3.5 text-[11px] font-extrabold sm:min-h-[36px] sm:px-6 sm:text-sm"
+          >
+            <span className="truncate">Chương 1 · {activeZoneName}</span>
+          </AiPlate>
+
+          <AiPlate
+            variant="navy"
+            className="pointer-events-auto min-h-[30px] px-3 text-[11px] font-bold sm:min-h-[36px] sm:px-4 sm:text-sm"
+          >
+            <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />
+            <span className="font-mono tabular-nums">
+              {totalStars}/{TOTAL_STAGES * 3}
+            </span>
+          </AiPlate>
+        </header>
+
         <button
           type="button"
           aria-label="Cuộn bản đồ sang trái"
@@ -182,7 +189,7 @@ export function ChapterMapScreen({
           className="h-full w-full cursor-grab overflow-x-auto overflow-y-hidden active:cursor-grabbing"
           style={{ scrollbarWidth: 'none' }}
         >
-          <div className="relative h-full min-w-[2000px] sm:min-w-[2700px] lg:min-w-[3300px]">
+          <div className="relative h-full min-w-[2600px] sm:min-w-[3100px] lg:min-w-[3600px]">
             {/* 3 seamless sunlit non-snowy zones cross-faded cleanly */}
             <div className="absolute inset-0 h-full w-full overflow-hidden">
               <div className="absolute inset-y-0 left-0 w-[37%] overflow-hidden">
@@ -230,7 +237,27 @@ export function ChapterMapScreen({
               </div>
             </div>
 
-            {/* Subtle soft storybook dotted trail connecting Màn 1 -> 50 */}
+            {/* Subtle Zone Horizon Landmarks */}
+            {CHAPTER_ZONES.map((zone) => {
+              const centerPct = (((zone.xStart + zone.xEnd) / 2) / WORLD_WIDTH) * 100;
+              return (
+                <div
+                  key={zone.id}
+                  aria-hidden="true"
+                  style={{ left: `${centerPct}%`, top: '16%' }}
+                  className="pointer-events-none absolute z-10 -translate-x-1/2"
+                >
+                  <div
+                    className="rounded-full border border-white/45 px-3 py-0.5 text-[10px] font-bold text-white shadow sm:px-4 sm:py-1 sm:text-xs"
+                    style={{ backgroundColor: 'rgba(18, 42, 66, 0.72)' }}
+                  >
+                    {zone.name} · Màn {zone.startStage}–{zone.endStage}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Soft storybook dotted trail connecting Màn 1 -> 50 */}
             <svg
               viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`}
               preserveAspectRatio="none"
@@ -257,7 +284,7 @@ export function ChapterMapScreen({
               />
             </svg>
 
-            {/* Clean, understated circular stage pins (no loud red boxes or fuzzy orange blobs) */}
+            {/* Clean, spacious circular stage pins */}
             {CHAPTER_1_STAGES.map((node) => {
               const isSelected = node.stage === selectedStage;
               const leftPct = (node.x / WORLD_WIDTH) * 100;
@@ -327,7 +354,6 @@ export function ChapterMapScreen({
         className="relative z-30 flex h-[44px] shrink-0 items-center gap-2 border-t border-white/25 px-2.5 sm:h-[50px] sm:gap-3 sm:px-4"
         style={{ backgroundColor: 'rgba(18, 36, 52, 0.96)' }}
       >
-        {/* Compact Selected Stage + Play Trigger */}
         <div className="flex shrink-0 items-center gap-2 pr-2 sm:border-r sm:border-white/20 sm:pr-3">
           <div className="flex items-center gap-1.5 text-[11px] text-white sm:text-xs">
             <span className="font-extrabold text-amber-300 whitespace-nowrap">
@@ -371,8 +397,13 @@ export function ChapterMapScreen({
                     ? 'border-white bg-[#1f5e9c] text-white'
                     : node.isBoss
                       ? 'border-amber-300/80 bg-[#7a3530] text-amber-100 hover:bg-[#91403a]'
-                      : 'border-white/20 bg-white/10 text-white/90 hover:bg-white/20'
+                      : 'border-white/20 text-white/90 hover:brightness-125'
                 }`}
+                style={
+                  active || node.isBoss
+                    ? undefined
+                    : { backgroundColor: 'rgba(255, 255, 255, 0.12)' }
+                }
               >
                 {node.stage}
               </button>
