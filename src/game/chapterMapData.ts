@@ -1,6 +1,9 @@
 import { PROP_META, type AssetPropId } from './assetManifest';
 
 export type ChapterZoneId = 'meadow' | 'valley' | 'highland';
+export type ArenaBiomeId = 'meadow' | 'autumn' | 'valley' | 'ruins' | 'highland';
+export type ArenaBgKey = 'arenaMeadow' | 'arenaAutumn' | 'arenaValley' | 'arenaRuins' | 'arenaHighland';
+export type RoadThemeId = 'dirt' | 'autumnDirt' | 'riverSand' | 'mossStone' | 'highlandCobble';
 
 export interface ChapterZoneInfo {
   id: ChapterZoneId;
@@ -37,6 +40,11 @@ export interface StageNode {
   stage: number;
   zoneId: ChapterZoneId;
   zoneName: string;
+  biomeId: ArenaBiomeId;
+  biomeLabel: string;
+  arenaBgKey: ArenaBgKey;
+  arenaBgFlip: boolean;
+  roadTheme: RoadThemeId;
   x: number;
   y: number;
   isBoss: boolean;
@@ -52,7 +60,7 @@ export interface StageNode {
 export const TOTAL_STAGES = 50;
 export const WORLD_WIDTH = 3600;
 export const WORLD_HEIGHT = 1000;
-export const ARENA_WIDTH = 1000;
+export const ARENA_WIDTH = 1200;
 export const ARENA_HEIGHT = 560;
 
 export const CHAPTER_ZONES: readonly ChapterZoneInfo[] = [
@@ -72,6 +80,54 @@ export function getZoneForScrollX(x: number): ChapterZoneInfo {
   if (x >= 2400) return CHAPTER_ZONES[2];
   if (x >= 1200) return CHAPTER_ZONES[1];
   return CHAPTER_ZONES[0];
+}
+
+interface BiomeSpec {
+  biomeId: ArenaBiomeId;
+  biomeLabel: string;
+  arenaBgKey: ArenaBgKey;
+  roadTheme: RoadThemeId;
+}
+
+function getBiomeForStage(stage: number): BiomeSpec {
+  if (stage <= 9) {
+    return {
+      biomeId: 'meadow',
+      biomeLabel: 'Đồng cỏ nắng mai',
+      arenaBgKey: 'arenaMeadow',
+      roadTheme: 'dirt',
+    };
+  }
+  if (stage <= 17) {
+    return {
+      biomeId: 'autumn',
+      biomeLabel: 'Rừng phong vàng',
+      arenaBgKey: 'arenaAutumn',
+      roadTheme: 'autumnDirt',
+    };
+  }
+  if (stage <= 26) {
+    return {
+      biomeId: 'valley',
+      biomeLabel: 'Thung lũng suối đá',
+      arenaBgKey: 'arenaValley',
+      roadTheme: 'riverSand',
+    };
+  }
+  if (stage <= 37) {
+    return {
+      biomeId: 'ruins',
+      biomeLabel: 'Cổ tự rêu phong',
+      arenaBgKey: 'arenaRuins',
+      roadTheme: 'mossStone',
+    };
+  }
+  return {
+    biomeId: 'highland',
+    biomeLabel: 'Cao nguyên pháo đài',
+    arenaBgKey: 'arenaHighland',
+    roadTheme: 'highlandCobble',
+  };
 }
 
 /** Distance from point p to segment ab */
@@ -119,7 +175,7 @@ export function getMinDistanceToPolyline(p: Point2D, polyline: readonly Point2D[
   return best;
 }
 
-/** Visual bounding rectangle of a bottom-center anchored prop inside 1000x560 coordinates */
+/** Visual bounding rectangle of a bottom-center anchored prop inside 1200x560 coordinates */
 export function getPropBounds(id: AssetPropId, x: number, y: number, scale: number): RectBox {
   const meta = PROP_META[id];
   const halfW = (meta.w * scale) / 2;
@@ -150,16 +206,16 @@ export function distancePointToBox(pt: Point2D, box: RectBox): number {
 export function getLandmarkBoxes(spawn: Point2D, base: Point2D): { spawnBox: RectBox; baseBox: RectBox } {
   return {
     spawnBox: {
-      left: spawn.x - 54,
-      right: spawn.x + 54,
-      top: spawn.y - 84,
-      bottom: spawn.y + 34,
+      left: spawn.x - 62,
+      right: spawn.x + 62,
+      top: spawn.y - 92,
+      bottom: spawn.y + 38,
     },
     baseBox: {
-      left: base.x - 62,
-      right: base.x + 62,
-      top: base.y - 88,
-      bottom: base.y + 36,
+      left: base.x - 70,
+      right: base.x + 70,
+      top: base.y - 96,
+      bottom: base.y + 40,
     },
   };
 }
@@ -174,71 +230,82 @@ function seededRand(seed: number): () => number {
 }
 
 /**
- * 5 clean TD lane archetypes strictly inside safe sunlit clearing (y in 205..405, x in 148..852).
- * Guarantees neither Spawn Gate nor Castle Keep ever climbs into the top HUD or hits fences.
+ * 6 wide-format TD lane archetypes spanning almost the full 1200x560 clearing (x in 130..1070, y in 185..420).
+ * Keeps Spawn Gate & Castle Keep comfortably clear of floating top/bottom HUD bars while maximizing screen fill.
  */
 function buildPathForStage(stage: number): Point2D[] {
   const rand = seededRand(stage * 37 + 11);
   const j = (amp: number) => Math.round((rand() - 0.5) * 2 * amp);
-  const archetype = (stage - 1) % 5;
+  const archetype = (stage - 1) % 6;
 
   switch (archetype) {
-    case 0: // Gentle S-curve (left -> right)
+    case 0: // Sweeping wide S-curve (left -> right)
       return [
-        { x: 148, y: 238 + j(16) },
-        { x: 300, y: 238 + j(18) },
-        { x: 390, y: 382 + j(16) },
-        { x: 585, y: 382 + j(16) },
-        { x: 675, y: 228 + j(16) },
-        { x: 852, y: 228 + j(16) },
+        { x: 132, y: 225 + j(18) },
+        { x: 335, y: 225 + j(18) },
+        { x: 455, y: 405 + j(16) },
+        { x: 705, y: 405 + j(16) },
+        { x: 825, y: 215 + j(18) },
+        { x: 1068, y: 215 + j(18) },
       ];
-    case 1: // Wide U-turn valley sweep
+    case 1: // Broad valley U-sweep
       return [
-        { x: 148, y: 232 + j(14) },
-        { x: 315, y: 232 + j(16) },
-        { x: 375, y: 396 + j(14) },
-        { x: 665, y: 396 + j(14) },
-        { x: 725, y: 266 + j(16) },
-        { x: 852, y: 266 + j(16) },
+        { x: 132, y: 210 + j(16) },
+        { x: 350, y: 210 + j(16) },
+        { x: 425, y: 412 + j(14) },
+        { x: 800, y: 412 + j(14) },
+        { x: 880, y: 255 + j(18) },
+        { x: 1068, y: 255 + j(18) },
       ];
-    case 2: // Double switchback
+    case 2: // Double switchback gauntlet
       return [
-        { x: 148, y: 356 + j(16) },
-        { x: 288, y: 356 + j(14) },
-        { x: 325, y: 218 + j(12) },
-        { x: 515, y: 218 + j(12) },
-        { x: 552, y: 392 + j(14) },
-        { x: 720, y: 392 + j(14) },
-        { x: 755, y: 244 + j(14) },
-        { x: 852, y: 244 + j(14) },
+        { x: 132, y: 375 + j(16) },
+        { x: 315, y: 375 + j(14) },
+        { x: 365, y: 205 + j(14) },
+        { x: 615, y: 205 + j(14) },
+        { x: 665, y: 405 + j(14) },
+        { x: 885, y: 405 + j(14) },
+        { x: 930, y: 230 + j(16) },
+        { x: 1068, y: 230 + j(16) },
       ];
-    case 3: // High arch meadow pass
+    case 3: // High ridge arch pass
       return [
-        { x: 148, y: 380 + j(14) },
-        { x: 315, y: 380 + j(14) },
-        { x: 415, y: 216 + j(14) },
-        { x: 615, y: 216 + j(14) },
-        { x: 700, y: 372 + j(14) },
-        { x: 852, y: 372 + j(14) },
+        { x: 132, y: 392 + j(14) },
+        { x: 345, y: 392 + j(16) },
+        { x: 480, y: 202 + j(16) },
+        { x: 735, y: 202 + j(16) },
+        { x: 855, y: 382 + j(16) },
+        { x: 1068, y: 382 + j(16) },
       ];
-    case 4: // Sweeping double-bend ridge (boss-friendly, spacious loops)
+    case 4: // Spacious serpentine ridge
+      return [
+        { x: 132, y: 216 + j(14) },
+        { x: 385, y: 216 + j(14) },
+        { x: 355, y: 408 + j(14) },
+        { x: 625, y: 408 + j(14) },
+        { x: 660, y: 208 + j(14) },
+        { x: 900, y: 208 + j(14) },
+        { x: 935, y: 378 + j(16) },
+        { x: 1068, y: 378 + j(16) },
+      ];
+    case 5: // Diagonal canyon zig-zag
     default:
       return [
-        { x: 148, y: 232 + j(14) },
-        { x: 335, y: 232 + j(14) },
-        { x: 315, y: 395 + j(12) },
-        { x: 525, y: 395 + j(12) },
-        { x: 555, y: 220 + j(12) },
-        { x: 735, y: 220 + j(12) },
-        { x: 760, y: 368 + j(14) },
-        { x: 852, y: 368 + j(14) },
+        { x: 132, y: 388 + j(14) },
+        { x: 395, y: 388 + j(14) },
+        { x: 465, y: 222 + j(14) },
+        { x: 740, y: 222 + j(14) },
+        { x: 810, y: 398 + j(14) },
+        { x: 955, y: 398 + j(14) },
+        { x: 970, y: 235 + j(16) },
+        { x: 1068, y: 235 + j(16) },
       ];
   }
 }
 
 /**
- * Place 4–5 roomy, well-separated tower pads alongside the curved dirt path.
- * Strict >= 136px center-to-center spacing ensures pads NEVER touch or crowd together.
+ * Place 4–5 roomy, well-separated tower pads alongside the curved path inside 1200x560.
+ * Strict >= 152px center-to-center spacing guarantees pads NEVER crowd or stick together.
  */
 function buildTowerSlots(stage: number, pathPoints: readonly Point2D[]): Point2D[] {
   const targetCount = stage <= 15 ? 4 : 5;
@@ -256,14 +323,14 @@ function buildTowerSlots(stage: number, pathPoints: readonly Point2D[]): Point2D
     const nx = -dy / len;
     const ny = dx / len;
 
-    for (const frac of [0.3, 0.52, 0.72]) {
+    for (const frac of [0.28, 0.5, 0.72]) {
       const mx = a.x + dx * frac;
       const my = a.y + dy * frac;
       for (const side of [-1, 1]) {
-        const dist = 82 + rand() * 16;
+        const dist = 84 + rand() * 18;
         const px = Math.round(mx + nx * side * dist);
         const py = Math.round(my + ny * side * dist);
-        if (px < 190 || px > 810 || py < 165 || py > 440) continue;
+        if (px < 205 || px > 995 || py < 145 || py > 455) continue;
         candidates.push({ x: px, y: py });
       }
     }
@@ -275,10 +342,10 @@ function buildTowerSlots(stage: number, pathPoints: readonly Point2D[]): Point2D
 
   const chosen: Point2D[] = [];
   const acceptCandidate = (c: Point2D, minPadSpacing: number, minRoad: number, maxRoad: number): boolean => {
-    if (c.x < 185 || c.x > 815 || c.y < 165 || c.y > 440) return false;
-    if (Math.hypot(c.x - spawn.x, c.y - spawn.y) < 136) return false;
-    if (Math.hypot(c.x - base.x, c.y - base.y) < 142) return false;
-    if (distancePointToBox(c, spawnBox) < 48 || distancePointToBox(c, baseBox) < 48) return false;
+    if (c.x < 200 || c.x > 1000 || c.y < 145 || c.y > 455) return false;
+    if (Math.hypot(c.x - spawn.x, c.y - spawn.y) < 145) return false;
+    if (Math.hypot(c.x - base.x, c.y - base.y) < 150) return false;
+    if (distancePointToBox(c, spawnBox) < 52 || distancePointToBox(c, baseBox) < 52) return false;
     const roadDist = getMinDistanceToPolyline(c, smoothCurve);
     if (roadDist < minRoad || roadDist > maxRoad) return false;
     if (chosen.some((other) => Math.hypot(other.x - c.x, other.y - c.y) < minPadSpacing)) return false;
@@ -287,27 +354,26 @@ function buildTowerSlots(stage: number, pathPoints: readonly Point2D[]): Point2D
 
   for (const c of candidates) {
     if (chosen.length >= targetCount) break;
-    if (acceptCandidate(c, 138, 74, 132)) {
+    if (acceptCandidate(c, 152, 74, 140)) {
       chosen.push(c);
     }
   }
 
-  // Deterministic open-meadow grid fallback maintaining >= 136px spacing
   if (chosen.length < targetCount) {
     const gridCandidates: Point2D[] = [];
-    for (let gy = 165; gy <= 440; gy += 28) {
-      for (let gx = 190; gx <= 810; gx += 34) {
+    for (let gy = 148; gy <= 455; gy += 28) {
+      for (let gx = 205; gx <= 995; gx += 36) {
         gridCandidates.push({ x: gx, y: gy });
       }
     }
     gridCandidates.sort(
       (a, b) =>
-        Math.abs(getMinDistanceToPolyline(a, smoothCurve) - 92) -
-        Math.abs(getMinDistanceToPolyline(b, smoothCurve) - 92),
+        Math.abs(getMinDistanceToPolyline(a, smoothCurve) - 96) -
+        Math.abs(getMinDistanceToPolyline(b, smoothCurve) - 96),
     );
     for (const f of gridCandidates) {
       if (chosen.length >= targetCount) break;
-      if (acceptCandidate(f, 136, 70, 185)) {
+      if (acceptCandidate(f, 150, 70, 195)) {
         chosen.push(f);
       }
     }
@@ -333,76 +399,94 @@ const Y_WAVE_PATTERN = [
   500, 390, 535, 635, 475, 365, 515, 620, 455, 385, 530, 630, 470, 385, 505, 430,
 ];
 
-function getArenaToneFilter(zoneId: ChapterZoneId, stage: number): string {
-  const slight = ((stage % 5) - 2) * 1.5;
-  switch (zoneId) {
+function getArenaToneFilter(biomeId: ArenaBiomeId, stage: number): string {
+  const slight = ((stage % 4) - 1.5) * 1.6;
+  switch (biomeId) {
     case 'meadow':
-      return `saturate(${104 + slight}%) brightness(${101 + slight * 0.5}%)`;
+      return `saturate(${103 + slight}%) brightness(${101 + slight * 0.4}%)`;
+    case 'autumn':
+      return `saturate(${102 + slight}%) brightness(${100 + slight * 0.4}%)`;
     case 'valley':
-      return `hue-rotate(${8 + slight * 0.8}deg) saturate(${98 + slight}%) brightness(${98}%)`;
+      return `saturate(${102 + slight}%) brightness(${100 + slight * 0.4}%)`;
+    case 'ruins':
+      return `saturate(${101 + slight}%) brightness(${101 + slight * 0.4}%)`;
     case 'highland':
-      return `hue-rotate(${-8 + slight * 0.8}deg) saturate(${94 + slight}%) brightness(${100}%)`;
+      return `saturate(${103 + slight}%) brightness(${101 + slight * 0.4}%)`;
   }
 }
 
-const ZONE_PROP_POOLS: Record<ChapterZoneId, readonly AssetPropId[]> = {
+const BIOME_PROP_POOLS: Record<ArenaBiomeId, readonly AssetPropId[]> = {
   meadow: [
     'treeOak',
     'treeBlossom',
-    'autumnTree',
     'bushDaisy',
     'flowersTuft',
-    'mushrooms',
     'cottageHut',
     'windmill',
     'wishingWell',
+    'fence',
+    'signpostLogs',
+    'stoneBench',
+    'lilyPond',
+    'rock',
+  ],
+  autumn: [
+    'autumnTree',
+    'treeOak',
     'haystack',
     'pumpkinPatch',
-    'signpostLogs',
+    'windmill',
+    'cottageHut',
+    'mushrooms',
     'fence',
-    'lilyPond',
-    'stoneBench',
+    'signpostLogs',
+    'wishingWell',
     'rock',
   ],
   valley: [
+    'treeBlossom',
     'treeOak',
-    'treePine',
-    'autumnTree',
-    'bushDaisy',
+    'lilyPond',
     'fernsReeds',
     'flowersTuft',
     'mushrooms',
-    'lilyPond',
-    'scoutTent',
-    'campfire',
-    'lanternPost',
     'wishingWell',
-    'signpostLogs',
     'stoneBench',
+    'scoutTent',
+    'signpostLogs',
     'rock',
   ],
-  highland: [
-    'treePine',
-    'autumnTree',
-    'shrubStones',
-    'rock',
+  ruins: [
     'ruin',
     'obelisk',
+    'shrubStones',
+    'rock',
+    'treePine',
     'fernsReeds',
+    'mushrooms',
+    'lanternPost',
+    'campfire',
+    'cottageHut',
+  ],
+  highland: [
+    'obelisk',
+    'ruin',
+    'rock',
+    'shrubStones',
+    'treePine',
     'scoutTent',
     'campfire',
     'lanternPost',
     'signpostLogs',
-    'cottageHut',
     'fence',
   ],
 };
 
 /**
- * Sample 5 points across a prop's bounding rectangle so tall trees/huts never lean over the dirt road.
+ * Sample 5 points across a prop's bounding rectangle so tall trees/huts never lean over the road.
  */
 function propClearOfRoad(box: RectBox, smoothCurve: readonly Point2D[], isGroundDetail: boolean): boolean {
-  const minDist = isGroundDetail ? 46 : 52;
+  const minDist = isGroundDetail ? 48 : 54;
   const cx = (box.left + box.right) / 2;
   const cy = (box.top + box.bottom) / 2;
   const samplePts: Point2D[] = [
@@ -416,20 +500,19 @@ function propClearOfRoad(box: RectBox, smoothCurve: readonly Point2D[], isGround
 }
 
 /**
- * Compose 10–13 clean, non-overlapping storybook decorations per stage.
- * Uses REAL rendered bounding-box math (`PROP_META`) with >= 22px air gap between props
- * so no ponds, huts, benches, or trees ever touch each other, tower pads, roads, or UI bars.
+ * Compose 11–14 clean, non-overlapping biome-matched decorations inside 1200x560.
+ * Strict bounding-box collision prevents any prop from overlapping another prop, tower pad, road, or UI bar.
  */
 function buildStageProps(
   stage: number,
-  zoneId: ChapterZoneId,
+  biomeId: ArenaBiomeId,
   pathPoints: readonly Point2D[],
   towerSlots: readonly Point2D[],
 ): StageProp[] {
   const rand = seededRand(stage * 173 + 29);
-  const pool = ZONE_PROP_POOLS[zoneId];
+  const pool = BIOME_PROP_POOLS[biomeId];
   const smoothCurve = sampleSmoothCurve(pathPoints);
-  const targetCount = 10 + (stage % 4); // 10..13 clean, airy props
+  const targetCount = 11 + (stage % 4); // 11..14 balanced biome props
   const spawn = pathPoints[0];
   const base = pathPoints[pathPoints.length - 1];
   const { spawnBox, baseBox } = getLandmarkBoxes(spawn, base);
@@ -437,36 +520,28 @@ function buildStageProps(
   const placed: StageProp[] = [];
   const placedBoxes: RectBox[] = [];
 
-  for (let attempt = 0; attempt < 950 && placed.length < targetCount; attempt++) {
-    const x = Math.round(115 + rand() * (ARENA_WIDTH - 230));
-    const y = Math.round(145 + rand() * (ARENA_HEIGHT - 205));
+  for (let attempt = 0; attempt < 1100 && placed.length < targetCount; attempt++) {
+    const x = Math.round(108 + rand() * (ARENA_WIDTH - 216));
+    const y = Math.round(135 + rand() * (ARENA_HEIGHT - 195));
     const id = pool[Math.floor(rand() * pool.length)];
     const meta = PROP_META[id];
     const isGroundDetail = Boolean(meta.isGroundDetail);
 
-    // Keep unique focal buildings tasteful (max 1 windmill, 1 cottage, 1 pond, 1 signpost)
     if (id === 'cottageHut' && placed.some((p) => p.id === 'cottageHut')) continue;
     if (id === 'windmill' && placed.some((p) => p.id === 'windmill')) continue;
     if (id === 'lilyPond' && placed.some((p) => p.id === 'lilyPond')) continue;
     if (id === 'signpostLogs' && placed.some((p) => p.id === 'signpostLogs')) continue;
 
-    const scale = Number((0.78 + rand() * 0.22).toFixed(2));
+    const scale = Number((0.90 + rand() * 0.24).toFixed(2));
     const box = getPropBounds(id, x, y, scale);
 
-    // Strictly inside meadow clearing (clear of wooden side fences & top/bottom HUD)
-    if (box.left < 105 || box.right > ARENA_WIDTH - 105) continue;
-    if (box.top < 120 || box.bottom > ARENA_HEIGHT - 74) continue;
+    // Strictly inside wide meadow clearing & safe from floating HUD bars
+    if (box.left < 95 || box.right > ARENA_WIDTH - 95) continue;
+    if (box.top < 105 || box.bottom > ARENA_HEIGHT - 66) continue;
 
-    // Strictly clear of Spawn Gate, Castle Keep, and their labels
-    if (boxesOverlap(box, spawnBox, 20) || boxesOverlap(box, baseBox, 20)) continue;
-
-    // Strictly clear of every tower placement pad (+48px from slot center)
-    if (towerSlots.some((slot) => distancePointToBox(slot, box) < 48)) continue;
-
-    // Strictly clear of the curved dirt road across the prop's ENTIRE height
+    if (boxesOverlap(box, spawnBox, 22) || boxesOverlap(box, baseBox, 22)) continue;
+    if (towerSlots.some((slot) => distancePointToBox(slot, box) < 52)) continue;
     if (!propClearOfRoad(box, smoothCurve, isGroundDetail)) continue;
-
-    // Zero prop-to-prop overlap: enforce >= 22px empty grass margin around EVERY prop's bounding box
     if (placedBoxes.some((otherBox) => boxesOverlap(box, otherBox, 22))) continue;
 
     const flip = rand() > 0.5;
@@ -474,7 +549,6 @@ function buildStageProps(
     placedBoxes.push(box);
   }
 
-  // Depth-sort by vertical ground position (painter's order)
   placed.sort((a, b) => a.y - b.y);
   return placed;
 }
@@ -482,6 +556,7 @@ function buildStageProps(
 export const CHAPTER_1_STAGES: readonly StageNode[] = Array.from({ length: TOTAL_STAGES }, (_, idx) => {
   const stage = idx + 1;
   const zone = getZoneForStage(stage);
+  const biome = getBiomeForStage(stage);
   const isBoss = stage % 10 === 0;
   const xStart = 125;
   const xEnd = WORLD_WIDTH - 125;
@@ -489,13 +564,18 @@ export const CHAPTER_1_STAGES: readonly StageNode[] = Array.from({ length: TOTAL
   const y = Y_WAVE_PATTERN[idx] ?? 500;
   const pathPoints = buildPathForStage(stage);
   const towerSlots = buildTowerSlots(stage, pathPoints);
-  const props = buildStageProps(stage, zone.id, pathPoints, towerSlots);
+  const props = buildStageProps(stage, biome.biomeId, pathPoints, towerSlots);
   const waveCount = Math.min(12, 4 + Math.floor(stage / 6));
 
   return {
     stage,
     zoneId: zone.id,
     zoneName: zone.name,
+    biomeId: biome.biomeId,
+    biomeLabel: biome.biomeLabel,
+    arenaBgKey: biome.arenaBgKey,
+    arenaBgFlip: stage % 2 === 0,
+    roadTheme: biome.roadTheme,
     x,
     y,
     isBoss,
@@ -505,7 +585,7 @@ export const CHAPTER_1_STAGES: readonly StageNode[] = Array.from({ length: TOTAL
     pathPoints,
     towerSlots,
     props,
-    arenaToneFilter: getArenaToneFilter(zone.id, stage),
+    arenaToneFilter: getArenaToneFilter(biome.biomeId, stage),
   };
 });
 

@@ -7,6 +7,7 @@ import {
   TOTAL_STAGES,
   buildSmoothSvgPath,
   getStageByNumber,
+  type RoadThemeId,
 } from '../game/chapterMapData';
 import { playHudClickSound } from '../hud/soundFx';
 import { AiPlate, AiPlateButton } from './AiPlate';
@@ -17,11 +18,81 @@ interface StagePreviewScreenProps {
   onBackToMap: () => void;
 }
 
+interface RoadPalette {
+  shoulder: string;
+  shadow: string;
+  border: string;
+  tint: string;
+  tintOpacity: number;
+  centerBevel: string;
+  seamColor: string;
+  seamDash: string;
+  bgFallback: string;
+}
+
+const ROAD_PALETTES: Record<RoadThemeId, RoadPalette> = {
+  dirt: {
+    shoulder: '#4f7e2d',
+    shadow: '#4b5a22',
+    border: '#8c6d42',
+    tint: '#e2bd84',
+    tintOpacity: 0.12,
+    centerBevel: '#f9ecc8',
+    seamColor: '#b78e52',
+    seamDash: '24 22',
+    bgFallback: '#4e9946',
+  },
+  autumnDirt: {
+    shoulder: '#6c7424',
+    shadow: '#4d411c',
+    border: '#7a542d',
+    tint: '#e5b873',
+    tintOpacity: 0.24,
+    centerBevel: '#fae5ba',
+    seamColor: '#9c6c39',
+    seamDash: '24 22',
+    bgFallback: '#7e8632',
+  },
+  riverSand: {
+    shoulder: '#32784f',
+    shadow: '#2b5239',
+    border: '#5f734b',
+    tint: '#f2e8cf',
+    tintOpacity: 0.34,
+    centerBevel: '#fcf8ea',
+    seamColor: '#9ea88b',
+    seamDash: '18 24',
+    bgFallback: '#2e8857',
+  },
+  mossStone: {
+    shoulder: '#3a622a',
+    shadow: '#2f3d26',
+    border: '#4d5443',
+    tint: '#bcc0ab',
+    tintOpacity: 0.56,
+    centerBevel: '#e5e7d8',
+    seamColor: '#69705d',
+    seamDash: '14 10',
+    bgFallback: '#3c682f',
+  },
+  highlandCobble: {
+    shoulder: '#5d6b2d',
+    shadow: '#47432a',
+    border: '#685b46',
+    tint: '#dfd1b4',
+    tintOpacity: 0.48,
+    centerBevel: '#f5ecd8',
+    seamColor: '#8d7d62',
+    seamDash: '16 10',
+    bgFallback: '#6b7b37',
+  },
+};
+
 /**
- * Clean, uncluttered non-snowy TD battlefield screen (ready for Bước 3: defense towers).
- * - Zero overlapping props, tower pads, or landmarks across all 50 stages.
- * - Spawn gate & castle keep sit safely inside the sunlit clearing, never clipping HUD bars.
- * - Fits 100% inside iPhone Safari landscape (`100dvh`) with zero vertical scroll.
+ * Full-bleed Widescreen TD Battlefield Screen (1200x560 clearing).
+ * - Uses floating top/bottom HUD bars so mobile landscape uses 100% of screen height.
+ * - Cycles across 5 distinct hand-painted non-snowy biomes + matched road palettes.
+ * - Zero overlapping props, spacious 4-5 tower pads, crisp readable landmarks.
  */
 export function StagePreviewScreen({
   stage,
@@ -34,6 +105,8 @@ export function StagePreviewScreen({
   const pathD = useMemo(() => buildSmoothSvgPath(info.pathPoints), [info.pathPoints]);
   const spawn = info.pathPoints[0];
   const base = info.pathPoints[info.pathPoints.length - 1];
+  const roadStyle = ROAD_PALETTES[info.roadTheme];
+  const arenaBgUrl = GAME_ASSETS.bg[info.arenaBgKey];
 
   const handleShiftStage = (delta: number) => {
     const next = Math.max(1, Math.min(TOTAL_STAGES, stage + delta));
@@ -45,48 +118,55 @@ export function StagePreviewScreen({
 
   return (
     <main
-      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#4e9946] select-none"
+      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full items-center justify-center overflow-hidden select-none"
       style={{
+        backgroundColor: roadStyle.bgFallback,
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Meadow clearing base */}
+      {/* Full-bleed Biome Terrain Background (5 unique non-snowy backdrops) */}
       <img
-        src={GAME_ASSETS.bg.arenaMeadow}
-        alt="Sân đấu đồng cỏ không tuyết"
+        src={arenaBgUrl}
+        alt={`Nền sân đấu ${info.biomeLabel}`}
         draggable={false}
         decoding="async"
         referrerPolicy="no-referrer"
-        style={{ filter: info.arenaToneFilter }}
+        style={{
+          filter: info.arenaToneFilter,
+          transform: info.arenaBgFlip ? 'scaleX(-1)' : undefined,
+        }}
         className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-[filter] duration-300"
       />
 
-      {/* Sleek Top HUD Bar — sits strictly above the playable arena clearing */}
+      {/* Floating Top HUD Bar — zero lost height on compact mobile landscape */}
       <header
-        className="relative z-30 flex h-[40px] shrink-0 items-center justify-between gap-2 px-2.5 sm:h-[46px] sm:px-5"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[40px] items-center justify-between gap-2 px-2.5 sm:h-[46px] sm:px-5"
         style={{
+          paddingTop: 'env(safe-area-inset-top)',
           background:
-            'linear-gradient(to bottom, rgba(16, 36, 58, 0.72) 0%, rgba(16, 36, 58, 0.14) 85%, rgba(16, 36, 58, 0) 100%)',
+            'linear-gradient(to bottom, rgba(16, 36, 58, 0.68) 0%, rgba(16, 36, 58, 0.14) 80%, rgba(16, 36, 58, 0) 100%)',
         }}
       >
-        <AiPlateButton
-          variant="navy"
-          onClick={() => {
-            playHudClickSound(true, 'soft');
-            onBackToMap();
-          }}
-          className="min-h-[28px] px-2.5 text-[10.5px] sm:min-h-[34px] sm:px-4 sm:text-xs"
-        >
-          <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-          <span>Bản đồ</span>
-        </AiPlateButton>
+        <div className="pointer-events-auto">
+          <AiPlateButton
+            variant="navy"
+            onClick={() => {
+              playHudClickSound(true, 'soft');
+              onBackToMap();
+            }}
+            className="min-h-[28px] px-2.5 text-[10.5px] sm:min-h-[34px] sm:px-4 sm:text-xs"
+          >
+            <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            <span>Bản đồ</span>
+          </AiPlateButton>
+        </div>
 
         <AiPlate
           variant="navy"
-          className="min-h-[28px] gap-1.5 px-2.5 sm:min-h-[34px] sm:gap-2 sm:px-4"
+          className="pointer-events-auto min-h-[28px] gap-1.5 px-2.5 sm:min-h-[34px] sm:gap-2 sm:px-4"
         >
           <button
             type="button"
@@ -123,7 +203,7 @@ export function StagePreviewScreen({
 
         <AiPlate
           variant={info.isBoss ? 'red' : 'green'}
-          className="min-h-[28px] px-2.5 text-[10.5px] font-bold sm:min-h-[34px] sm:px-4 sm:text-xs"
+          className="pointer-events-auto min-h-[28px] px-2.5 text-[10.5px] font-bold sm:min-h-[34px] sm:px-4 sm:text-xs"
         >
           <Shield className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
           <span className="whitespace-nowrap">
@@ -132,22 +212,20 @@ export function StagePreviewScreen({
         </AiPlate>
       </header>
 
-      {/* Main Battlefield Stage — strictly fits BOTH height & width inside 100dvh */}
+      {/* Main Widescreen 1200x560 Battlefield Stage — fills maximum landscape area */}
       <div
         onClick={() => setSelectedSlotIdx(null)}
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1 py-1"
+        className="relative flex h-full w-full items-center justify-center overflow-hidden"
       >
         <div
           className="relative"
           style={{
+            width:
+              'min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 1200 / 560))',
             aspectRatio: `${ARENA_WIDTH} / ${ARENA_HEIGHT}`,
-            maxHeight: '100%',
-            maxWidth: '100%',
-            height: '100%',
-            width: 'auto',
           }}
         >
-          {/* SVG Layer: Velvety smooth hand-painted country dirt road */}
+          {/* SVG Layer: Smooth hand-painted biome-matched path */}
           <svg
             viewBox={`0 0 ${ARENA_WIDTH} ${ARENA_HEIGHT}`}
             className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
@@ -164,69 +242,80 @@ export function StagePreviewScreen({
               </pattern>
             </defs>
 
-            {/* Wide soft mossy turf shoulder blending path naturally into the meadow */}
+            {/* Soft turf shoulder */}
             <path
               d={pathD}
               fill="none"
-              stroke="#4f7e2d"
-              strokeWidth="74"
+              stroke={roadStyle.shoulder}
+              strokeWidth="76"
               strokeLinecap="round"
               strokeLinejoin="round"
               opacity="0.32"
             />
 
-            {/* Soft earth berm shadow */}
+            {/* Ground depth shadow */}
             <path
               d={pathD}
               fill="none"
-              stroke="#4b5a22"
-              strokeWidth="64"
+              stroke={roadStyle.shadow}
+              strokeWidth="66"
               strokeLinecap="round"
               strokeLinejoin="round"
               opacity="0.34"
               transform="translate(0 2)"
             />
 
-            {/* Warm muted sepia hand-inked border */}
+            {/* Hand-inked outer edge */}
             <path
               d={pathD}
               fill="none"
-              stroke="#8c6d42"
-              strokeWidth="58"
+              stroke={roadStyle.border}
+              strokeWidth="60"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
 
-            {/* Silky smooth warm golden-tan dirt texture fill */}
+            {/* Base silky dirt fill */}
             <path
               d={pathD}
               fill="none"
               stroke="url(#smoothDirtRoad)"
-              strokeWidth="53"
+              strokeWidth="54"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
 
-            {/* Gentle sunlit cream bevel along inner center lane */}
+            {/* Biome color glaze */}
             <path
               d={pathD}
               fill="none"
-              stroke="#f9ecc8"
+              stroke={roadStyle.tint}
+              strokeWidth="54"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={roadStyle.tintOpacity}
+            />
+
+            {/* Gentle sunlit inner bevel */}
+            <path
+              d={pathD}
+              fill="none"
+              stroke={roadStyle.centerBevel}
               strokeWidth="28"
               strokeLinecap="round"
               strokeLinejoin="round"
               opacity="0.24"
             />
 
-            {/* Subtle worn inner wheel-track warmth */}
+            {/* Subtle inner wheel-track / stone seams */}
             <path
               d={pathD}
               fill="none"
-              stroke="#b78e52"
+              stroke={roadStyle.seamColor}
               strokeWidth="6"
-              strokeDasharray="24 22"
+              strokeDasharray={roadStyle.seamDash}
               strokeLinecap="round"
-              opacity="0.22"
+              opacity="0.28"
             />
           </svg>
 
@@ -288,9 +377,9 @@ export function StagePreviewScreen({
                 style={{
                   left: `${leftPct}%`,
                   top: `${topPct}%`,
-                  width: '6.4%',
-                  minWidth: '28px',
-                  maxWidth: '64px',
+                  width: '6.2%',
+                  minWidth: '30px',
+                  maxWidth: '74px',
                   zIndex: Math.round(slot.y) + 8,
                 }}
               >
@@ -311,15 +400,15 @@ export function StagePreviewScreen({
             );
           })}
 
-          {/* Clean, Iconic, Super-Readable Timber Spawn Gate (safely inside meadow clearing) */}
+          {/* Clean, Iconic Cedar-Timber Spawn Gate */}
           <div
             className="pointer-events-none absolute flex -translate-x-[50%] -translate-y-[74%] flex-col items-center"
             style={{
               left: `${(spawn.x / ARENA_WIDTH) * 100}%`,
               top: `${(spawn.y / ARENA_HEIGHT) * 100}%`,
-              width: '8.2%',
-              minWidth: '38px',
-              maxWidth: '82px',
+              width: '7.8%',
+              minWidth: '42px',
+              maxWidth: '94px',
               zIndex: 990,
             }}
           >
@@ -344,9 +433,9 @@ export function StagePreviewScreen({
             style={{
               left: `${(base.x / ARENA_WIDTH) * 100}%`,
               top: `${(base.y / ARENA_HEIGHT) * 100}%`,
-              width: '10%',
-              minWidth: '46px',
-              maxWidth: '98px',
+              width: '9.4%',
+              minWidth: '50px',
+              maxWidth: '112px',
               zIndex: 990,
             }}
           >
@@ -367,16 +456,19 @@ export function StagePreviewScreen({
         </div>
       </div>
 
-      {/* Slim Bottom Status Dock */}
-      <footer className="relative z-30 flex h-[32px] shrink-0 items-center justify-center px-3 sm:h-[36px]">
+      {/* Floating Slim Bottom Status Pill */}
+      <footer
+        className="pointer-events-none absolute inset-x-0 bottom-1 z-30 flex items-center justify-center px-3"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <AiPlate
           variant="navy"
-          className="max-w-[94vw] px-4 py-0.5 text-[10px] font-bold sm:px-5 sm:py-1 sm:text-xs"
+          className="pointer-events-auto max-w-[94vw] px-4 py-0.5 text-[10px] font-bold sm:px-5 sm:py-1 sm:text-xs"
         >
           <span className="truncate text-center">
             {selectedSlotIdx !== null
               ? `Ô đặt tháp #${selectedSlotIdx + 1} · Sẵn sàng dựng tháp ở Bước 3`
-              : `${info.towerSlots.length} ô đặt tháp · Màn ${info.stage} (${info.zoneName})`}
+              : `${info.towerSlots.length} ô đặt tháp · Màn ${info.stage} · ${info.biomeLabel}`}
           </span>
         </AiPlate>
       </footer>

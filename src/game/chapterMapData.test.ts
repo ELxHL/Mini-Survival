@@ -18,11 +18,12 @@ import {
 } from './chapterMapData.ts';
 import { PROP_META } from './assetManifest.ts';
 
-test('chapter 1 contains exactly 50 sequentially numbered stages across 3 non-snowy zones', () => {
+test('chapter 1 contains exactly 50 sequentially numbered stages across 3 zones and 5 distinct arena biomes', () => {
   assert.equal(CHAPTER_1_STAGES.length, TOTAL_STAGES);
   assert.equal(TOTAL_STAGES, 50);
   assert.equal(CHAPTER_ZONES.length, 3);
 
+  const seenBiomes = new Set<string>();
   let prevX = -1;
   for (let i = 0; i < CHAPTER_1_STAGES.length; i++) {
     const s = CHAPTER_1_STAGES[i];
@@ -31,8 +32,10 @@ test('chapter 1 contains exactly 50 sequentially numbered stages across 3 non-sn
     assert.ok(s.x > 60 && s.x < WORLD_WIDTH - 60);
     assert.ok(s.y >= 300 && s.y <= WORLD_HEIGHT - 280, `Stage ${s.stage} y=${s.y} out of safe band`);
     assert.equal(s.isBoss, s.stage % 10 === 0);
+    seenBiomes.add(s.arenaBgKey);
     prevX = s.x;
   }
+  assert.equal(seenBiomes.size, 5, '50 stages must showcase all 5 distinct non-snowy battlefield terrains');
 });
 
 test('every stage keeps spawn gate, castle, and 4-5 well-separated tower slots clear of UI and each other', () => {
@@ -46,17 +49,17 @@ test('every stage keeps spawn gate, castle, and 4-5 well-separated tower slots c
     const spawn = s.pathPoints[0];
     const base = s.pathPoints[s.pathPoints.length - 1];
     assert.ok(
-      spawn.x >= 130 && spawn.x <= 170 && spawn.y >= 200 && spawn.y <= 405,
+      spawn.x >= 115 && spawn.x <= 165 && spawn.y >= 185 && spawn.y <= 415,
       `Stage ${s.stage} spawn (${spawn.x},${spawn.y}) risks overlapping UI/fence`,
     );
     assert.ok(
-      base.x >= 830 && base.x <= 870 && base.y >= 200 && base.y <= 405,
+      base.x >= ARENA_WIDTH - 165 && base.x <= ARENA_WIDTH - 115 && base.y >= 185 && base.y <= 415,
       `Stage ${s.stage} castle (${base.x},${base.y}) risks overlapping UI/fence`,
     );
 
     const smooth = sampleSmoothCurve(s.pathPoints);
     for (const slot of s.towerSlots) {
-      assert.ok(slot.x >= 180 && slot.x <= 820 && slot.y >= 160 && slot.y <= 445);
+      assert.ok(slot.x >= 195 && slot.x <= ARENA_WIDTH - 195 && slot.y >= 140 && slot.y <= 460);
       const roadDist = getMinDistanceToPolyline(slot, smooth);
       assert.ok(roadDist >= 68, `Stage ${s.stage} slot too close to smooth road (${roadDist.toFixed(1)}px)`);
     }
@@ -67,7 +70,7 @@ test('every stage keeps spawn gate, castle, and 4-5 well-separated tower slots c
           s.towerSlots[i].x - s.towerSlots[j].x,
           s.towerSlots[i].y - s.towerSlots[j].y,
         );
-        assert.ok(d >= 132, `Stage ${s.stage} slots ${i} & ${j} too close (${d.toFixed(1)}px)`);
+        assert.ok(d >= 145, `Stage ${s.stage} slots ${i} & ${j} too close (${d.toFixed(1)}px)`);
       }
     }
   }
@@ -76,8 +79,8 @@ test('every stage keeps spawn gate, castle, and 4-5 well-separated tower slots c
 test('every stage has non-overlapping props strictly separated from each other, slots, landmarks, and roads', () => {
   for (const s of CHAPTER_1_STAGES) {
     assert.ok(
-      s.props.length >= 6 && s.props.length <= 13,
-      `Stage ${s.stage} expected 6..13 clean props (got ${s.props.length})`,
+      s.props.length >= 6 && s.props.length <= 14,
+      `Stage ${s.stage} expected 6..14 clean props (got ${s.props.length})`,
     );
 
     const smooth = sampleSmoothCurve(s.pathPoints);
@@ -91,18 +94,18 @@ test('every stage has non-overlapping props strictly separated from each other, 
       const p = s.props[i];
       const box = boxes[i];
       const meta = PROP_META[p.id];
-      const minRoad = meta.isGroundDetail ? 44 : 50;
+      const minRoad = meta.isGroundDetail ? 46 : 52;
 
       assert.ok(
-        box.left >= 95 && box.right <= ARENA_WIDTH - 95 && box.top >= 110 && box.bottom <= ARENA_HEIGHT - 68,
+        box.left >= 90 && box.right <= ARENA_WIDTH - 90 && box.top >= 100 && box.bottom <= ARENA_HEIGHT - 60,
         `Stage ${s.stage} prop ${p.id} bounds outside safe meadow`,
       );
-      assert.ok(!boxesOverlap(box, spawnBox, 16), `Stage ${s.stage} prop ${p.id} touches spawn gate`);
-      assert.ok(!boxesOverlap(box, baseBox, 16), `Stage ${s.stage} prop ${p.id} touches castle base`);
+      assert.ok(!boxesOverlap(box, spawnBox, 18), `Stage ${s.stage} prop ${p.id} touches spawn gate`);
+      assert.ok(!boxesOverlap(box, baseBox, 18), `Stage ${s.stage} prop ${p.id} touches castle base`);
 
       for (const slot of s.towerSlots) {
         const sd = distancePointToBox(slot, box);
-        assert.ok(sd >= 44, `Stage ${s.stage} prop ${p.id} overlaps tower slot (${sd.toFixed(1)}px)`);
+        assert.ok(sd >= 48, `Stage ${s.stage} prop ${p.id} overlaps tower slot (${sd.toFixed(1)}px)`);
       }
 
       const cx = (box.left + box.right) / 2;

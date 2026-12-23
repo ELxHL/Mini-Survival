@@ -9,6 +9,10 @@ export const GAME_ASSETS = {
     zone2: './assets/game/bg/zone-2.webp',
     zone3: './assets/game/bg/zone-3.webp',
     arenaMeadow: './assets/game/bg/arena-meadow.webp',
+    arenaAutumn: './assets/game/bg/arena-autumn.webp',
+    arenaValley: './assets/game/bg/arena-valley.webp',
+    arenaRuins: './assets/game/bg/arena-ruins.webp',
+    arenaHighland: './assets/game/bg/arena-highland.webp',
   },
   hud: {
     play: './assets/game/hud/btn-play.webp',
@@ -123,6 +127,10 @@ export const MAP_ASSET_URLS: readonly string[] = [
 
 export const ARENA_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.arenaMeadow,
+  GAME_ASSETS.bg.arenaAutumn,
+  GAME_ASSETS.bg.arenaValley,
+  GAME_ASSETS.bg.arenaRuins,
+  GAME_ASSETS.bg.arenaHighland,
   ...Object.values(GAME_ASSETS.arena),
   ...Object.values(GAME_ASSETS.props),
 ];
