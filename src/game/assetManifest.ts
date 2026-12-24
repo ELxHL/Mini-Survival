@@ -18,6 +18,7 @@ export const GAME_ASSETS = {
     arenaCoast: './assets/game/bg/arena-coast.webp',
     arenaCanyon: './assets/game/bg/arena-canyon.webp',
     arenaBlossom: './assets/game/bg/arena-blossom.webp',
+    stageRealVillage: './assets/game/bg/stage-real-village.webp',
   },
   hud: {
     play: './assets/game/hud/btn-play.webp',
@@ -158,6 +159,7 @@ export const ARENA_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.arenaCoast,
   GAME_ASSETS.bg.arenaCanyon,
   GAME_ASSETS.bg.arenaBlossom,
+  GAME_ASSETS.bg.stageRealVillage,
   ...Object.values(GAME_ASSETS.arena),
   ...Object.values(GAME_ASSETS.towers),
   ...Object.values(GAME_ASSETS.defenders),

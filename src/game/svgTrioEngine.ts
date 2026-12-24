@@ -23,19 +23,41 @@ import {
 export const TRIO_ARENA_W = 1000;
 export const TRIO_ARENA_H = 560;
 
-export const TRIO_TRACK_POINTS: readonly Point2D[] = [
-  { x: 52, y: 215 },
-  { x: 185, y: 215 },
-  { x: 238, y: 318 },
-  { x: 356, y: 392 },
-  { x: 500, y: 392 },
-  { x: 644, y: 392 },
-  { x: 762, y: 312 },
-  { x: 816, y: 215 },
-  { x: 948, y: 215 },
+// Lower scenic path crossing the painted wooden plank bridge over the blue brook
+export const TRIO_TRACK_LOWER: readonly Point2D[] = [
+  { x: 52, y: 266 },
+  { x: 135, y: 266 },
+  { x: 162, y: 342 },
+  { x: 238, y: 396 },
+  { x: 356, y: 412 },
+  { x: 492, y: 426 },
+  { x: 620, y: 424 },
+  { x: 745, y: 378 },
+  { x: 830, y: 326 },
+  { x: 860, y: 264 },
+  { x: 944, y: 264 },
 ];
 
-export const TRIO_TRACK_METRICS: PolylineMetrics = measurePolyline(TRIO_TRACK_POINTS);
+// Upper village path sweeping below the cottages & windmill
+export const TRIO_TRACK_UPPER: readonly Point2D[] = [
+  { x: 52, y: 266 },
+  { x: 135, y: 266 },
+  { x: 180, y: 202 },
+  { x: 276, y: 154 },
+  { x: 400, y: 146 },
+  { x: 560, y: 146 },
+  { x: 715, y: 154 },
+  { x: 805, y: 200 },
+  { x: 860, y: 264 },
+  { x: 944, y: 264 },
+];
+
+// Default alias retained for compatibility
+export const TRIO_TRACK_POINTS: readonly Point2D[] = TRIO_TRACK_LOWER;
+
+export const TRIO_TRACK_METRICS_LOWER: PolylineMetrics = measurePolyline(TRIO_TRACK_LOWER);
+export const TRIO_TRACK_METRICS_UPPER: PolylineMetrics = measurePolyline(TRIO_TRACK_UPPER);
+export const TRIO_TRACK_METRICS: PolylineMetrics = TRIO_TRACK_METRICS_LOWER;
 
 export interface TrioTowerSlotDef {
   slotIndex: number;
@@ -44,16 +66,19 @@ export interface TrioTowerSlotDef {
   y: number;
 }
 
+// Precisely calibrated to the 3 sunlit flat grassy clearings inside the village loop
 export const TRIO_TOWER_SLOTS: readonly TrioTowerSlotDef[] = [
-  { slotIndex: 0, typeId: 'archer', x: 316, y: 244 },
-  { slotIndex: 1, typeId: 'cannon', x: 500, y: 270 },
-  { slotIndex: 2, typeId: 'mage', x: 684, y: 244 },
+  { slotIndex: 0, typeId: 'archer', x: 282, y: 248 },
+  { slotIndex: 1, typeId: 'cannon', x: 496, y: 256 },
+  { slotIndex: 2, typeId: 'mage', x: 710, y: 248 },
 ];
 
+export type TrioLaneId = 'upper' | 'lower';
 export type TrioEnemyColor = 'coral' | 'amber' | 'teal' | 'violet';
 
 export interface TrioEnemy {
   id: number;
+  lane: TrioLaneId;
   progress: number;
   x: number;
   y: number;
@@ -291,7 +316,17 @@ function normalizeAngle(from: number, to: number): number {
   return d;
 }
 
-function makeEnemy(id: number, slot: number, startProgress = 0, preSpawned = false): TrioEnemy {
+function getMetricsForLane(lane: TrioLaneId): PolylineMetrics {
+  return lane === 'upper' ? TRIO_TRACK_METRICS_UPPER : TRIO_TRACK_METRICS_LOWER;
+}
+
+function makeEnemy(
+  id: number,
+  slot: number,
+  startProgress = 0,
+  preSpawned = false,
+  laneOverride?: TrioLaneId,
+): TrioEnemy {
   const presets: ReadonlyArray<{ hp: number; speed: number; colorKey: TrioEnemyColor; gold: number }> = [
     { hp: 85, speed: 0.064, colorKey: 'coral', gold: 10 },
     { hp: 62, speed: 0.078, colorKey: 'amber', gold: 12 },
@@ -299,10 +334,13 @@ function makeEnemy(id: number, slot: number, startProgress = 0, preSpawned = fal
     { hp: 175, speed: 0.05, colorKey: 'violet', gold: 30 },
   ];
   const tpl = presets[slot % presets.length];
-  const pos = samplePolylineAt(TRIO_TRACK_METRICS, startProgress);
-  const ahead = samplePolylineAt(TRIO_TRACK_METRICS, Math.min(1, startProgress + 0.01));
+  const lane: TrioLaneId = laneOverride ?? (slot % 2 === 0 ? 'lower' : 'upper');
+  const metrics = getMetricsForLane(lane);
+  const pos = samplePolylineAt(metrics, startProgress);
+  const ahead = samplePolylineAt(metrics, Math.min(1, startProgress + 0.01));
   return {
     id,
+    lane,
     progress: startProgress,
     x: pos.x,
     y: pos.y,
@@ -365,13 +403,14 @@ export function createTrioSimState(): TrioSimState {
     totalHits: 0,
   };
 
-  // Seed 3 starter enemies across the road so all 3 towers (Archer, Bomb, Mage) engage right away
+  // Seed 4 starter enemies split across BOTH upper village road & lower bridge road
   state.enemies.push(
-    makeEnemy(state.nextId++, 0, 0.72, true),
-    makeEnemy(state.nextId++, 1, 0.46, true),
-    makeEnemy(state.nextId++, 2, 0.16, true),
+    makeEnemy(state.nextId++, 0, 0.72, true, 'lower'),
+    makeEnemy(state.nextId++, 1, 0.48, true, 'lower'),
+    makeEnemy(state.nextId++, 2, 0.24, true, 'upper'),
+    makeEnemy(state.nextId++, 3, 0.56, true, 'upper'),
   );
-  state.spawnIndex = 3;
+  state.spawnIndex = 4;
   return state;
 }
 
@@ -658,8 +697,9 @@ export function stepTrioSim(
       });
       continue;
     }
-    const pos = samplePolylineAt(TRIO_TRACK_METRICS, e.progress);
-    const ahead = samplePolylineAt(TRIO_TRACK_METRICS, Math.min(1, e.progress + 0.01));
+    const metrics = getMetricsForLane(e.lane);
+    const pos = samplePolylineAt(metrics, e.progress);
+    const ahead = samplePolylineAt(metrics, Math.min(1, e.progress + 0.01));
     e.x = pos.x;
     e.y = pos.y;
     e.angle = Math.atan2(ahead.y - pos.y, ahead.x - pos.x);
