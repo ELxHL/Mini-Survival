@@ -1,6 +1,10 @@
 import { GAME_ASSETS } from './assetManifest';
 import type { Point2D } from './chapterMapData';
 import {
+  buildModularDataFromCustom,
+  getCustomStage,
+} from './customStageStore';
+import {
   generateModularStageMap,
   type ModularMapData,
 } from './modularMapGen';
@@ -318,6 +322,7 @@ export function getRealStageConfig(stage: number): RealStageConfig {
 export function getResolvedMapLayout(stage: number): {
   stageCfg: RealStageConfig;
   mode: 'boss-image' | 'modular';
+  isCustom?: boolean;
   map: RealMapDef;
   modular?: ModularMapData;
   lowerLane: readonly Point2D[];
@@ -327,6 +332,32 @@ export function getResolvedMapLayout(stage: number): {
   exitPt: Point2D;
 } {
   const stageCfg = getRealStageConfig(stage);
+  const custom = getCustomStage(stageCfg.stage);
+  if (custom) {
+    const mod = buildModularDataFromCustom(custom);
+    return {
+      stageCfg: { ...stageCfg, mode: 'modular', name: mod.biome.label },
+      mode: 'modular',
+      isCustom: true,
+      map: {
+        id: 'village',
+        label: mod.biome.label,
+        bgSrc: mod.biome.groundTex,
+        backdropHex: mod.biome.backdropHex,
+        lowerLane: mod.lowerLane,
+        upperLane: mod.upperLane,
+        towerSlots: mod.towerSlots,
+        spawnPt: mod.spawnPt,
+        exitPt: mod.exitPt,
+      },
+      modular: mod,
+      lowerLane: mod.lowerLane,
+      upperLane: mod.upperLane,
+      towerSlots: mod.towerSlots,
+      spawnPt: mod.spawnPt,
+      exitPt: mod.exitPt,
+    };
+  }
 
   if (stageCfg.mode === 'modular') {
     const mod = generateModularStageMap(stageCfg.stage);

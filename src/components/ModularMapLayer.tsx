@@ -18,6 +18,7 @@ const INK = '#2a221d';
 interface ModularMapBaseProps {
   map: ModularMapData;
   elapsed: number;
+  bakeKey?: string;
 }
 
 /** Crisp SVG arched wooden plank or medieval stone bridge aligned squarely over road×river crossings */
@@ -137,24 +138,25 @@ export function ModularPropSprite({
  * live animated river/lava shimmer highlights, crisp auto-aligned bridges, and
  * grounded ground-detail scenery props.
  */
-export function ModularMapBase({ map, elapsed }: ModularMapBaseProps) {
+export function ModularMapBase({ map, elapsed, bakeKey }: ModularMapBaseProps) {
   const { biome } = map;
-  const [bakedState, setBakedState] = useState<{ stage: number; url: string | null }>(() => ({
-    stage: map.stage,
-    url: getCachedBakedStageUrl(map.stage),
+  const fullKey = `${map.stage}:${bakeKey ?? 'default'}`;
+  const [bakedState, setBakedState] = useState<{ key: string; url: string | null }>(() => ({
+    key: fullKey,
+    url: getCachedBakedStageUrl(map.stage, bakeKey),
   }));
 
   useEffect(() => {
-    const existing = getCachedBakedStageUrl(map.stage);
+    const existing = getCachedBakedStageUrl(map.stage, bakeKey);
     if (existing) {
-      setBakedState({ stage: map.stage, url: existing });
+      setBakedState({ key: fullKey, url: existing });
       return;
     }
 
     let cancelled = false;
-    bakeModularStageImage(map)
+    bakeModularStageImage(map, bakeKey)
       .then((url) => {
-        if (!cancelled) setBakedState({ stage: map.stage, url });
+        if (!cancelled) setBakedState({ key: fullKey, url });
       })
       .catch(() => {
         // Leave solid backdrop color if texture loading fails unexpectedly
@@ -163,9 +165,10 @@ export function ModularMapBase({ map, elapsed }: ModularMapBaseProps) {
     return () => {
       cancelled = true;
     };
-  }, [map]);
+  }, [map, bakeKey, fullKey]);
 
-  const activeUrl = bakedState.stage === map.stage ? bakedState.url : getCachedBakedStageUrl(map.stage);
+  const activeUrl =
+    bakedState.key === fullKey ? bakedState.url : getCachedBakedStageUrl(map.stage, bakeKey);
   const streamPath = map.streamPoints ? buildSmoothSvgPath(map.streamPoints) : null;
 
   return (

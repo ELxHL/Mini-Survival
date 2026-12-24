@@ -101,3 +101,42 @@ test('switchTrioStage loads Boss 20/35/50 maps, spawns crowned Boss Golem, and k
   assert.equal(sim.upperMetrics, undefined);
   assert.ok(sim.enemies.every((e) => e.lane === 'lower'));
 });
+
+test('enemies crossing the goal flag subtract player HP (-1 normal, -5 boss) and blank custom stages stay safe', async () => {
+  const { DEFAULT_PLAYER_HP, resetTrioHp, switchTrioStage } = await import('./svgTrioEngine');
+  const { buildBlankCustomStage, deleteCustomStage, saveCustomStage } = await import('./customStageStore');
+
+  const sim = createTrioSimState(1);
+  assert.equal(sim.playerHp, DEFAULT_PLAYER_HP);
+  assert.equal(sim.hasPath, true);
+
+  // Force one normal enemy right before the flag and one Boss enemy right before the flag
+  sim.enemies = [
+    { ...sim.enemies[0], progress: 0.999, isBoss: false },
+    { ...sim.enemies[0], id: 9999, progress: 0.999, isBoss: true },
+  ];
+  stepTrioSim(sim, 0.05);
+  assert.equal(sim.playerHp, DEFAULT_PLAYER_HP - 6, 'Normal (-1) + Boss (-5) breach must subtract 6 HP');
+  assert.ok(sim.castleFlash > 0.5, 'Goal flag flash must trigger on breach');
+  assert.ok(sim.pops.some((p) => p.text === '-1 ❤'));
+  assert.ok(sim.pops.some((p) => p.text === '-5 ❤'));
+
+  resetTrioHp(sim);
+  assert.equal(sim.playerHp, DEFAULT_PLAYER_HP);
+
+  // Blank custom stage with no path must never crash or spawn enemies
+  saveCustomStage(buildBlankCustomStage(9, 'snow'));
+  try {
+    switchTrioStage(sim, 9);
+    assert.equal(sim.hasPath, false);
+    assert.equal(sim.enemies.length, 0);
+    spawnTrioEnemy(sim);
+    triggerTrioWave(sim);
+    stepTrioSim(sim, 1 / 60);
+    assert.equal(sim.enemies.length, 0);
+    assert.equal(sim.playerHp, DEFAULT_PLAYER_HP);
+  } finally {
+    deleteCustomStage(9);
+  }
+});
+

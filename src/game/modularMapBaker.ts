@@ -17,7 +17,24 @@ import {
  */
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
-const bakedUrlCache = new Map<number, string>();
+const bakedUrlCache = new Map<string, string>();
+
+function makeCacheKey(stage: number, cacheKey?: string): string {
+  return `${stage}:${cacheKey ?? 'default'}`;
+}
+
+export function invalidateBakedStageCache(stage?: number): void {
+  if (stage === undefined) {
+    bakedUrlCache.clear();
+    return;
+  }
+  const prefix = `${stage}:`;
+  for (const key of bakedUrlCache.keys()) {
+    if (key.startsWith(prefix)) {
+      bakedUrlCache.delete(key);
+    }
+  }
+}
 
 function loadTexture(src: string): Promise<HTMLImageElement> {
   const existing = imageCache.get(src);
@@ -35,8 +52,8 @@ function loadTexture(src: string): Promise<HTMLImageElement> {
 }
 
 function tracePolyline(ctx: CanvasRenderingContext2D, pts: readonly Point2D[]): void {
-  if (pts.length === 0) return;
   ctx.beginPath();
+  if (pts.length === 0) return;
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) {
     ctx.lineTo(pts[i].x, pts[i].y);
@@ -57,12 +74,16 @@ function makeScaledPattern(
   return ctx.createPattern(tile, 'repeat');
 }
 
-export function getCachedBakedStageUrl(stage: number): string | null {
-  return bakedUrlCache.get(stage) ?? null;
+export function getCachedBakedStageUrl(stage: number, cacheKey?: string): string | null {
+  return bakedUrlCache.get(makeCacheKey(stage, cacheKey)) ?? null;
 }
 
-export async function bakeModularStageImage(map: ModularMapData): Promise<string> {
-  const cached = bakedUrlCache.get(map.stage);
+export async function bakeModularStageImage(
+  map: ModularMapData,
+  cacheKey?: string,
+): Promise<string> {
+  const key = makeCacheKey(map.stage, cacheKey);
+  const cached = bakedUrlCache.get(key);
   if (cached) return cached;
 
   const { biome } = map;
@@ -149,8 +170,10 @@ export async function bakeModularStageImage(map: ModularMapData): Promise<string
 
   // Layer 4: Layered dual-outlined road ribbons textured with seamless AI dirt/cobblestone
   const rw = map.roadWidth;
-  const lanes = map.upperLane ? [map.upperLane, map.lowerLane] : [map.lowerLane];
-  const rPat = makeScaledPattern(ctx, roadImg, biome.roadScale);
+  const lanes = (map.upperLane ? [map.upperLane, map.lowerLane] : [map.lowerLane]).filter(
+    (lane) => lane.length > 1,
+  );
+  const rPat = lanes.length > 0 ? makeScaledPattern(ctx, roadImg, biome.roadScale) : null;
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -232,6 +255,6 @@ export async function bakeModularStageImage(map: ModularMapData): Promise<string
 
   // Use WebP when supported, falling back cleanly to PNG
   const url = canvas.toDataURL('image/webp', 0.88);
-  bakedUrlCache.set(map.stage, url);
+  bakedUrlCache.set(key, url);
   return url;
 }

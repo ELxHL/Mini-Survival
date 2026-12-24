@@ -207,10 +207,15 @@ export interface TrioTowerState {
 
 export type TrioSoundEvent = 'twang' | 'boom' | 'cast' | 'hit' | 'kill' | 'upgrade' | 'build';
 
+export const DEFAULT_PLAYER_HP = 20;
+
 export interface TrioSimState {
   nextId: number;
   elapsed: number;
   stage: number;
+  hasPath: boolean;
+  playerHp: number;
+  maxPlayerHp: number;
   activeSlots: readonly [TrioTowerSlotDef, TrioTowerSlotDef, TrioTowerSlotDef];
   lowerMetrics: PolylineMetrics;
   upperMetrics?: PolylineMetrics;
@@ -450,6 +455,11 @@ function seedStageEnemies(state: TrioSimState): void {
   state.castleFlash = 0;
   state.spawnTimer = 1.05;
 
+  if (!state.hasPath) {
+    state.spawnIndex = 0;
+    return;
+  }
+
   if (stageCfg.isBoss) {
     // Spawn the giant crowned Boss Golem prominently plus 3 escorts!
     state.enemies.push(
@@ -476,15 +486,30 @@ function seedStageEnemies(state: TrioSimState): void {
   state.spawnIndex = 4;
 }
 
+const FALLBACK_EMPTY_METRICS: PolylineMetrics = measurePolyline([
+  { x: 64, y: 274 },
+  { x: 936, y: 274 },
+]);
+
+export function resetTrioHp(state: TrioSimState): void {
+  state.playerHp = state.maxPlayerHp;
+  state.castleFlash = 0;
+}
+
 export function createTrioSimState(initialStage = 1): TrioSimState {
   const layout = getResolvedMapLayout(initialStage);
+  const hasPath = layout.lowerLane.length >= 2;
+  const hasUpper = Boolean(layout.upperLane && layout.upperLane.length >= 2);
   const state: TrioSimState = {
     nextId: 1,
     elapsed: 0,
     stage: layout.stageCfg.stage,
+    hasPath,
+    playerHp: DEFAULT_PLAYER_HP,
+    maxPlayerHp: DEFAULT_PLAYER_HP,
     activeSlots: buildActiveSlots(layout.towerSlots),
-    lowerMetrics: measurePolyline(layout.lowerLane),
-    upperMetrics: layout.upperLane ? measurePolyline(layout.upperLane) : undefined,
+    lowerMetrics: hasPath ? measurePolyline(layout.lowerLane) : FALLBACK_EMPTY_METRICS,
+    upperMetrics: hasUpper && layout.upperLane ? measurePolyline(layout.upperLane) : undefined,
     towers: [
       makeTower(0, 'archer'),
       makeTower(1, 'cannon'),
@@ -509,10 +534,14 @@ export function createTrioSimState(initialStage = 1): TrioSimState {
 export function switchTrioStage(state: TrioSimState, stage: number): void {
   const clamped = Math.max(1, Math.min(REAL_TOTAL_STAGES, Math.floor(stage)));
   const layout = getResolvedMapLayout(clamped);
+  const hasPath = layout.lowerLane.length >= 2;
+  const hasUpper = Boolean(layout.upperLane && layout.upperLane.length >= 2);
   state.stage = layout.stageCfg.stage;
+  state.hasPath = hasPath;
+  state.playerHp = state.maxPlayerHp;
   state.activeSlots = buildActiveSlots(layout.towerSlots);
-  state.lowerMetrics = measurePolyline(layout.lowerLane);
-  state.upperMetrics = layout.upperLane ? measurePolyline(layout.upperLane) : undefined;
+  state.lowerMetrics = hasPath ? measurePolyline(layout.lowerLane) : FALLBACK_EMPTY_METRICS;
+  state.upperMetrics = hasUpper && layout.upperLane ? measurePolyline(layout.upperLane) : undefined;
 
   for (let i = 0; i < state.towers.length; i++) {
     const tower = state.towers[i];
@@ -559,6 +588,7 @@ export function triggerTrioRebuild(state: TrioSimState, slotIndex: number): void
 }
 
 export function triggerTrioWave(state: TrioSimState): void {
+  if (!state.hasPath) return;
   const stageCfg = getRealStageConfig(state.stage);
   const hasBossAlive = state.enemies.some((e) => e.isBoss);
   if (stageCfg.isBoss && !hasBossAlive && state.enemies.length < 12) {
@@ -573,7 +603,7 @@ export function triggerTrioWave(state: TrioSimState): void {
 }
 
 export function spawnTrioEnemy(state: TrioSimState): void {
-  if (state.enemies.length >= 12) return;
+  if (!state.hasPath || state.enemies.length >= 12) return;
   state.enemies.push(makeEnemy(state, state.spawnIndex++, 0));
 }
 
@@ -710,10 +740,10 @@ export function stepTrioSim(
   const dt = Math.min(0.05, Math.max(0.001, rawDt));
   state.elapsed += dt;
 
-  // Periodic enemy stream with spawn gate dust burst
+  // Periodic enemy stream with subtle start dust burst (disabled on blank custom stages)
   state.castleFlash = Math.max(0, state.castleFlash - dt * 3.8);
   state.spawnTimer -= dt;
-  if (state.spawnTimer <= 0 && state.enemies.length < 7) {
+  if (state.hasPath && state.spawnTimer <= 0 && state.enemies.length < 7) {
     const spawned = makeEnemy(state, state.spawnIndex++, 0, false);
     state.enemies.push(spawned);
     state.blasts.push({
@@ -800,7 +830,9 @@ export function stepTrioSim(
     }
 
     if (e.progress >= 1) {
-      // Castle gate breach flash + puff
+      // Goal flag breach: subtract player HP (-1 normal, -5 Boss) + flash/pop!
+      const dmg = e.isBoss ? 5 : 1;
+      state.playerHp = Math.max(0, state.playerHp - dmg);
       state.castleFlash = 1;
       state.blasts.push({
         id: state.nextId++,
@@ -808,10 +840,20 @@ export function stepTrioSim(
         rarity: 'common',
         x: e.x,
         y: e.y - 4,
-        radius: 30,
+        radius: e.isBoss ? 40 : 30,
         age: 0,
-        duration: 0.38,
-        color: '#fde68a',
+        duration: 0.42,
+        color: '#ef4444',
+      });
+      state.pops.push({
+        id: state.nextId++,
+        x: e.x - 10,
+        y: e.y - 48,
+        vy: -44,
+        text: `-${dmg} ❤`,
+        life: 0,
+        maxLife: 0.85,
+        color: '#ff5252',
       });
       continue;
     }
