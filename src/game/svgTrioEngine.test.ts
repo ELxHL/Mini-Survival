@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createTrioSimState,
+  evalEnemyPose,
   getTrioTowerRange,
   setTrioTowerLevel,
   setTrioTowerRarity,
+  spawnTrioEnemy,
   stepTrioSim,
   triggerTrioWave,
 } from './svgTrioEngine';
@@ -39,4 +41,39 @@ test('upgrading rarity from common to legendary boosts range strictly across all
   assert.equal(sim.towers[0].level, 3);
   assert.equal(sim.towers[0].rarity, 'legendary');
   assert.ok(sim.towers[0].upgradePulse > 0.9);
+});
+
+test('enemies animate smoothly across spawn emerge, walk gait, stomps, hit recoil, and death tumble', () => {
+  const sim = createTrioSimState();
+  // Boost towers so kills happen briskly inside the test window
+  setTrioTowerRarity(sim, 0, 'legendary');
+  setTrioTowerRarity(sim, 1, 'legendary');
+  setTrioTowerRarity(sim, 2, 'legendary');
+  spawnTrioEnemy(sim);
+
+  const newest = sim.enemies[sim.enemies.length - 1];
+  assert.equal(newest.spawnAnim, 0, 'Freshly spawned enemy starts elastic emerge at 0');
+  const spawnPose = evalEnemyPose(newest, 0);
+  assert.ok(spawnPose.opacity < 0.2 && spawnPose.scaleX < 0.8);
+
+  let sawStomp = false;
+  let sawDeath = false;
+  let sawDyingEnemy = false;
+  let sawGoldPop = false;
+  let sawKnockback = false;
+
+  for (let i = 0; i < 240; i++) {
+    stepTrioSim(sim, 1 / 60);
+    if (sim.enemies.some((e) => e.knockback > 0.1 || e.hitShake > 0.1)) sawKnockback = true;
+    if (sim.dyingEnemies.length > 0) sawDyingEnemy = true;
+    if (sim.blasts.some((b) => b.kind === 'stomp')) sawStomp = true;
+    if (sim.blasts.some((b) => b.kind === 'death')) sawDeath = true;
+    if (sim.pops.some((p) => p.text.startsWith('+'))) sawGoldPop = true;
+  }
+
+  assert.ok(sawStomp, 'Enemies must trigger ground stomp/bounce rings on footfalls');
+  assert.ok(sawKnockback, 'Hits must apply recoil knockback and shake');
+  assert.ok(sawDyingEnemy, 'Defeated enemies must enter tumbling death animation');
+  assert.ok(sawDeath, 'Defeated enemies must emit colored death burst ring');
+  assert.ok(sawGoldPop, 'Defeated enemies must show floating +gold reward pop');
 });

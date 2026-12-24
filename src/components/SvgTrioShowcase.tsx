@@ -18,6 +18,7 @@ import {
   TRIO_TOWER_SLOTS,
   TRIO_TRACK_POINTS,
   createTrioSimState,
+  evalEnemyPose,
   getTrioTowerRange,
   setTrioTowerLevel,
   setTrioTowerRarity,
@@ -159,10 +160,10 @@ const BIOME_PRESETS: readonly BiomePreset[] = [
 
 // Tuned display size per AI enemy archetype (slime small, goblin nimble, orc sturdy, golem heavy)
 const ENEMY_SIZE: Record<TrioEnemy['colorKey'], { w: number; h: number; hpY: number }> = {
-  coral: { w: 42, h: 42, hpY: -44 },
-  amber: { w: 48, h: 48, hpY: -50 },
-  teal: { w: 50, h: 50, hpY: -52 },
-  violet: { w: 58, h: 58, hpY: -58 },
+  coral: { w: 42, h: 42, hpY: -56 },
+  amber: { w: 48, h: 48, hpY: -56 },
+  teal: { w: 50, h: 50, hpY: -56 },
+  violet: { w: 58, h: 58, hpY: -64 },
 };
 
 export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
@@ -333,8 +334,10 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             />
           </g>
 
-          {/* AI-painted Defender Castle */}
-          <g transform={`translate(${endPt.x - 4}, ${endPt.y - 4})`}>
+          {/* AI-painted Defender Castle (shakes & flashes briefly when enemy reaches door) */}
+          <g
+            transform={`translate(${(endPt.x - 4 + (sim.castleFlash > 0.05 ? Math.sin(sim.elapsed * 65) * sim.castleFlash * 4 : 0)).toFixed(1)}, ${endPt.y - 4})`}
+          >
             <ellipse cx="0" cy="26" rx="44" ry="13" fill="rgba(24, 30, 16, 0.34)" />
             <image
               href={GAME_ASSETS.arena.castleBase}
@@ -343,6 +346,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               width="108"
               height="96"
               preserveAspectRatio="xMidYMax meet"
+              style={sim.castleFlash > 0.25 ? { filter: `brightness(${(1 + sim.castleFlash * 0.55).toFixed(2)})` } : undefined}
             />
           </g>
 
@@ -425,37 +429,48 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             );
           })}
 
-          {/* AI-generated Cartoon Enemies (Slime, Goblin, Horned Orc, Crystal Golem) */}
+          {/* AI-generated Cartoon Enemies with full procedural animations (spawn, gait, hit recoil, flash, aura) */}
           {sim.enemies.map((e) => {
             const sz = ENEMY_SIZE[e.colorKey];
-            const hopY = Math.abs(Math.sin(sim.elapsed * 7.6 + e.wobblePhase)) * (e.colorKey === 'violet' ? 3.5 : 5.5);
-            const squish = 1 + e.scalePunch * 0.2;
+            const pose = evalEnemyPose(e, sim.elapsed);
             const hpPct = Math.max(0, Math.min(1, e.hp / e.maxHp));
             const dir = Math.cos(e.angle) >= -0.05 ? 1 : -1;
             const href = GAME_ASSETS.enemies[e.colorKey];
+            const isFlashing = e.hitFlash > 0.22;
 
             return (
-              <g key={e.id} transform={`translate(${e.x}, ${e.y})`}>
-                <ellipse cx="0" cy="8" rx={sz.w * 0.34} ry="6.5" fill="rgba(22, 26, 16, 0.38)" />
-                <g transform={`translate(0, ${-hopY.toFixed(1)}) scale(${(dir * squish).toFixed(2)}, ${(1 / Math.sqrt(squish)).toFixed(2)})`}>
+              <g key={e.id} transform={`translate(${(e.x + pose.offsetX).toFixed(1)}, ${e.y.toFixed(1)})`} opacity={pose.opacity.toFixed(2)}>
+                {/* Dynamic contact shadow shrinks on jump & widens on stomp landing */}
+                <ellipse
+                  cx="0"
+                  cy="8"
+                  rx={(sz.w * 0.35 * pose.shadowScale).toFixed(1)}
+                  ry={(6.8 * pose.shadowScale).toFixed(1)}
+                  fill="rgba(22, 26, 16, 0.38)"
+                />
+                {/* Transform anchored cleanly at enemy feet (y=+8) so squash & tilt stay grounded! */}
+                <g
+                  transform={`translate(0, ${(8 + pose.offsetY).toFixed(1)}) rotate(${(dir * pose.tiltDeg).toFixed(1)}) scale(${(dir * pose.scaleX).toFixed(3)}, ${pose.scaleY.toFixed(3)})`}
+                >
+                  {/* Subtle amethyst crystal aura behind Golem */}
+                  {e.colorKey === 'violet' ? (
+                    <circle
+                      cx={-sz.w * 0.22}
+                      cy={-sz.h * 0.62}
+                      r={10 + pose.crystalPulse * 4}
+                      fill="#c084fc"
+                      opacity={(0.18 + pose.crystalPulse * 0.16).toFixed(2)}
+                    />
+                  ) : null}
                   <image
                     href={href}
                     x={-sz.w / 2}
-                    y={-sz.h + 10}
+                    y={-sz.h + 2}
                     width={sz.w}
                     height={sz.h}
                     preserveAspectRatio="xMidYMax meet"
+                    style={isFlashing ? { filter: 'brightness(2.5) saturate(0.2)' } : undefined}
                   />
-                  {e.hitFlash > 0.22 ? (
-                    <ellipse
-                      cx="0"
-                      cy={-sz.h * 0.38}
-                      rx={sz.w * 0.38}
-                      ry={sz.h * 0.36}
-                      fill="#ffffff"
-                      opacity={e.hitFlash * 0.55}
-                    />
-                  ) : null}
                 </g>
                 {e.hp < e.maxHp ? (
                   <g transform={`translate(0, ${sz.hpY})`}>
@@ -470,6 +485,32 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     />
                   </g>
                 ) : null}
+              </g>
+            );
+          })}
+
+          {/* Defeated Enemies tumbling upward & fading out dramatically */}
+          {sim.dyingEnemies.map((d) => {
+            const sz = ENEMY_SIZE[d.colorKey];
+            const t = Math.min(1, d.age / d.duration);
+            const rot = d.spinDir * t * 145;
+            const sc = Math.max(0.25, 1 + Math.sin(t * Math.PI) * 0.18 - t * 0.52);
+            const op = Math.max(0, 1 - t * t);
+            return (
+              <g
+                key={`die-${d.id}`}
+                transform={`translate(${d.x.toFixed(1)}, ${d.y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${(d.dir * sc).toFixed(2)}, ${sc.toFixed(2)})`}
+                opacity={op.toFixed(2)}
+              >
+                <image
+                  href={GAME_ASSETS.enemies[d.colorKey]}
+                  x={-sz.w / 2}
+                  y={-sz.h + 10}
+                  width={sz.w}
+                  height={sz.h}
+                  preserveAspectRatio="xMidYMax meet"
+                  style={t < 0.25 ? { filter: 'brightness(2.8) saturate(0.15)' } : undefined}
+                />
               </g>
             );
           })}
@@ -521,7 +562,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             );
           })}
 
-          {/* Crisp Bomb Explosions, Magic Rune Bursts & Arrow Sparks */}
+          {/* Crisp Bomb Explosions, Magic Rune Bursts, Golem Stomps, Spawn Puffs & Death Rings */}
           {sim.blasts.map((b) => {
             const t = Math.min(1, b.age / b.duration);
             const r = b.radius * (0.35 + t * 0.8);
@@ -542,6 +583,41 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                   <circle cx="0" cy="0" r={r} fill="none" stroke={stroke} strokeWidth="3.5" />
                   <circle cx="0" cy="0" r={r * 0.45} fill="#ffffff" opacity="0.72" />
                 </g>
+              );
+            }
+            if (b.kind === 'stomp') {
+              return (
+                <ellipse
+                  key={b.id}
+                  cx={b.x}
+                  cy={b.y}
+                  rx={r * 1.1}
+                  ry={r * 0.36}
+                  fill="none"
+                  stroke={b.color ?? '#cbd5e1'}
+                  strokeWidth="2.6"
+                  opacity={op * 0.78}
+                />
+              );
+            }
+            if (b.kind === 'death') {
+              return (
+                <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
+                  <circle cx="0" cy="0" r={r * 1.05} fill={b.color ?? '#fde047'} opacity="0.28" />
+                  <circle cx="0" cy="0" r={r * 0.85} fill="none" stroke={b.color ?? '#ffffff'} strokeWidth="3.4" />
+                </g>
+              );
+            }
+            if (b.kind === 'spawn') {
+              return (
+                <circle
+                  key={b.id}
+                  cx={b.x}
+                  cy={b.y}
+                  r={r * 0.9}
+                  fill={b.color ?? '#f5e6c8'}
+                  opacity={op * 0.52}
+                />
               );
             }
             return <circle key={b.id} cx={b.x} cy={b.y} r={r * 0.65} fill="none" stroke="#fffdf5" strokeWidth="2.4" opacity={op} />;

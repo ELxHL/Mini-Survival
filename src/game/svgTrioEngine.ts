@@ -63,8 +63,38 @@ export interface TrioEnemy {
   speed: number;
   hitFlash: number;
   scalePunch: number;
+  knockback: number;
+  hitShake: number;
+  spawnAnim: number; // 0 -> 1 elastic emerge
+  walkCycle: number; // radians advancing smoothly with movement
+  lastStepIndex: number;
+  rewardGold: number;
   colorKey: TrioEnemyColor;
   wobblePhase: number;
+}
+
+export interface TrioDyingEnemy {
+  id: number;
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  colorKey: TrioEnemyColor;
+  age: number;
+  duration: number;
+  vx: number;
+  vy: number;
+  spinDir: 1 | -1;
+}
+
+export interface TrioEnemyPose {
+  offsetX: number;
+  offsetY: number;
+  scaleX: number;
+  scaleY: number;
+  tiltDeg: number;
+  shadowScale: number;
+  opacity: number;
+  crystalPulse: number;
 }
 
 export type TrioProjectileKind = 'arrow' | 'bomb' | 'magic';
@@ -91,13 +121,14 @@ export interface TrioProjectile {
 
 export interface TrioBlast {
   id: number;
-  kind: 'explosion' | 'magic' | 'spark';
+  kind: 'explosion' | 'magic' | 'spark' | 'stomp' | 'death' | 'spawn';
   rarity: TowerRarityId;
   x: number;
   y: number;
   radius: number;
   age: number;
   duration: number;
+  color?: string;
 }
 
 export interface TrioParticle {
@@ -109,6 +140,7 @@ export interface TrioParticle {
   life: number;
   maxLife: number;
   color: string;
+  gravity?: number;
 }
 
 export interface TrioDamagePop {
@@ -148,13 +180,99 @@ export interface TrioSimState {
   elapsed: number;
   towers: [TrioTowerState, TrioTowerState, TrioTowerState];
   enemies: TrioEnemy[];
+  dyingEnemies: TrioDyingEnemy[];
   projectiles: TrioProjectile[];
   blasts: TrioBlast[];
   particles: TrioParticle[];
   pops: TrioDamagePop[];
+  castleFlash: number;
   spawnTimer: number;
   spawnIndex: number;
   totalHits: number;
+}
+
+const ENEMY_BURST_COLOR: Record<TrioEnemyColor, string> = {
+  coral: '#f06c5b',
+  amber: '#e39b3d',
+  teal: '#4d9fb5',
+  violet: '#a855f7',
+};
+
+const ENEMY_GAIT_RATE: Record<TrioEnemyColor, number> = {
+  coral: 7.4,  // bouncy jelly hop
+  amber: 11.2, // brisk goblin scurry
+  teal: 7.2,   // sturdy orc march
+  violet: 4.8, // heavy golem stomp
+};
+
+/**
+ * Pure per-archetype procedural animation evaluator for AI enemies:
+ * - coral (Slime): tall-stretch / flat-squash jelly bounce + gentle air lean
+ * - amber (Goblin): snappy forward-rocking run + brisk double-step hop
+ * - teal  (Orc): steady armored march waddle + crisp footfall settle
+ * - violet (Golem): heavy lumbering stride + deep stomp compression + crystal pulse
+ */
+export function evalEnemyPose(e: TrioEnemy, elapsed: number): TrioEnemyPose {
+  const s = Math.max(0, Math.min(1, e.spawnAnim));
+  // Elastic ease-out on emerge from spawn gate
+  const spawnScale =
+    s >= 1
+      ? 1
+      : 1 - Math.pow(2, -9 * s) * Math.cos(s * Math.PI * 2.2) * 0.45;
+  const opacity = s >= 0.25 ? 1 : s / 0.25;
+
+  const wave = Math.sin(e.walkCycle);
+  const absWave = Math.abs(wave);
+  const strideCos = Math.cos(e.walkCycle);
+
+  let hopY = 0;
+  let stretchY = 1;
+  let squashX = 1;
+  let tiltDeg = 0;
+
+  if (e.colorKey === 'coral') {
+    // Slime: dramatic jelly bounce!
+    hopY = absWave * 10.5;
+    stretchY = absWave > 0.35 ? 1 + (absWave - 0.35) * 0.32 : 0.82 + absWave * 0.52;
+    squashX = 1 / Math.sqrt(stretchY);
+    tiltDeg = strideCos * 6.5;
+  } else if (e.colorKey === 'amber') {
+    // Goblin: brisk scurrying lean + quick lively hop!
+    hopY = absWave * 7.2;
+    stretchY = 0.94 + absWave * 0.14;
+    squashX = 1 / Math.sqrt(stretchY);
+    tiltDeg = 4.5 + wave * 9.5;
+  } else if (e.colorKey === 'teal') {
+    // Orc: sturdy marching waddle!
+    hopY = absWave * 4.4;
+    stretchY = 0.95 + absWave * 0.09;
+    squashX = 1 / Math.sqrt(stretchY);
+    tiltDeg = wave * 6.5;
+  } else {
+    // Golem: heavy stomping pause + deep impact dip!
+    const stompPhase = Math.pow(absWave, 0.72);
+    hopY = stompPhase * 5.2;
+    stretchY = absWave < 0.28 ? 0.88 + absWave * 0.42 : 1.0 + (absWave - 0.28) * 0.11;
+    squashX = 1 / Math.sqrt(stretchY);
+    tiltDeg = wave * 4.2 + strideCos * 2.1;
+  }
+
+  // Hit recoil squash + shake
+  const punch = e.scalePunch;
+  const hitScaleX = 1 + punch * 0.26;
+  const hitScaleY = 1 / Math.sqrt(hitScaleX);
+  const shakeX = e.hitShake > 0.02 ? Math.sin(elapsed * 72 + e.id) * e.hitShake * 4.8 : 0;
+
+  return {
+    offsetX: shakeX - e.knockback * Math.cos(e.angle) * 0.9,
+    offsetY: -hopY - e.knockback * Math.sin(e.angle) * 0.25,
+    scaleX: spawnScale * squashX * hitScaleX,
+    scaleY: spawnScale * stretchY * hitScaleY,
+    tiltDeg: tiltDeg - punch * 8,
+    shadowScale: Math.max(0.68, (1.06 - hopY * 0.032) * spawnScale),
+    opacity,
+    crystalPulse: 0.55 + Math.sin(elapsed * 4.2 + e.wobblePhase) * 0.35 + punch * 0.4,
+  };
 }
 
 export function getTrioTowerRange(
@@ -173,12 +291,12 @@ function normalizeAngle(from: number, to: number): number {
   return d;
 }
 
-function makeEnemy(id: number, slot: number, startProgress = 0): TrioEnemy {
-  const presets: ReadonlyArray<{ hp: number; speed: number; colorKey: TrioEnemyColor }> = [
-    { hp: 85, speed: 0.064, colorKey: 'coral' },
-    { hp: 62, speed: 0.078, colorKey: 'amber' },
-    { hp: 130, speed: 0.056, colorKey: 'teal' },
-    { hp: 175, speed: 0.05, colorKey: 'violet' },
+function makeEnemy(id: number, slot: number, startProgress = 0, preSpawned = false): TrioEnemy {
+  const presets: ReadonlyArray<{ hp: number; speed: number; colorKey: TrioEnemyColor; gold: number }> = [
+    { hp: 85, speed: 0.064, colorKey: 'coral', gold: 10 },
+    { hp: 62, speed: 0.078, colorKey: 'amber', gold: 12 },
+    { hp: 130, speed: 0.056, colorKey: 'teal', gold: 18 },
+    { hp: 175, speed: 0.05, colorKey: 'violet', gold: 30 },
   ];
   const tpl = presets[slot % presets.length];
   const pos = samplePolylineAt(TRIO_TRACK_METRICS, startProgress);
@@ -194,6 +312,12 @@ function makeEnemy(id: number, slot: number, startProgress = 0): TrioEnemy {
     speed: tpl.speed,
     hitFlash: 0,
     scalePunch: 0,
+    knockback: 0,
+    hitShake: 0,
+    spawnAnim: preSpawned ? 1 : 0,
+    walkCycle: (id * 1.35) % (Math.PI * 2),
+    lastStepIndex: 0,
+    rewardGold: tpl.gold,
     colorKey: tpl.colorKey,
     wobblePhase: (id * 1.6) % (Math.PI * 2),
   };
@@ -230,20 +354,22 @@ export function createTrioSimState(): TrioSimState {
       makeTower(2, 'mage'),
     ],
     enemies: [],
+    dyingEnemies: [],
     projectiles: [],
     blasts: [],
     particles: [],
     pops: [],
+    castleFlash: 0,
     spawnTimer: 0.9,
     spawnIndex: 0,
     totalHits: 0,
   };
 
-  // Seed 3 starter blobs across the road so all 3 towers (Archer, Bomb, Mage) engage right away
+  // Seed 3 starter enemies across the road so all 3 towers (Archer, Bomb, Mage) engage right away
   state.enemies.push(
-    makeEnemy(state.nextId++, 0, 0.72),
-    makeEnemy(state.nextId++, 1, 0.46),
-    makeEnemy(state.nextId++, 2, 0.16),
+    makeEnemy(state.nextId++, 0, 0.72, true),
+    makeEnemy(state.nextId++, 1, 0.46, true),
+    makeEnemy(state.nextId++, 2, 0.16, true),
   );
   state.spawnIndex = 3;
   return state;
@@ -427,20 +553,111 @@ export function stepTrioSim(
   const dt = Math.min(0.05, Math.max(0.001, rawDt));
   state.elapsed += dt;
 
-  // Periodic enemy stream
+  // Periodic enemy stream with spawn gate dust burst
+  state.castleFlash = Math.max(0, state.castleFlash - dt * 3.8);
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0 && state.enemies.length < 7) {
-    state.enemies.push(makeEnemy(state.nextId++, state.spawnIndex++, 0));
+    const spawned = makeEnemy(state.nextId++, state.spawnIndex++, 0, false);
+    state.enemies.push(spawned);
+    state.blasts.push({
+      id: state.nextId++,
+      kind: 'spawn',
+      rarity: 'common',
+      x: spawned.x + 6,
+      y: spawned.y + 4,
+      radius: 22,
+      age: 0,
+      duration: 0.34,
+      color: '#f5e6c8',
+    });
     state.spawnTimer = 1.55;
   }
 
-  // Advance blobs along road
+  // Advance enemies along road with full gait cycle, footstep dust/stomps & spawn emerge
   const aliveEnemies: TrioEnemy[] = [];
   for (const e of state.enemies) {
+    e.spawnAnim = Math.min(1, e.spawnAnim + dt * 3.1);
     e.progress += e.speed * dt;
-    e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+    e.hitFlash = Math.max(0, e.hitFlash - dt * 5.2);
     e.scalePunch = Math.max(0, e.scalePunch - dt * 5.8);
-    if (e.progress >= 1) continue;
+    e.knockback = Math.max(0, e.knockback - dt * 28);
+    e.hitShake = Math.max(0, e.hitShake - dt * 4.5);
+    e.walkCycle += dt * ENEMY_GAIT_RATE[e.colorKey];
+
+    // Trigger authentic footstep / bounce dust & golem shockwave on ground contact
+    const stepIndex = Math.floor(e.walkCycle / Math.PI);
+    if (stepIndex > e.lastStepIndex) {
+      e.lastStepIndex = stepIndex;
+      if (e.colorKey === 'violet') {
+        // Heavy Golem ground-slam ring + pebbles
+        state.blasts.push({
+          id: state.nextId++,
+          kind: 'stomp',
+          rarity: 'common',
+          x: e.x,
+          y: e.y + 7,
+          radius: 26,
+          age: 0,
+          duration: 0.36,
+          color: '#cbd5e1',
+        });
+        for (let k = 0; k < 2; k++) {
+          state.particles.push({
+            x: e.x + (k === 0 ? -9 : 9),
+            y: e.y + 5,
+            vx: (k === 0 ? -1 : 1) * (18 + Math.random() * 14),
+            vy: -24 - Math.random() * 16,
+            size: 3.4,
+            life: 0,
+            maxLife: 0.34,
+            color: '#94a3b8',
+            gravity: 120,
+          });
+        }
+      } else if (e.colorKey === 'coral') {
+        // Subtle slime bounce ring
+        state.blasts.push({
+          id: state.nextId++,
+          kind: 'stomp',
+          rarity: 'common',
+          x: e.x,
+          y: e.y + 7,
+          radius: 16,
+          age: 0,
+          duration: 0.24,
+          color: '#fca5a5',
+        });
+      } else {
+        // Brisk dust puff kicked behind goblin / orc boots
+        state.particles.push({
+          x: e.x - Math.cos(e.angle) * 9,
+          y: e.y + 6,
+          vx: -Math.cos(e.angle) * 18 + (Math.random() - 0.5) * 8,
+          vy: -12 - Math.random() * 10,
+          size: e.colorKey === 'teal' ? 4.8 : 3.8,
+          life: 0,
+          maxLife: 0.32,
+          color: '#f5e6c8',
+        });
+      }
+    }
+
+    if (e.progress >= 1) {
+      // Castle gate breach flash + puff
+      state.castleFlash = 1;
+      state.blasts.push({
+        id: state.nextId++,
+        kind: 'spawn',
+        rarity: 'common',
+        x: e.x,
+        y: e.y - 4,
+        radius: 30,
+        age: 0,
+        duration: 0.38,
+        color: '#fde68a',
+      });
+      continue;
+    }
     const pos = samplePolylineAt(TRIO_TRACK_METRICS, e.progress);
     const ahead = samplePolylineAt(TRIO_TRACK_METRICS, Math.min(1, e.progress + 0.01));
     e.x = pos.x;
@@ -541,6 +758,8 @@ export function stepTrioSim(
             e.hp -= p.damage;
             e.hitFlash = 1;
             e.scalePunch = 1;
+            e.knockback = 8.5;
+            e.hitShake = 1;
             state.totalHits += 1;
             hitAny = true;
           }
@@ -569,6 +788,7 @@ export function stepTrioSim(
             life: 0,
             maxLife: 0.35 + Math.random() * 0.16,
             color: k % 2 === 0 ? '#fb923c' : '#fef08a',
+            gravity: 110,
           });
         }
         onSound?.(hitAny ? 'hit' : 'boom');
@@ -583,7 +803,6 @@ export function stepTrioSim(
           age: 0,
           duration: p.kind === 'magic' ? 0.3 : 0.18,
         });
-        // Pick closest enemy near impact
         let closest: TrioEnemy | null = null;
         let bestDist = 40;
         for (const e of state.enemies) {
@@ -597,6 +816,8 @@ export function stepTrioSim(
           closest.hp -= p.damage;
           closest.hitFlash = 1;
           closest.scalePunch = 1;
+          closest.knockback = p.kind === 'magic' ? 4.5 : 6.0;
+          closest.hitShake = 0.85;
           state.totalHits += 1;
           state.pops.push({
             id: state.nextId++,
@@ -611,37 +832,80 @@ export function stepTrioSim(
                 ? getRarityBurstColor(p.rarity, '#7dd3fc')
                 : getRarityBurstColor(p.rarity, '#ffffff'),
           });
+          // Small hit-sparks bursting off enemy impact
+          const hitColor = p.kind === 'magic' ? '#7dd3fc' : '#fef08a';
+          for (let s = 0; s < 3; s++) {
+            const sa = Math.random() * Math.PI * 2;
+            state.particles.push({
+              x: closest.x,
+              y: closest.y - 12,
+              vx: Math.cos(sa) * (42 + Math.random() * 28),
+              vy: Math.sin(sa) * 30 - 25,
+              size: 3.1,
+              life: 0,
+              maxLife: 0.24,
+              color: hitColor,
+              gravity: 130,
+            });
+          }
           onSound?.('hit');
         }
       }
     }
   }
 
-  // Handle kills & clean pop particles
+  // Move defeated enemies into dramatic tumble/pop death animations + gold reward pop
   const surviving: TrioEnemy[] = [];
   for (const e of state.enemies) {
     if (e.hp <= 0) {
-      state.blasts.push({
-        id: state.nextId++,
-        kind: 'spark',
-        rarity: 'common',
+      const burstCol = ENEMY_BURST_COLOR[e.colorKey];
+      state.dyingEnemies.push({
+        id: e.id,
         x: e.x,
         y: e.y,
-        radius: 26,
+        dir: Math.cos(e.angle) >= -0.05 ? 1 : -1,
+        colorKey: e.colorKey,
         age: 0,
-        duration: 0.28,
+        duration: 0.48,
+        vx: -Math.cos(e.angle) * 28 + (e.id % 2 === 0 ? 12 : -12),
+        vy: -135,
+        spinDir: e.id % 2 === 0 ? 1 : -1,
       });
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
+      state.blasts.push({
+        id: state.nextId++,
+        kind: 'death',
+        rarity: 'common',
+        x: e.x,
+        y: e.y - 6,
+        radius: e.colorKey === 'violet' ? 38 : 28,
+        age: 0,
+        duration: 0.36,
+        color: burstCol,
+      });
+      state.pops.push({
+        id: state.nextId++,
+        x: e.x,
+        y: e.y - 36,
+        vy: -48,
+        text: `+${e.rewardGold}`,
+        life: 0,
+        maxLife: 0.72,
+        color: '#fde047',
+      });
+      const count = e.colorKey === 'violet' ? 10 : 7;
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + Math.random() * 0.3;
+        const spd = 45 + Math.random() * 58;
         state.particles.push({
           x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * 65,
-          vy: Math.sin(a) * 65 - 10,
-          size: 4.5,
+          y: e.y - 10,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 45,
+          size: e.colorKey === 'violet' ? 5.6 : 4.5,
           life: 0,
-          maxLife: 0.34,
-          color: '#ffffff',
+          maxLife: 0.46 + Math.random() * 0.14,
+          color: k % 2 === 0 ? burstCol : '#fffdf5',
+          gravity: 210,
         });
       }
       onSound?.('kill');
@@ -650,6 +914,16 @@ export function stepTrioSim(
     }
   }
   state.enemies = surviving;
+
+  // Update tumbling/fading dying enemies with arc gravity
+  for (const d of state.dyingEnemies) {
+    d.age += dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vy += 460 * dt;
+  }
+  state.dyingEnemies = state.dyingEnemies.filter((d) => d.age < d.duration);
+
   state.projectiles = state.projectiles.filter((p) => p.alive);
 
   for (const b of state.blasts) b.age += dt;
@@ -659,8 +933,13 @@ export function stepTrioSim(
     pt.life += dt;
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
-    pt.vx *= Math.pow(0.18, dt);
-    pt.vy *= Math.pow(0.18, dt);
+    if (pt.gravity) {
+      pt.vy += pt.gravity * dt;
+      pt.vx *= Math.pow(0.45, dt);
+    } else {
+      pt.vx *= Math.pow(0.18, dt);
+      pt.vy *= Math.pow(0.18, dt);
+    }
   }
   state.particles = state.particles.filter((pt) => pt.life < pt.maxLife);
 
