@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Compass,
+  Map as MapIcon,
   Pause,
   Play,
   Plus,
@@ -9,6 +10,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { GAME_ASSETS, type AssetPropId } from '../game/assetManifest';
+import { buildSmoothSvgPath } from '../game/chapterMapData';
 import {
   TRIO_ARENA_H,
   TRIO_ARENA_W,
@@ -25,7 +28,6 @@ import {
   type TrioEnemy,
   type TrioSimState,
 } from '../game/svgTrioEngine';
-import { buildSmoothSvgPath } from '../game/chapterMapData';
 import {
   RARITY_ORDER,
   TOWER_DEFS,
@@ -42,39 +44,133 @@ interface SvgTrioShowcaseProps {
 
 const INK = '#2a221d';
 const TRACK_PATH_D = buildSmoothSvgPath(TRIO_TRACK_POINTS);
-
 const SHORT_NAMES = ['Cung', 'Bom', 'Phép'] as const;
 
-const ENEMY_FILL: Record<TrioEnemy['colorKey'], string> = {
-  coral: '#e86a68',
-  amber: '#f2b144',
-  teal: '#4da7d4',
-  violet: '#9c78d6',
-};
+interface BiomePreset {
+  id: string;
+  label: string;
+  bg: string;
+  backdropHex: string;
+  roadRim: string;
+  roadFill: string;
+  roadDash: string;
+  props: ReadonlyArray<{ id: AssetPropId; x: number; y: number; w: number; h: number }>;
+}
 
-const ENEMY_HIGHLIGHT: Record<TrioEnemy['colorKey'], string> = {
-  coral: '#f59c9b',
-  amber: '#f9d07f',
-  teal: '#8ad0ee',
-  violet: '#c3aae8',
-};
-
-const MEADOW_PROPS: ReadonlyArray<{ x: number; y: number; s: number; kind: 'tree' | 'bush' | 'rock' }> = [
-  { x: 108, y: 122, s: 1.0, kind: 'tree' },
-  { x: 112, y: 392, s: 0.94, kind: 'tree' },
-  { x: 215, y: 452, s: 0.88, kind: 'bush' },
-  { x: 892, y: 122, s: 0.98, kind: 'tree' },
-  { x: 882, y: 396, s: 0.92, kind: 'bush' },
-  { x: 408, y: 118, s: 0.82, kind: 'rock' },
-  { x: 594, y: 118, s: 0.86, kind: 'bush' },
-  { x: 785, y: 454, s: 0.84, kind: 'rock' },
+// Reuses existing AI-generated biome maps & props while keeping our simple SVG towers center stage
+const BIOME_PRESETS: readonly BiomePreset[] = [
+  {
+    id: 'meadow',
+    label: 'Đồng cỏ',
+    bg: GAME_ASSETS.bg.arenaMeadow,
+    backdropHex: '#5b993f',
+    roadRim: '#a9804e',
+    roadFill: '#e8cfa0',
+    roadDash: '#c6a066',
+    props: [
+      { id: 'windmill', x: 148, y: 112, w: 68, h: 86 },
+      { id: 'bushDaisy', x: 256, y: 118, w: 58, h: 38 },
+      { id: 'flowersTuft', x: 416, y: 112, w: 50, h: 34 },
+      { id: 'lanternPost', x: 586, y: 118, w: 32, h: 66 },
+      { id: 'cottageHut', x: 850, y: 120, w: 72, h: 72 },
+      { id: 'haystack', x: 158, y: 388, w: 56, h: 50 },
+      { id: 'lilyPond', x: 232, y: 454, w: 86, h: 52 },
+      { id: 'rock', x: 758, y: 446, w: 54, h: 46 },
+      { id: 'treeOak', x: 874, y: 394, w: 72, h: 80 },
+    ],
+  },
+  {
+    id: 'blossom',
+    label: 'Anh đào',
+    bg: GAME_ASSETS.bg.arenaBlossom,
+    backdropHex: '#6da557',
+    roadRim: '#b58d7a',
+    roadFill: '#f3e1d6',
+    roadDash: '#d7b2a2',
+    props: [
+      { id: 'treeBlossom', x: 146, y: 116, w: 70, h: 78 },
+      { id: 'stoneBench', x: 412, y: 118, w: 66, h: 44 },
+      { id: 'lanternPost', x: 588, y: 116, w: 32, h: 66 },
+      { id: 'treeBlossom', x: 854, y: 118, w: 72, h: 80 },
+      { id: 'flowersTuft', x: 170, y: 392, w: 54, h: 36 },
+      { id: 'lilyPond', x: 248, y: 454, w: 86, h: 52 },
+      { id: 'wishingWell', x: 854, y: 394, w: 58, h: 74 },
+      { id: 'shrubStones', x: 748, y: 446, w: 54, h: 38 },
+    ],
+  },
+  {
+    id: 'autumn',
+    label: 'Rừng phong',
+    bg: GAME_ASSETS.bg.arenaAutumn,
+    backdropHex: '#6f853b',
+    roadRim: '#8d5b34',
+    roadFill: '#dfb886',
+    roadDash: '#b8834b',
+    props: [
+      { id: 'autumnTree', x: 146, y: 116, w: 70, h: 78 },
+      { id: 'pumpkinPatch', x: 408, y: 118, w: 68, h: 44 },
+      { id: 'campfire', x: 588, y: 120, w: 64, h: 36 },
+      { id: 'cottageHut', x: 852, y: 122, w: 72, h: 72 },
+      { id: 'haystack', x: 158, y: 390, w: 56, h: 50 },
+      { id: 'mushrooms', x: 242, y: 450, w: 56, h: 42 },
+      { id: 'autumnTree', x: 866, y: 394, w: 72, h: 80 },
+      { id: 'rock', x: 754, y: 448, w: 54, h: 46 },
+    ],
+  },
+  {
+    id: 'coast',
+    label: 'Bờ biển',
+    bg: GAME_ASSETS.bg.arenaCoast,
+    backdropHex: '#3f95a3',
+    roadRim: '#9d8968',
+    roadFill: '#f1dfb9',
+    roadDash: '#cbb286',
+    props: [
+      { id: 'scoutTent', x: 146, y: 120, w: 70, h: 54 },
+      { id: 'shrubStones', x: 410, y: 116, w: 56, h: 38 },
+      { id: 'signpostLogs', x: 590, y: 120, w: 62, h: 56 },
+      { id: 'treePine', x: 858, y: 116, w: 62, h: 80 },
+      { id: 'rock', x: 154, y: 392, w: 56, h: 48 },
+      { id: 'fernsReeds', x: 246, y: 448, w: 56, h: 42 },
+      { id: 'campfire', x: 846, y: 394, w: 66, h: 36 },
+      { id: 'rock', x: 750, y: 448, w: 52, h: 44 },
+    ],
+  },
+  {
+    id: 'highland',
+    label: 'Cao nguyên',
+    bg: GAME_ASSETS.bg.arenaHighland,
+    backdropHex: '#5a7852',
+    roadRim: '#6a6f75',
+    roadFill: '#d2cfc4',
+    roadDash: '#9b988d',
+    props: [
+      { id: 'obelisk', x: 146, y: 116, w: 42, h: 74 },
+      { id: 'ruin', x: 410, y: 116, w: 48, h: 56 },
+      { id: 'lanternPost', x: 590, y: 118, w: 32, h: 66 },
+      { id: 'treePine', x: 858, y: 116, w: 62, h: 80 },
+      { id: 'rock', x: 158, y: 392, w: 56, h: 48 },
+      { id: 'ruin', x: 244, y: 444, w: 48, h: 54 },
+      { id: 'scoutTent', x: 854, y: 394, w: 72, h: 56 },
+      { id: 'shrubStones', x: 748, y: 448, w: 56, h: 38 },
+    ],
+  },
 ];
+
+// Tuned display size per AI enemy archetype (slime small, goblin nimble, orc sturdy, golem heavy)
+const ENEMY_SIZE: Record<TrioEnemy['colorKey'], { w: number; h: number; hpY: number }> = {
+  coral: { w: 42, h: 42, hpY: -44 },
+  amber: { w: 48, h: 48, hpY: -50 },
+  teal: { w: 50, h: 50, hpY: -52 },
+  violet: { w: 58, h: 58, hpY: -58 },
+};
 
 export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const simRef = useRef<TrioSimState>(createTrioSimState());
   const [, setTick] = useState(0);
 
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  const [biomeIdx, setBiomeIdx] = useState<number>(0);
   const [paused, setPaused] = useState<boolean>(false);
   const [speed, setSpeed] = useState<0.35 | 1 | 2>(1);
   const [showRange, setShowRange] = useState<boolean>(true);
@@ -105,6 +201,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   }, [paused]);
 
   const sim = simRef.current;
+  const biome = BIOME_PRESETS[biomeIdx];
   const activeTower = sim.towers[selectedIdx];
   const activeSlot = TRIO_TOWER_SLOTS[selectedIdx];
   const activeDef = TOWER_DEFS[activeTower.typeId];
@@ -136,77 +233,77 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
     setTick((t) => t + 1);
   };
 
+  const handleCycleBiome = () => {
+    setBiomeIdx((i) => (i + 1) % BIOME_PRESETS.length);
+    playHudClickSound(soundOn, 'soft');
+  };
+
   const startPt = TRIO_TRACK_POINTS[0];
   const endPt = TRIO_TRACK_POINTS[TRIO_TRACK_POINTS.length - 1];
 
   return (
-    <main className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#79bc58] text-[#2a221d] select-none">
-      {/* Cheerful sunlit flat-vector SVG meadow showing all 3 towers together */}
+    <main
+      className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden text-[#2a221d] select-none"
+      style={{ backgroundColor: biome.backdropHex }}
+    >
+      {/* Full-bleed AI-painted arena background matching active biome */}
+      <img
+        src={biome.bg}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+      />
+      {/* Gentle edge vignette so top stats & bottom dock stay crystal-clear without heavy boxes */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/35 to-transparent"
+      />
+
+      {/* Hybrid Battlefield: AI Map + AI Props + AI Enemies + Hand-Drawn Simple SVG Towers */}
       <div
         onClick={() => {
           spawnTrioEnemy(simRef.current);
           playHudClickSound(soundOn, 'soft');
           setTick((t) => t + 1);
         }}
-        className="relative flex flex-1 cursor-pointer items-center justify-center overflow-hidden pt-[42px] pb-[78px] sm:pt-[48px] sm:pb-[86px]"
+        className="relative z-10 flex flex-1 cursor-pointer items-center justify-center overflow-hidden pt-[40px] pb-[76px] sm:pt-[46px] sm:pb-[84px]"
       >
         <svg
           viewBox={`0 0 ${TRIO_ARENA_W} ${TRIO_ARENA_H}`}
           preserveAspectRatio="xMidYMid meet"
           className="h-full w-full"
           role="img"
-          aria-label="Ba tháp phòng thủ SVG đơn giản: Tháp Cung, Tháp Bom và Tháp Phép"
+          aria-label="Ba tháp phòng thủ SVG đơn giản trên bản đồ và quái ảnh AI"
         >
-          {/* Soft sunlit grass mounds */}
-          <ellipse cx="185" cy="480" rx="220" ry="95" fill="#6fb04f" opacity="0.55" />
-          <ellipse cx="820" cy="115" rx="210" ry="95" fill="#88c965" opacity="0.52" />
-          <ellipse cx="500" cy="285" rx="260" ry="125" fill="#84c561" opacity="0.4" />
-
-          {/* Clean winding sandy road */}
-          <path d={TRACK_PATH_D} fill="none" stroke="#5a943d" strokeWidth="58" strokeLinecap="round" strokeLinejoin="round" opacity="0.42" />
-          <path d={TRACK_PATH_D} fill="none" stroke="#a9804e" strokeWidth="48" strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TRACK_PATH_D} fill="none" stroke="#e8cfa0" strokeWidth="38" strokeLinecap="round" strokeLinejoin="round" />
-          <path d={TRACK_PATH_D} fill="none" stroke="#f5e6c8" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" opacity="0.48" />
+          {/* Clean winding sandy/stone road matching the active AI biome */}
+          <path d={TRACK_PATH_D} fill="none" stroke="rgba(26,20,14,0.28)" strokeWidth="58" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TRACK_PATH_D} fill="none" stroke={biome.roadRim} strokeWidth="49" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TRACK_PATH_D} fill="none" stroke={biome.roadFill} strokeWidth="39" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={TRACK_PATH_D} fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
           <path
             d={TRACK_PATH_D}
             fill="none"
-            stroke="#c9a56e"
+            stroke={biome.roadDash}
             strokeWidth="3.5"
             strokeDasharray="10 16"
             strokeDashoffset={-sim.elapsed * 26}
             strokeLinecap="round"
-            opacity="0.7"
+            opacity="0.78"
           />
 
-          {/* Simple low-detail trees, bushes & stones framing the arena */}
-          {MEADOW_PROPS.map((prop, i) => (
-            <g key={i} transform={`translate(${prop.x}, ${prop.y}) scale(${prop.s})`}>
-              {prop.kind === 'tree' ? (
-                <>
-                  <ellipse cx="0" cy="16" rx="19" ry="7" fill="rgba(42, 72, 26, 0.22)" />
-                  <rect x="-4.5" y="1" width="9" height="15" rx="3" fill="#8c5c34" stroke={INK} strokeWidth="2.4" />
-                  <circle cx="0" cy="-10" r="19" fill="#4f9b4d" stroke={INK} strokeWidth="2.6" />
-                  <circle cx="-5.5" cy="-15" r="9.5" fill="#70bd61" />
-                </>
-              ) : prop.kind === 'bush' ? (
-                <>
-                  <ellipse cx="0" cy="8" rx="18" ry="6" fill="rgba(42, 72, 26, 0.2)" />
-                  <path
-                    d="M-16,7 C-17,-6 -6,-11 0,-5 C6,-13 18,-6 16,7 Z"
-                    fill="#58a651"
-                    stroke={INK}
-                    strokeWidth="2.4"
-                    strokeLinejoin="round"
-                  />
-                  <circle cx="4" cy="-3" r="4.5" fill="#7ec968" />
-                </>
-              ) : (
-                <>
-                  <ellipse cx="0" cy="6" rx="14" ry="4.8" fill="rgba(42, 72, 26, 0.18)" />
-                  <path d="M-13,6 L-8,-6 L4,-7 L13,6 Z" fill="#9faab5" stroke={INK} strokeWidth="2.4" strokeLinejoin="round" />
-                  <path d="M-5,-4 L3,-4.5 L6,0 L-6,0 Z" fill="#c7d0d9" />
-                </>
-              )}
+          {/* AI-painted scenery props framing the road cleanly */}
+          {biome.props.map((prop, i) => (
+            <g key={`${biome.id}-${prop.id}-${i}`} transform={`translate(${prop.x}, ${prop.y})`}>
+              <ellipse cx="0" cy={prop.h * 0.36} rx={prop.w * 0.42} ry={prop.h * 0.14} fill="rgba(24, 34, 16, 0.28)" />
+              <image
+                href={GAME_ASSETS.props[prop.id]}
+                x={-prop.w / 2}
+                y={-prop.h / 2}
+                width={prop.w}
+                height={prop.h}
+                preserveAspectRatio="xMidYMax meet"
+              />
             </g>
           ))}
 
@@ -217,45 +314,66 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               cy={activeSlot.y + 18}
               r={activeRange}
               fill="rgba(255, 255, 255, 0.08)"
-              stroke={activeTower.rarity === 'common' ? 'rgba(255, 255, 255, 0.65)' : activeRar.borderColor}
-              strokeWidth="2.4"
+              stroke={activeTower.rarity === 'common' ? 'rgba(255, 255, 255, 0.78)' : activeRar.borderColor}
+              strokeWidth="2.6"
               strokeDasharray="9 8"
             />
           ) : null}
 
-          {/* Clean wooden Spawn Gate */}
-          <g transform={`translate(${startPt.x}, ${startPt.y})`}>
-            <ellipse cx="0" cy="14" rx="22" ry="7" fill="rgba(42, 68, 28, 0.25)" />
-            <rect x="-18" y="-22" width="36" height="36" rx="7" fill="#7c5231" stroke={INK} strokeWidth="2.8" />
-            <path d="M-11,14 L-11,-5 A11,11 0 0,1 11,-5 L11,14 Z" fill="#3a2923" stroke={INK} strokeWidth="2.2" />
-            <line x1="0" y1="-22" x2="0" y2="-36" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
-            <path d="M1,-35 L14,-31 L1,-26 Z" fill="#dc4c46" stroke={INK} strokeWidth="2" strokeLinejoin="round" />
+          {/* AI-painted Spawn Gate */}
+          <g transform={`translate(${startPt.x}, ${startPt.y - 4})`}>
+            <ellipse cx="0" cy="24" rx="34" ry="11" fill="rgba(24, 30, 16, 0.34)" />
+            <image
+              href={GAME_ASSETS.arena.spawnGate}
+              x="-42"
+              y="-48"
+              width="84"
+              height="80"
+              preserveAspectRatio="xMidYMax meet"
+            />
           </g>
 
-          {/* Clean stone Defender Castle */}
-          <g transform={`translate(${endPt.x}, ${endPt.y})`}>
-            <ellipse cx="0" cy="16" rx="28" ry="8" fill="rgba(42, 68, 28, 0.25)" />
-            <rect x="-22" y="-14" width="44" height="30" rx="4" fill="#d3dbe3" stroke={INK} strokeWidth="2.8" />
-            <rect x="-25" y="-22" width="14" height="10" rx="2" fill="#e6ecf2" stroke={INK} strokeWidth="2.4" />
-            <rect x="11" y="-22" width="14" height="10" rx="2" fill="#e6ecf2" stroke={INK} strokeWidth="2.4" />
-            <polygon points="-13,-14 0,-32 13,-14" fill="#3b6ea5" stroke={INK} strokeWidth="2.6" strokeLinejoin="round" />
-            <path d="M-7,16 L-7,5 A7,7 0 0,1 7,5 L7,16 Z" fill="#5e3a1f" stroke={INK} strokeWidth="2.2" />
+          {/* AI-painted Defender Castle */}
+          <g transform={`translate(${endPt.x - 4}, ${endPt.y - 4})`}>
+            <ellipse cx="0" cy="26" rx="44" ry="13" fill="rgba(24, 30, 16, 0.34)" />
+            <image
+              href={GAME_ASSETS.arena.castleBase}
+              x="-54"
+              y="-64"
+              width="108"
+              height="96"
+              preserveAspectRatio="xMidYMax meet"
+            />
           </g>
 
-          {/* Soft selection indicator ring evenly framing selected tower base */}
+          {/* AI-painted stone tower pads under all 3 SVG towers */}
+          {TRIO_TOWER_SLOTS.map((slot) => (
+            <image
+              key={`pad-${slot.typeId}`}
+              href={GAME_ASSETS.arena.towerPad}
+              x={slot.x - 54}
+              y={slot.y + 14}
+              width="108"
+              height="56"
+              preserveAspectRatio="xMidYMid meet"
+              opacity="0.96"
+            />
+          ))}
+
+          {/* Crisp selection ring framing selected tower pad */}
           <ellipse
             cx={activeSlot.x}
             cy={activeSlot.y + 42}
-            rx="56"
-            ry="19"
+            rx="59"
+            ry="23"
             fill="none"
             stroke={activeTower.rarity === 'common' ? '#fffdf5' : activeRar.color}
-            strokeWidth="2.8"
+            strokeWidth="3"
             strokeDasharray="10 6"
-            opacity="0.92"
+            opacity="0.94"
           />
 
-          {/* The 3 Properly Proportioned SVG Towers (Archer, Bomb, Mage) */}
+          {/* The 3 Hand-Drawn Simple Flat-Vector SVG Towers (Archer, Bomb, Mage) */}
           {sim.towers.map((tower, idx) => {
             const slot = TRIO_TOWER_SLOTS[idx];
             const cosAim = Math.cos(tower.aimAngle);
@@ -290,7 +408,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                   buildAnim={tower.buildAnim}
                   upgradePulse={tower.upgradePulse}
                 />
-                {/* Quiet short tower name neatly underneath footing */}
                 <text
                   x="0"
                   y="60"
@@ -299,7 +416,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                   fontWeight="800"
                   fill={selectedIdx === idx ? '#fef08a' : '#ffffff'}
                   stroke={INK}
-                  strokeWidth="3.2"
+                  strokeWidth="3.4"
                   paintOrder="stroke"
                 >
                   {TOWER_DEFS[tower.typeId].name}
@@ -308,34 +425,49 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             );
           })}
 
-          {/* Cute bouncing blob enemies */}
+          {/* AI-generated Cartoon Enemies (Slime, Goblin, Horned Orc, Crystal Golem) */}
           {sim.enemies.map((e) => {
-            const hopY = Math.abs(Math.sin(sim.elapsed * 7.2 + e.wobblePhase)) * 5.0;
+            const sz = ENEMY_SIZE[e.colorKey];
+            const hopY = Math.abs(Math.sin(sim.elapsed * 7.6 + e.wobblePhase)) * (e.colorKey === 'violet' ? 3.5 : 5.5);
             const squish = 1 + e.scalePunch * 0.2;
             const hpPct = Math.max(0, Math.min(1, e.hp / e.maxHp));
-            const dir = Math.cos(e.angle) >= 0 ? 1 : -1;
+            const dir = Math.cos(e.angle) >= -0.05 ? 1 : -1;
+            const href = GAME_ASSETS.enemies[e.colorKey];
 
             return (
               <g key={e.id} transform={`translate(${e.x}, ${e.y})`}>
-                <ellipse cx="0" cy="7" rx="13" ry="5" fill="rgba(42, 68, 28, 0.28)" />
+                <ellipse cx="0" cy="8" rx={sz.w * 0.34} ry="6.5" fill="rgba(22, 26, 16, 0.38)" />
                 <g transform={`translate(0, ${-hopY.toFixed(1)}) scale(${(dir * squish).toFixed(2)}, ${(1 / Math.sqrt(squish)).toFixed(2)})`}>
-                  <path
-                    d="M-13,5 Q-14,-15 0,-16 Q14,-15 13,5 Q0,10 -13,5 Z"
-                    fill={e.hitFlash > 0.25 ? '#ffffff' : ENEMY_FILL[e.colorKey]}
-                    stroke={INK}
-                    strokeWidth="2.6"
-                    strokeLinejoin="round"
+                  <image
+                    href={href}
+                    x={-sz.w / 2}
+                    y={-sz.h + 10}
+                    width={sz.w}
+                    height={sz.h}
+                    preserveAspectRatio="xMidYMax meet"
                   />
-                  {e.hitFlash <= 0.25 ? (
-                    <ellipse cx="-4" cy="-9" rx="4.5" ry="2.6" fill={ENEMY_HIGHLIGHT[e.colorKey]} opacity="0.85" />
+                  {e.hitFlash > 0.22 ? (
+                    <ellipse
+                      cx="0"
+                      cy={-sz.h * 0.38}
+                      rx={sz.w * 0.38}
+                      ry={sz.h * 0.36}
+                      fill="#ffffff"
+                      opacity={e.hitFlash * 0.55}
+                    />
                   ) : null}
-                  <circle cx="2" cy="-3" r="2" fill={INK} />
-                  <circle cx="7.5" cy="-3" r="2" fill={INK} />
                 </g>
                 {e.hp < e.maxHp ? (
-                  <g transform="translate(0, -27)">
-                    <rect x="-15" y="0" width="30" height="5" rx="2.5" fill="rgba(32, 26, 22, 0.72)" />
-                    <rect x="-14" y="1" width={Math.max(2, 28 * hpPct)} height="3" rx="1.5" fill={hpPct > 0.42 ? '#6ee77b' : '#f87171'} />
+                  <g transform={`translate(0, ${sz.hpY})`}>
+                    <rect x="-17" y="0" width="34" height="5.5" rx="2.7" fill="rgba(26, 20, 16, 0.78)" />
+                    <rect
+                      x="-15.5"
+                      y="1.2"
+                      width={Math.max(2, 31 * hpPct)}
+                      height="3.1"
+                      rx="1.6"
+                      fill={hpPct > 0.42 ? '#6ee77b' : '#f87171'}
+                    />
                   </g>
                 ) : null}
               </g>
@@ -354,7 +486,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     y1="0"
                     x2="-4"
                     y2="0"
-                    stroke={isLeg ? 'rgba(254, 240, 138, 0.85)' : 'rgba(255,255,255,0.58)'}
+                    stroke={isLeg ? 'rgba(254, 240, 138, 0.9)' : 'rgba(255,255,255,0.62)'}
                     strokeWidth="2.6"
                     strokeLinecap="round"
                   />
@@ -371,7 +503,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 <g key={p.id} transform={`translate(${p.x}, ${p.y})`}>
                   <circle cx="0" cy="0" r="8.5" fill={isLeg ? '#e5a92f' : '#2f3640'} stroke={INK} strokeWidth="2.4" />
                   <circle cx="-2.5" cy="-2.5" r="2.4" fill={isLeg ? '#fef08a' : '#7f8c8d'} />
-                  {/* Tiny burning spark fuse */}
                   <line x1="2" y1="-8" x2="6" y2="-13" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
                   <circle cx="6.5" cy="-13.5" r="3" fill="#fb923c" />
                   <circle cx="6.5" cy="-13.5" r="1.4" fill="#fef08a" />
@@ -383,7 +514,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             const orbCore = p.rarity === 'legendary' ? '#fffbeb' : '#e0f2fe';
             return (
               <g key={p.id} transform={`translate(${p.x}, ${p.y})`}>
-                <circle cx="0" cy="0" r="10.5" fill={orbOuter} opacity="0.4" />
+                <circle cx="0" cy="0" r="10.5" fill={orbOuter} opacity="0.45" />
                 <circle cx="0" cy="0" r="6" fill={orbOuter} stroke={INK} strokeWidth="1.8" />
                 <circle cx="-1.5" cy="-1.5" r="2.4" fill={orbCore} />
               </g>
@@ -398,7 +529,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             if (b.kind === 'explosion') {
               return (
                 <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
-                  <circle cx="0" cy="0" r={r} fill={b.rarity === 'legendary' ? '#fde047' : '#fb923c'} opacity="0.46" />
+                  <circle cx="0" cy="0" r={r} fill={b.rarity === 'legendary' ? '#fde047' : '#fb923c'} opacity="0.48" />
                   <circle cx="0" cy="0" r={r * 0.68} fill="none" stroke="#fef08a" strokeWidth="4" />
                   <circle cx="0" cy="0" r={r * 0.36} fill="#fff7ed" />
                 </g>
@@ -409,14 +540,14 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               return (
                 <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
                   <circle cx="0" cy="0" r={r} fill="none" stroke={stroke} strokeWidth="3.5" />
-                  <circle cx="0" cy="0" r={r * 0.45} fill="#ffffff" opacity="0.7" />
+                  <circle cx="0" cy="0" r={r * 0.45} fill="#ffffff" opacity="0.72" />
                 </g>
               );
             }
             return <circle key={b.id} cx={b.x} cy={b.y} r={r * 0.65} fill="none" stroke="#fffdf5" strokeWidth="2.4" opacity={op} />;
           })}
 
-          {/* Crisp particles */}
+          {/* Crisp impact particles */}
           {sim.particles.map((pt, i) => {
             const t = Math.min(1, pt.life / pt.maxLife);
             return <circle key={`pt-${i}`} cx={pt.x} cy={pt.y} r={Math.max(1, pt.size * (1 - t * 0.45))} fill={pt.color} opacity={Math.max(0, 1 - t)} />;
@@ -482,6 +613,16 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
+            onClick={handleCycleBiome}
+            title="Đổi nền bản đồ AI"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] px-2.5 text-xs font-bold text-[#2a221d] shadow-[0_2px_0_#2a221d] whitespace-nowrap shrink-0"
+          >
+            <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{biome.label}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSoundOn((v) => !v)}
             aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}
             className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] text-[#2a221d] shadow-[0_2px_0_#2a221d]"
@@ -503,10 +644,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         </div>
       </header>
 
-      {/* Compact Two-Row Control Dock: Row 1 = Tower + Rarity, Row 2 = Level + Playback + Wave */}
+      {/* Compact Two-Row Control Dock */}
       <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center px-2 pb-2 sm:pb-3">
         <div className="pointer-events-auto flex max-w-[98vw] flex-col items-center gap-1 rounded-2xl border-2 border-[#2a221d] bg-[#fffaf0] p-1.5 shadow-[0_3px_0_#2a221d]">
-          {/* Row 1: Quick select tower & live 5-tier rarity transform */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             <div role="group" aria-label="Chọn tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
               {SHORT_NAMES.map((label, idx) => (
@@ -551,7 +691,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             </div>
           </div>
 
-          {/* Row 2: Level + Playback + Speed + Wave + Rebuild + Range */}
           <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
             <div role="group" aria-label="Cấp độ tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
               {([1, 2, 3] as const).map((lv) => (

@@ -49,6 +49,12 @@ export const GAME_ASSETS = {
     cannon: './assets/game/defenders/defender-cannon.webp',
     mage: './assets/game/defenders/defender-mage.webp',
   },
+  enemies: {
+    coral: './assets/game/enemies/enemy-slime.webp',
+    amber: './assets/game/enemies/enemy-goblin.webp',
+    teal: './assets/game/enemies/enemy-orc.webp',
+    violet: './assets/game/enemies/enemy-golem.webp',
+  },
   props: {
     treeOak: './assets/game/props/tree-oak.webp',
     treeBlossom: './assets/game/props/tree-blossom.webp',
@@ -155,6 +161,7 @@ export const ARENA_ASSET_URLS: readonly string[] = [
   ...Object.values(GAME_ASSETS.arena),
   ...Object.values(GAME_ASSETS.towers),
   ...Object.values(GAME_ASSETS.defenders),
+  ...Object.values(GAME_ASSETS.enemies),
   ...Object.values(GAME_ASSETS.props),
 ];
 
