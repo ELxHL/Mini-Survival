@@ -10,6 +10,11 @@ import {
   type TowerRarityId,
   type TowerTypeId,
 } from './towerData';
+import {
+  REAL_TOTAL_STAGES,
+  getRealStageConfig,
+  getResolvedMapLayout,
+} from './realCampaignData';
 
 /**
  * Pure simulation engine driving all 3 clean flat-vector SVG towers simultaneously:
@@ -96,6 +101,7 @@ export interface TrioEnemy {
   rewardGold: number;
   colorKey: TrioEnemyColor;
   wobblePhase: number;
+  isBoss?: boolean;
 }
 
 export interface TrioDyingEnemy {
@@ -109,6 +115,7 @@ export interface TrioDyingEnemy {
   vx: number;
   vy: number;
   spinDir: 1 | -1;
+  isBoss?: boolean;
 }
 
 export interface TrioEnemyPose {
@@ -203,6 +210,10 @@ export type TrioSoundEvent = 'twang' | 'boom' | 'cast' | 'hit' | 'kill' | 'upgra
 export interface TrioSimState {
   nextId: number;
   elapsed: number;
+  stage: number;
+  activeSlots: readonly [TrioTowerSlotDef, TrioTowerSlotDef, TrioTowerSlotDef];
+  lowerMetrics: PolylineMetrics;
+  upperMetrics?: PolylineMetrics;
   towers: [TrioTowerState, TrioTowerState, TrioTowerState];
   enemies: TrioEnemy[];
   dyingEnemies: TrioDyingEnemy[];
@@ -316,16 +327,28 @@ function normalizeAngle(from: number, to: number): number {
   return d;
 }
 
-function getMetricsForLane(lane: TrioLaneId): PolylineMetrics {
-  return lane === 'upper' ? TRIO_TRACK_METRICS_UPPER : TRIO_TRACK_METRICS_LOWER;
+function buildActiveSlots(
+  towerSlots: readonly [Point2D, Point2D, Point2D],
+): readonly [TrioTowerSlotDef, TrioTowerSlotDef, TrioTowerSlotDef] {
+  return [
+    { slotIndex: 0, typeId: 'archer', x: towerSlots[0].x, y: towerSlots[0].y },
+    { slotIndex: 1, typeId: 'cannon', x: towerSlots[1].x, y: towerSlots[1].y },
+    { slotIndex: 2, typeId: 'mage', x: towerSlots[2].x, y: towerSlots[2].y },
+  ];
+}
+
+function getMetricsForLane(state: TrioSimState, lane: TrioLaneId): PolylineMetrics {
+  if (lane === 'upper' && state.upperMetrics) return state.upperMetrics;
+  return state.lowerMetrics;
 }
 
 function makeEnemy(
-  id: number,
+  state: TrioSimState,
   slot: number,
   startProgress = 0,
   preSpawned = false,
   laneOverride?: TrioLaneId,
+  isBoss = false,
 ): TrioEnemy {
   const presets: ReadonlyArray<{ hp: number; speed: number; colorKey: TrioEnemyColor; gold: number }> = [
     { hp: 85, speed: 0.064, colorKey: 'coral', gold: 10 },
@@ -333,11 +356,45 @@ function makeEnemy(
     { hp: 130, speed: 0.056, colorKey: 'teal', gold: 18 },
     { hp: 175, speed: 0.05, colorKey: 'violet', gold: 30 },
   ];
+  const stageCfg = getRealStageConfig(state.stage);
   const tpl = presets[slot % presets.length];
-  const lane: TrioLaneId = laneOverride ?? (slot % 2 === 0 ? 'lower' : 'upper');
-  const metrics = getMetricsForLane(lane);
+  const rawLane: TrioLaneId = isBoss
+    ? 'lower'
+    : (laneOverride ?? (slot % 2 === 0 ? 'lower' : 'upper'));
+  const lane: TrioLaneId = state.upperMetrics ? rawLane : 'lower';
+  const metrics = getMetricsForLane(state, lane);
   const pos = samplePolylineAt(metrics, startProgress);
   const ahead = samplePolylineAt(metrics, Math.min(1, startProgress + 0.01));
+  const id = state.nextId++;
+
+  if (isBoss) {
+    const bossHp = Math.round(420 * stageCfg.hpMultiplier);
+    const bossGold = state.stage === 50 ? 500 : state.stage === 35 ? 250 : 150;
+    return {
+      id,
+      lane,
+      progress: startProgress,
+      x: pos.x,
+      y: pos.y,
+      angle: Math.atan2(ahead.y - pos.y, ahead.x - pos.x),
+      hp: bossHp,
+      maxHp: bossHp,
+      speed: 0.036 * stageCfg.speedMultiplier,
+      hitFlash: 0,
+      scalePunch: 0,
+      knockback: 0,
+      hitShake: 0,
+      spawnAnim: preSpawned ? 1 : 0,
+      walkCycle: 0,
+      lastStepIndex: 0,
+      rewardGold: bossGold,
+      colorKey: 'violet',
+      wobblePhase: 0,
+      isBoss: true,
+    };
+  }
+
+  const scaledHp = Math.round(tpl.hp * stageCfg.hpMultiplier);
   return {
     id,
     lane,
@@ -345,9 +402,9 @@ function makeEnemy(
     x: pos.x,
     y: pos.y,
     angle: Math.atan2(ahead.y - pos.y, ahead.x - pos.x),
-    hp: tpl.hp,
-    maxHp: tpl.hp,
-    speed: tpl.speed,
+    hp: scaledHp,
+    maxHp: scaledHp,
+    speed: tpl.speed * stageCfg.speedMultiplier,
     hitFlash: 0,
     scalePunch: 0,
     knockback: 0,
@@ -382,10 +439,52 @@ function makeTower(slotIndex: number, typeId: TowerTypeId): TrioTowerState {
   };
 }
 
-export function createTrioSimState(): TrioSimState {
+function seedStageEnemies(state: TrioSimState): void {
+  const stageCfg = getRealStageConfig(state.stage);
+  state.enemies = [];
+  state.dyingEnemies = [];
+  state.projectiles = [];
+  state.blasts = [];
+  state.particles = [];
+  state.pops = [];
+  state.castleFlash = 0;
+  state.spawnTimer = 1.05;
+
+  if (stageCfg.isBoss) {
+    // Spawn the giant crowned Boss Golem prominently plus 3 escorts!
+    state.enemies.push(
+      makeEnemy(state, 3, 0.22, true, 'lower', true),
+      makeEnemy(state, 0, 0.68, true, state.upperMetrics ? 'upper' : 'lower'),
+      makeEnemy(state, 1, 0.46, true, 'lower'),
+      makeEnemy(state, 2, 0.36, true, state.upperMetrics ? 'upper' : 'lower'),
+    );
+  } else if (state.upperMetrics) {
+    state.enemies.push(
+      makeEnemy(state, 0, 0.72, true, 'lower'),
+      makeEnemy(state, 1, 0.48, true, 'lower'),
+      makeEnemy(state, 2, 0.24, true, 'upper'),
+      makeEnemy(state, 3, 0.56, true, 'upper'),
+    );
+  } else {
+    state.enemies.push(
+      makeEnemy(state, 0, 0.72, true, 'lower'),
+      makeEnemy(state, 1, 0.52, true, 'lower'),
+      makeEnemy(state, 2, 0.34, true, 'lower'),
+      makeEnemy(state, 3, 0.16, true, 'lower'),
+    );
+  }
+  state.spawnIndex = 4;
+}
+
+export function createTrioSimState(initialStage = 1): TrioSimState {
+  const layout = getResolvedMapLayout(initialStage);
   const state: TrioSimState = {
     nextId: 1,
     elapsed: 0,
+    stage: layout.stageCfg.stage,
+    activeSlots: buildActiveSlots(layout.towerSlots),
+    lowerMetrics: measurePolyline(layout.lowerLane),
+    upperMetrics: layout.upperLane ? measurePolyline(layout.upperLane) : undefined,
     towers: [
       makeTower(0, 'archer'),
       makeTower(1, 'cannon'),
@@ -403,15 +502,29 @@ export function createTrioSimState(): TrioSimState {
     totalHits: 0,
   };
 
-  // Seed 4 starter enemies split across BOTH upper village road & lower bridge road
-  state.enemies.push(
-    makeEnemy(state.nextId++, 0, 0.72, true, 'lower'),
-    makeEnemy(state.nextId++, 1, 0.48, true, 'lower'),
-    makeEnemy(state.nextId++, 2, 0.24, true, 'upper'),
-    makeEnemy(state.nextId++, 3, 0.56, true, 'upper'),
-  );
-  state.spawnIndex = 4;
+  seedStageEnemies(state);
   return state;
+}
+
+export function switchTrioStage(state: TrioSimState, stage: number): void {
+  const clamped = Math.max(1, Math.min(REAL_TOTAL_STAGES, Math.floor(stage)));
+  const layout = getResolvedMapLayout(clamped);
+  state.stage = layout.stageCfg.stage;
+  state.activeSlots = buildActiveSlots(layout.towerSlots);
+  state.lowerMetrics = measurePolyline(layout.lowerLane);
+  state.upperMetrics = layout.upperLane ? measurePolyline(layout.upperLane) : undefined;
+
+  for (let i = 0; i < state.towers.length; i++) {
+    const tower = state.towers[i];
+    tower.cooldown = 0.25 + i * 0.14;
+    tower.drawProgress = 0;
+    tower.lockedEnemyId = null;
+    tower.buildAnim = 0.45;
+    tower.upgradePulse = 0.7;
+    tower.phase = 'idle';
+  }
+
+  seedStageEnemies(state);
 }
 
 export function setTrioTowerLevel(
@@ -446,17 +559,22 @@ export function triggerTrioRebuild(state: TrioSimState, slotIndex: number): void
 }
 
 export function triggerTrioWave(state: TrioSimState): void {
+  const stageCfg = getRealStageConfig(state.stage);
+  const hasBossAlive = state.enemies.some((e) => e.isBoss);
+  if (stageCfg.isBoss && !hasBossAlive && state.enemies.length < 12) {
+    state.enemies.push(makeEnemy(state, 3, 0.02, false, 'lower', true));
+  }
   const starts = [0, 0.05, 0.1, 0.15];
   starts.forEach((p, idx) => {
     if (state.enemies.length >= 12) return;
-    state.enemies.push(makeEnemy(state.nextId++, state.spawnIndex + idx, p * 0.65));
+    state.enemies.push(makeEnemy(state, state.spawnIndex + idx, p * 0.65));
   });
   state.spawnIndex += starts.length;
 }
 
 export function spawnTrioEnemy(state: TrioSimState): void {
   if (state.enemies.length >= 12) return;
-  state.enemies.push(makeEnemy(state.nextId++, state.spawnIndex++, 0));
+  state.enemies.push(makeEnemy(state, state.spawnIndex++, 0));
 }
 
 function getRarityBurstColor(rarity: TowerRarityId, fallback: string): string {
@@ -596,7 +714,7 @@ export function stepTrioSim(
   state.castleFlash = Math.max(0, state.castleFlash - dt * 3.8);
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0 && state.enemies.length < 7) {
-    const spawned = makeEnemy(state.nextId++, state.spawnIndex++, 0, false);
+    const spawned = makeEnemy(state, state.spawnIndex++, 0, false);
     state.enemies.push(spawned);
     state.blasts.push({
       id: state.nextId++,
@@ -621,7 +739,7 @@ export function stepTrioSim(
     e.scalePunch = Math.max(0, e.scalePunch - dt * 5.8);
     e.knockback = Math.max(0, e.knockback - dt * 28);
     e.hitShake = Math.max(0, e.hitShake - dt * 4.5);
-    e.walkCycle += dt * ENEMY_GAIT_RATE[e.colorKey];
+    e.walkCycle += dt * (e.isBoss ? 3.5 : ENEMY_GAIT_RATE[e.colorKey]);
 
     // Trigger authentic footstep / bounce dust & golem shockwave on ground contact
     const stepIndex = Math.floor(e.walkCycle / Math.PI);
@@ -632,13 +750,13 @@ export function stepTrioSim(
         state.blasts.push({
           id: state.nextId++,
           kind: 'stomp',
-          rarity: 'common',
+          rarity: e.isBoss ? 'legendary' : 'common',
           x: e.x,
           y: e.y + 7,
-          radius: 26,
+          radius: e.isBoss ? 38 : 26,
           age: 0,
-          duration: 0.36,
-          color: '#cbd5e1',
+          duration: e.isBoss ? 0.46 : 0.36,
+          color: e.isBoss ? '#fbbf24' : '#cbd5e1',
         });
         for (let k = 0; k < 2; k++) {
           state.particles.push({
@@ -697,7 +815,7 @@ export function stepTrioSim(
       });
       continue;
     }
-    const metrics = getMetricsForLane(e.lane);
+    const metrics = getMetricsForLane(state, e.lane);
     const pos = samplePolylineAt(metrics, e.progress);
     const ahead = samplePolylineAt(metrics, Math.min(1, e.progress + 0.01));
     e.x = pos.x;
@@ -710,7 +828,7 @@ export function stepTrioSim(
   // Update each of the 3 towers
   for (let i = 0; i < state.towers.length; i++) {
     const tower = state.towers[i];
-    const slot = TRIO_TOWER_SLOTS[i];
+    const slot = state.activeSlots[i];
     tower.buildAnim = Math.min(1, tower.buildAnim + dt * 2.8);
     tower.upgradePulse = Math.max(0, tower.upgradePulse - dt * 1.9);
     tower.recoilOffset = Math.max(0, tower.recoilOffset - dt * 36);
@@ -898,7 +1016,7 @@ export function stepTrioSim(
   const surviving: TrioEnemy[] = [];
   for (const e of state.enemies) {
     if (e.hp <= 0) {
-      const burstCol = ENEMY_BURST_COLOR[e.colorKey];
+      const burstCol = e.isBoss ? '#fbbf24' : ENEMY_BURST_COLOR[e.colorKey];
       state.dyingEnemies.push({
         id: e.id,
         x: e.x,
@@ -906,42 +1024,43 @@ export function stepTrioSim(
         dir: Math.cos(e.angle) >= -0.05 ? 1 : -1,
         colorKey: e.colorKey,
         age: 0,
-        duration: 0.48,
+        duration: e.isBoss ? 0.72 : 0.48,
         vx: -Math.cos(e.angle) * 28 + (e.id % 2 === 0 ? 12 : -12),
-        vy: -135,
+        vy: e.isBoss ? -160 : -135,
         spinDir: e.id % 2 === 0 ? 1 : -1,
+        isBoss: e.isBoss,
       });
       state.blasts.push({
         id: state.nextId++,
         kind: 'death',
-        rarity: 'common',
+        rarity: e.isBoss ? 'legendary' : 'common',
         x: e.x,
         y: e.y - 6,
-        radius: e.colorKey === 'violet' ? 38 : 28,
+        radius: e.isBoss ? 56 : e.colorKey === 'violet' ? 38 : 28,
         age: 0,
-        duration: 0.36,
+        duration: e.isBoss ? 0.55 : 0.36,
         color: burstCol,
       });
       state.pops.push({
         id: state.nextId++,
         x: e.x,
-        y: e.y - 36,
+        y: e.y - (e.isBoss ? 58 : 36),
         vy: -48,
         text: `+${e.rewardGold}`,
         life: 0,
-        maxLife: 0.72,
+        maxLife: e.isBoss ? 1.05 : 0.72,
         color: '#fde047',
       });
-      const count = e.colorKey === 'violet' ? 10 : 7;
+      const count = e.isBoss ? 16 : e.colorKey === 'violet' ? 10 : 7;
       for (let k = 0; k < count; k++) {
         const a = (k / count) * Math.PI * 2 + Math.random() * 0.3;
-        const spd = 45 + Math.random() * 58;
+        const spd = (e.isBoss ? 68 : 45) + Math.random() * 58;
         state.particles.push({
           x: e.x,
           y: e.y - 10,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd - 45,
-          size: e.colorKey === 'violet' ? 5.6 : 4.5,
+          size: e.isBoss ? 6.8 : e.colorKey === 'violet' ? 5.6 : 4.5,
           life: 0,
           maxLife: 0.46 + Math.random() * 0.14,
           color: k % 2 === 0 ? burstCol : '#fffdf5',

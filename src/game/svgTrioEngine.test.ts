@@ -77,3 +77,27 @@ test('enemies animate smoothly across spawn emerge, walk gait, stomps, hit recoi
   assert.ok(sawDeath, 'Defeated enemies must emit colored death burst ring');
   assert.ok(sawGoldPop, 'Defeated enemies must show floating +gold reward pop');
 });
+
+test('switchTrioStage loads Boss 20/35/50 maps, spawns crowned Boss Golem, and keeps tower upgrades', async () => {
+  const { switchTrioStage } = await import('./svgTrioEngine');
+  const sim = createTrioSimState(1);
+  setTrioTowerRarity(sim, 0, 'legendary');
+  setTrioTowerLevel(sim, 0, 3);
+
+  for (const bossStage of [20, 35, 50]) {
+    switchTrioStage(sim, bossStage);
+    assert.equal(sim.stage, bossStage);
+    assert.equal(sim.towers[0].rarity, 'legendary');
+    assert.equal(sim.towers[0].level, 3);
+    const boss = sim.enemies.find((e) => e.isBoss);
+    assert.ok(boss, `Stage ${bossStage} must spawn a Boss Golem`);
+    assert.equal(boss.colorKey, 'violet');
+    assert.ok(boss.maxHp >= 600, `Boss HP on stage ${bossStage} should scale high`);
+  }
+
+  // Single-lane scenic map (blossom = stage 2) sets upperMetrics undefined cleanly
+  switchTrioStage(sim, 2);
+  assert.equal(sim.stage, 2);
+  assert.equal(sim.upperMetrics, undefined);
+  assert.ok(sim.enemies.every((e) => e.lane === 'lower'));
+});

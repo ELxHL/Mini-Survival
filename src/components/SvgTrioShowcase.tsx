@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Compass,
+  Crown,
   Pause,
   Play,
   Plus,
   RotateCcw,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../game/assetManifest';
 import {
+  BOSS_STAGES,
+  REAL_STAGES,
+  REAL_TOTAL_STAGES,
+  getResolvedMapLayout,
+} from '../game/realCampaignData';
+import {
   TRIO_ARENA_H,
   TRIO_ARENA_W,
-  TRIO_TOWER_SLOTS,
-  TRIO_TRACK_POINTS,
   createTrioSimState,
   evalEnemyPose,
   getTrioTowerRange,
@@ -22,6 +30,7 @@ import {
   setTrioTowerRarity,
   spawnTrioEnemy,
   stepTrioSim,
+  switchTrioStage,
   triggerTrioRebuild,
   triggerTrioWave,
   type TrioEnemy,
@@ -61,6 +70,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const [speed, setSpeed] = useState<0.35 | 1 | 2>(1);
   const [showRange, setShowRange] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
+  const [stageMenuOpen, setStageMenuOpen] = useState<boolean>(false);
 
   const cfgRef = useRef({ speed, soundOn });
   cfgRef.current = { speed, soundOn };
@@ -86,13 +96,32 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
     return () => cancelAnimationFrame(rafId);
   }, [paused]);
 
+  useEffect(() => {
+    if (!stageMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setStageMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stageMenuOpen]);
+
   const sim = simRef.current;
+  const layout = getResolvedMapLayout(sim.stage);
   const activeTower = sim.towers[selectedIdx];
-  const activeSlot = TRIO_TOWER_SLOTS[selectedIdx];
+  const activeSlot = sim.activeSlots[selectedIdx];
   const activeDef = TOWER_DEFS[activeTower.typeId];
   const activeRar = TOWER_RARITIES[activeTower.rarity];
   const activeStats = getTowerStatsAtLevel(activeTower.typeId, activeTower.level, activeTower.rarity);
   const activeRange = getTrioTowerRange(activeTower.typeId, activeTower.level, activeTower.rarity);
+  const isBossStage = layout.stageCfg.isBoss;
+
+  const handleSwitchStage = (targetStage: number) => {
+    const next = Math.max(1, Math.min(REAL_TOTAL_STAGES, targetStage));
+    switchTrioStage(simRef.current, next);
+    playHudClickSound(soundOn, getResolvedMapLayout(next).stageCfg.isBoss ? 'shield' : 'soft');
+    setStageMenuOpen(false);
+    setTick((t) => t + 1);
+  };
 
   const handleSetLevel = (lv: 1 | 2 | 3) => {
     setTrioTowerLevel(simRef.current, selectedIdx, lv);
@@ -118,12 +147,15 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
     setTick((t) => t + 1);
   };
 
-  const startPt = TRIO_TRACK_POINTS[0];
-  const endPt = TRIO_TRACK_POINTS[TRIO_TRACK_POINTS.length - 1];
+  const startPt = layout.spawnPt;
+  const endPt = layout.exitPt;
 
   return (
-    <main className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#5c943e] text-[#2a221d] select-none">
-      {/* Full-bleed Unified Playable Stage: ONE real cohesive AI-painted village map (zero pasted stickers!) */}
+    <main
+      className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden text-[#2a221d] select-none transition-colors duration-300"
+      style={{ backgroundColor: layout.map.backdropHex }}
+    >
+      {/* Full-bleed Unified Playable Stage: Real cohesive AI-painted stage/boss map */}
       <div
         onClick={() => {
           spawnTrioEnemy(simRef.current);
@@ -137,16 +169,22 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           preserveAspectRatio="xMidYMid meet"
           className="h-full w-full"
           role="img"
-          aria-label="Màn chơi thủ thành thực sự với bản đồ làng quê AI liền mạch, 4 quái hoạt ảnh và 3 tháp SVG đơn giản"
+          aria-label={`Màn ${sim.stage}/${REAL_TOTAL_STAGES}: ${layout.stageCfg.name}`}
         >
           {/* Real cohesive AI-painted map locked 1:1 to SVG road & clearing coordinates */}
           <image
-            href={GAME_ASSETS.bg.stageRealVillage}
+            href={layout.map.bgSrc}
             x="0"
             y="0"
             width={TRIO_ARENA_W}
             height={TRIO_ARENA_H}
             preserveAspectRatio="none"
+            transform={layout.stageCfg.mirrored ? `translate(${TRIO_ARENA_W}, 0) scale(-1, 1)` : undefined}
+            style={
+              layout.stageCfg.toneFilter !== 'none'
+                ? { filter: layout.stageCfg.toneFilter }
+                : undefined
+            }
           />
 
           {/* Subtle range circle around currently selected tower */}
@@ -162,48 +200,53 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             />
           ) : null}
 
-          {/* Subtle AI Spawn Gate anchored directly onto the left dirt road entrance */}
-          <g transform={`translate(${startPt.x - 2}, ${startPt.y - 2})`}>
-            <ellipse cx="0" cy="24" rx="34" ry="11" fill="rgba(24, 30, 16, 0.34)" />
-            <image
-              href={GAME_ASSETS.arena.spawnGate}
-              x="-42"
-              y="-48"
-              width="84"
-              height="80"
-              preserveAspectRatio="xMidYMax meet"
-            />
-          </g>
+          {/* Spawn Gate & Defender Castle (hidden on citadel maps with built-in painted arches) */}
+          {!layout.map.hideLandmarks ? (
+            <>
+              <g transform={`translate(${startPt.x - 2}, ${startPt.y - 2})`}>
+                <ellipse cx="0" cy="24" rx="34" ry="11" fill="rgba(24, 30, 16, 0.34)" />
+                <image
+                  href={GAME_ASSETS.arena.spawnGate}
+                  x="-42"
+                  y="-48"
+                  width="84"
+                  height="80"
+                  preserveAspectRatio="xMidYMax meet"
+                />
+              </g>
 
-          {/* Subtle AI Defender Castle anchored onto the right dirt road exit */}
-          <g
-            transform={`translate(${(endPt.x - 6 + (sim.castleFlash > 0.05 ? Math.sin(sim.elapsed * 65) * sim.castleFlash * 4 : 0)).toFixed(1)}, ${endPt.y - 6})`}
-          >
-            <ellipse cx="0" cy="26" rx="44" ry="13" fill="rgba(24, 30, 16, 0.34)" />
-            <image
-              href={GAME_ASSETS.arena.castleBase}
-              x="-54"
-              y="-64"
-              width="108"
-              height="96"
-              preserveAspectRatio="xMidYMax meet"
-              style={sim.castleFlash > 0.25 ? { filter: `brightness(${(1 + sim.castleFlash * 0.55).toFixed(2)})` } : undefined}
-            />
-          </g>
+              <g
+                transform={`translate(${(endPt.x - 6 + (sim.castleFlash > 0.05 ? Math.sin(sim.elapsed * 65) * sim.castleFlash * 4 : 0)).toFixed(1)}, ${endPt.y - 6})`}
+              >
+                <ellipse cx="0" cy="26" rx="44" ry="13" fill="rgba(24, 30, 16, 0.34)" />
+                <image
+                  href={GAME_ASSETS.arena.castleBase}
+                  x="-54"
+                  y="-64"
+                  width="108"
+                  height="96"
+                  preserveAspectRatio="xMidYMax meet"
+                  style={sim.castleFlash > 0.25 ? { filter: `brightness(${(1 + sim.castleFlash * 0.55).toFixed(2)})` } : undefined}
+                />
+              </g>
+            </>
+          ) : null}
 
-          {/* Clean stone tower pads seated inside the 3 painted grassy clearings */}
-          {TRIO_TOWER_SLOTS.map((slot) => (
-            <image
-              key={`pad-${slot.typeId}`}
-              href={GAME_ASSETS.arena.towerPad}
-              x={slot.x - 52}
-              y={slot.y + 16}
-              width="104"
-              height="54"
-              preserveAspectRatio="xMidYMid meet"
-              opacity="0.96"
-            />
-          ))}
+          {/* Clean stone tower pads seated inside clearings (skipped on maps with built-in mounds) */}
+          {!layout.map.hidePads
+            ? sim.activeSlots.map((slot) => (
+                <image
+                  key={`pad-${slot.typeId}`}
+                  href={GAME_ASSETS.arena.towerPad}
+                  x={slot.x - 52}
+                  y={slot.y + 16}
+                  width="104"
+                  height="54"
+                  preserveAspectRatio="xMidYMid meet"
+                  opacity="0.96"
+                />
+              ))
+            : null}
 
           {/* Crisp selection ring framing selected tower pad */}
           <ellipse
@@ -218,63 +261,18 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             opacity="0.94"
           />
 
-          {/* The 3 Hand-Drawn Simple Flat-Vector SVG Towers (Archer, Bomb, Mage) */}
-          {sim.towers.map((tower, idx) => {
-            const slot = TRIO_TOWER_SLOTS[idx];
-            const cosAim = Math.cos(tower.aimAngle);
-            const facing: 1 | -1 = cosAim >= -0.04 ? 1 : -1;
-            const aimAngleDeg =
-              facing === 1
-                ? (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, cosAim)) * 180) / Math.PI
-                : (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, -cosAim)) * 180) / Math.PI;
-
-            return (
-              <g
-                key={tower.typeId}
-                transform={`translate(${slot.x}, ${slot.y})`}
-                className="cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedIdx(idx);
-                  playHudClickSound(soundOn, 'soft');
-                }}
-              >
-                <SimpleSvgTower
-                  typeId={tower.typeId}
-                  rarity={tower.rarity}
-                  level={tower.level}
-                  facing={facing}
-                  aimAngleDeg={aimAngleDeg}
-                  drawProgress={tower.drawProgress}
-                  stringVibTime={tower.stringVibTime}
-                  recoilOffset={tower.recoilOffset}
-                  muzzleFlash={tower.muzzleFlash}
-                  elapsed={sim.elapsed}
-                  buildAnim={tower.buildAnim}
-                  upgradePulse={tower.upgradePulse}
-                />
-                <text
-                  x="0"
-                  y="60"
-                  textAnchor="middle"
-                  fontSize="12"
-                  fontWeight="800"
-                  fill={selectedIdx === idx ? '#fef08a' : '#ffffff'}
-                  stroke={INK}
-                  strokeWidth="3.4"
-                  paintOrder="stroke"
-                >
-                  {TOWER_DEFS[tower.typeId].name}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* AI-generated Cartoon Enemies sorted by Y for natural depth overlap */}
-          {[...sim.enemies]
-            .sort((a, b) => a.y - b.y)
-            .map((e) => {
-              const sz = ENEMY_SIZE[e.colorKey];
+          {/* True depth sorting: enemies north of tower bases render BEHIND towers */}
+          {(() => {
+            const splitY = Math.min(...sim.activeSlots.map((s) => s.y)) + 8;
+            const sorted = [...sim.enemies].sort((a, b) => a.y - b.y);
+            const renderEnemy = (e: TrioEnemy) => {
+              const baseSz = ENEMY_SIZE[e.colorKey];
+              const mult = e.isBoss ? 1.38 : 1;
+              const sz = {
+                w: baseSz.w * mult,
+                h: baseSz.h * mult,
+                hpY: e.isBoss ? -98 : baseSz.hpY,
+              };
               const pose = evalEnemyPose(e, sim.elapsed);
               const hpPct = Math.max(0, Math.min(1, e.hp / e.maxHp));
               const dir = Math.cos(e.angle) >= -0.05 ? 1 : -1;
@@ -283,12 +281,24 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
               return (
                 <g key={e.id} transform={`translate(${(e.x + pose.offsetX).toFixed(1)}, ${e.y.toFixed(1)})`} opacity={pose.opacity.toFixed(2)}>
+                  {e.isBoss ? (
+                    <ellipse
+                      cx="0"
+                      cy="8"
+                      rx={(42 + Math.sin(sim.elapsed * 5) * 4).toFixed(1)}
+                      ry="14"
+                      fill="none"
+                      stroke="#fbbf24"
+                      strokeWidth="3"
+                      opacity="0.72"
+                    />
+                  ) : null}
                   <ellipse
                     cx="0"
                     cy="8"
                     rx={(sz.w * 0.35 * pose.shadowScale).toFixed(1)}
-                    ry={(6.8 * pose.shadowScale).toFixed(1)}
-                    fill="rgba(22, 26, 16, 0.38)"
+                    ry={(6.8 * mult * pose.shadowScale).toFixed(1)}
+                    fill="rgba(22, 26, 16, 0.42)"
                   />
                   <g
                     transform={`translate(0, ${(8 + pose.offsetY).toFixed(1)}) rotate(${(dir * pose.tiltDeg).toFixed(1)}) scale(${(dir * pose.scaleX).toFixed(3)}, ${pose.scaleY.toFixed(3)})`}
@@ -297,9 +307,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                       <circle
                         cx={-sz.w * 0.22}
                         cy={-sz.h * 0.62}
-                        r={10 + pose.crystalPulse * 4}
-                        fill="#c084fc"
-                        opacity={(0.18 + pose.crystalPulse * 0.16).toFixed(2)}
+                        r={(e.isBoss ? 18 : 10) + pose.crystalPulse * (e.isBoss ? 6 : 4)}
+                        fill={e.isBoss ? '#f59e0b' : '#c084fc'}
+                        opacity={(0.2 + pose.crystalPulse * 0.18).toFixed(2)}
                       />
                     ) : null}
                     <image
@@ -311,27 +321,131 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                       preserveAspectRatio="xMidYMax meet"
                       style={isFlashing ? { filter: 'brightness(2.5) saturate(0.2)' } : undefined}
                     />
+                    {e.isBoss ? (
+                      <g transform={`translate(0, ${(-sz.h + 6).toFixed(1)})`}>
+                        <polygon
+                          points="-13,4 -16,-10 -6,-2 0,-13 6,-2 16,-10 13,4"
+                          fill="#facc15"
+                          stroke={INK}
+                          strokeWidth="2.4"
+                          strokeLinejoin="round"
+                        />
+                        <circle cx="0" cy="-1" r="2.6" fill="#ef4444" stroke={INK} strokeWidth="1.2" />
+                      </g>
+                    ) : null}
                   </g>
-                  {e.hp < e.maxHp ? (
+                  {e.isBoss || e.hp < e.maxHp ? (
                     <g transform={`translate(0, ${sz.hpY})`}>
-                      <rect x="-17" y="0" width="34" height="5.5" rx="2.7" fill="rgba(26, 20, 16, 0.78)" />
-                      <rect
-                        x="-15.5"
-                        y="1.2"
-                        width={Math.max(2, 31 * hpPct)}
-                        height="3.1"
-                        rx="1.6"
-                        fill={hpPct > 0.42 ? '#6ee77b' : '#f87171'}
-                      />
+                      {e.isBoss ? (
+                        <>
+                          <text
+                            x="0"
+                            y="-5"
+                            textAnchor="middle"
+                            fontSize="10.5"
+                            fontWeight="900"
+                            fill="#fde047"
+                            stroke={INK}
+                            strokeWidth="3"
+                            paintOrder="stroke"
+                          >
+                            BOSS
+                          </text>
+                          <rect x="-32" y="0" width="64" height="8" rx="4" fill="rgba(26, 16, 14, 0.88)" stroke="#f59e0b" strokeWidth="1.4" />
+                          <rect
+                            x="-30"
+                            y="1.6"
+                            width={Math.max(2, 60 * hpPct)}
+                            height="4.8"
+                            rx="2.4"
+                            fill={hpPct > 0.35 ? '#ef4444' : '#f59e0b'}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <rect x="-17" y="0" width="34" height="5.5" rx="2.7" fill="rgba(26, 20, 16, 0.78)" />
+                          <rect
+                            x="-15.5"
+                            y="1.2"
+                            width={Math.max(2, 31 * hpPct)}
+                            height="3.1"
+                            rx="1.6"
+                            fill={hpPct > 0.42 ? '#6ee77b' : '#f87171'}
+                          />
+                        </>
+                      )}
                     </g>
                   ) : null}
                 </g>
               );
-            })}
+            };
+
+            return (
+              <>
+                {sorted.filter((e) => e.y < splitY).map(renderEnemy)}
+
+                {/* The 3 Hand-Drawn Simple Flat-Vector SVG Towers (Archer, Bomb, Mage) */}
+                {sim.towers.map((tower, idx) => {
+                  const slot = sim.activeSlots[idx];
+                  const cosAim = Math.cos(tower.aimAngle);
+                  const facing: 1 | -1 = cosAim >= -0.04 ? 1 : -1;
+                  const aimAngleDeg =
+                    facing === 1
+                      ? (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, cosAim)) * 180) / Math.PI
+                      : (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, -cosAim)) * 180) / Math.PI;
+
+                  return (
+                    <g
+                      key={tower.typeId}
+                      transform={`translate(${slot.x}, ${slot.y})`}
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedIdx(idx);
+                        playHudClickSound(soundOn, 'soft');
+                      }}
+                    >
+                      <SimpleSvgTower
+                        typeId={tower.typeId}
+                        rarity={tower.rarity}
+                        level={tower.level}
+                        facing={facing}
+                        aimAngleDeg={aimAngleDeg}
+                        drawProgress={tower.drawProgress}
+                        stringVibTime={tower.stringVibTime}
+                        recoilOffset={tower.recoilOffset}
+                        muzzleFlash={tower.muzzleFlash}
+                        elapsed={sim.elapsed}
+                        buildAnim={tower.buildAnim}
+                        upgradePulse={tower.upgradePulse}
+                      />
+                      <text
+                        x="0"
+                        y="60"
+                        textAnchor="middle"
+                        fontSize="12"
+                        fontWeight="800"
+                        fill={selectedIdx === idx ? '#fef08a' : '#ffffff'}
+                        stroke={INK}
+                        strokeWidth="3.4"
+                        paintOrder="stroke"
+                      >
+                        {TOWER_DEFS[tower.typeId].name}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {sorted.filter((e) => e.y >= splitY).map(renderEnemy)}
+              </>
+            );
+          })()}
 
           {/* Defeated Enemies tumbling upward & fading out dramatically */}
           {sim.dyingEnemies.map((d) => {
-            const sz = ENEMY_SIZE[d.colorKey];
+            const baseSz = ENEMY_SIZE[d.colorKey];
+            const mult = d.isBoss ? 1.38 : 1;
+            const sz = { w: baseSz.w * mult, h: baseSz.h * mult };
             const t = Math.min(1, d.age / d.duration);
             const rot = d.spinDir * t * 145;
             const sc = Math.max(0.25, 1 + Math.sin(t * Math.PI) * 0.18 - t * 0.52);
@@ -499,7 +613,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         />
       </div>
 
-      {/* Minimal Top Bar */}
+      {/* Minimal Top Bar with 50-Stage Campaign Switcher */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 py-2 sm:px-5 sm:py-2.5">
         <div className="pointer-events-auto flex flex-col leading-tight">
           <div className="flex items-baseline gap-2">
@@ -513,7 +627,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               {activeRar.label} · Cấp {activeTower.level}
             </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold tabular-nums text-white/95 drop-shadow-[0_1px_0_#2a221d] sm:text-xs">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums text-white/95 drop-shadow-[0_1px_0_#2a221d] sm:text-xs">
             <span>ST {activeStats.damage}</span>
             {activeStats.arrowsPerShot ? (
               <>
@@ -529,10 +643,55 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             ) : null}
             <span aria-hidden="true">·</span>
             <span>{activeStats.fireRate}/s</span>
+            {isBossStage ? (
+              <span className="ml-1 inline-flex items-center gap-1 rounded-md border border-[#2a221d] bg-[#facc15] px-1.5 py-0 text-[10px] font-black text-[#2a221d]">
+                <Crown className="h-3 w-3 text-[#b91c1c]" aria-hidden="true" />
+                <span>{layout.stageCfg.bossTitle ?? 'BOSS'}</span>
+              </span>
+            ) : (
+              <span className="hidden text-white/85 sm:inline">· {layout.map.label}</span>
+            )}
           </div>
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          {/* Compact Stage Selector: ‹ Màn X/50 › */}
+          <div className="flex h-9 items-center overflow-hidden rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] text-[#2a221d] shadow-[0_2px_0_#2a221d]">
+            <button
+              type="button"
+              onClick={() => handleSwitchStage(sim.stage - 1)}
+              disabled={sim.stage <= 1}
+              aria-label="Màn trước"
+              className="inline-flex h-full w-7 cursor-pointer items-center justify-center hover:bg-[#ede4d3] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStageMenuOpen((v) => !v);
+                playHudClickSound(soundOn, 'soft');
+              }}
+              aria-label="Chọn màn chơi 1 đến 50"
+              aria-expanded={stageMenuOpen}
+              className={`inline-flex h-full cursor-pointer items-center gap-1 px-2 text-xs font-extrabold tabular-nums whitespace-nowrap ${
+                isBossStage ? 'bg-[#fef08a] text-[#991b1b]' : 'hover:bg-[#ede4d3]'
+              }`}
+            >
+              {isBossStage ? <Crown className="h-3.5 w-3.5 text-[#b91c1c]" aria-hidden="true" /> : null}
+              <span>Màn {sim.stage}/{REAL_TOTAL_STAGES}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchStage(sim.stage + 1)}
+              disabled={sim.stage >= REAL_TOTAL_STAGES}
+              aria-label="Màn tiếp theo"
+              className="inline-flex h-full w-7 cursor-pointer items-center justify-center hover:bg-[#ede4d3] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setSoundOn((v) => !v)}
@@ -548,13 +707,96 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               playHudClickSound(soundOn, 'soft');
               onOpenLegacyMap();
             }}
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] px-3 text-xs font-bold text-[#2a221d] shadow-[0_2px_0_#2a221d] whitespace-nowrap shrink-0"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] px-2.5 text-xs font-bold text-[#2a221d] shadow-[0_2px_0_#2a221d] whitespace-nowrap shrink-0 sm:px-3"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Bản đồ cũ</span>
+            <span className="hidden sm:inline">Bản đồ cũ</span>
           </button>
         </div>
       </header>
+
+      {/* 50-Stage Campaign Grid Picker Modal (highlighting BOSS 20, 35, 50) */}
+      {stageMenuOpen ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
+          onClick={() => setStageMenuOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chọn màn chơi 1 đến 50"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88dvh] w-full max-w-lg flex-col rounded-2xl border-2 border-[#2a221d] bg-[#fffaf0] p-3 text-[#2a221d] shadow-[0_6px_0_#2a221d] sm:p-4"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-extrabold leading-tight sm:text-lg">
+                  Chọn Màn (1–{REAL_TOTAL_STAGES})
+                </h2>
+                <p className="mt-0.5 text-[11px] font-semibold text-[#6c5b50]">
+                  Màn Boss: <span className="font-extrabold text-[#b91c1c]">{BOSS_STAGES.join(' · ')}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStageMenuOpen(false)}
+                aria-label="Đóng bảng chọn màn"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border-2 border-[#2a221d] bg-[#ede4d3] text-[#2a221d]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {BOSS_STAGES.map((bs) => {
+                const cfg = REAL_STAGES[bs - 1];
+                return (
+                  <button
+                    key={`jump-boss-${bs}`}
+                    type="button"
+                    onClick={() => handleSwitchStage(bs)}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border-2 border-[#2a221d] px-2.5 py-1 text-[11px] font-extrabold transition-transform active:scale-95 ${
+                      sim.stage === bs
+                        ? 'bg-[#b91c1c] text-white'
+                        : 'bg-[#facc15] text-[#2a221d] hover:brightness-105'
+                    }`}
+                  >
+                    <Crown className="h-3 w-3" aria-hidden="true" />
+                    <span>BOSS {bs}</span>
+                    <span className="hidden opacity-85 sm:inline">· {cfg.bossTitle}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-10">
+              {REAL_STAGES.map((st) => {
+                const selected = st.stage === sim.stage;
+                return (
+                  <button
+                    key={st.stage}
+                    type="button"
+                    onClick={() => handleSwitchStage(st.stage)}
+                    aria-label={`Vào màn ${st.stage}: ${st.name}`}
+                    className={`relative flex h-9 cursor-pointer flex-col items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums transition-colors ${
+                      selected
+                        ? 'border-[#2a221d] bg-[#2a221d] text-[#fef08a] shadow-xs'
+                        : st.isBoss
+                          ? 'border-[#b91c1c] bg-[#fef08a] text-[#991b1b] hover:bg-[#fde047]'
+                          : 'border-[#d4c7b0] bg-[#f4ecde] text-[#2a221d] hover:border-[#2a221d] hover:bg-[#ede4d3]'
+                    }`}
+                  >
+                    {st.isBoss ? (
+                      <Crown className="h-2.5 w-2.5 leading-none text-[#b91c1c]" aria-hidden="true" />
+                    ) : null}
+                    <span className={st.isBoss ? 'text-[10px] leading-none' : ''}>{st.stage}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Compact Two-Row Control Dock anchored along the bottom meadow fringe */}
       <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center px-2 pb-1.5 sm:pb-2.5">
