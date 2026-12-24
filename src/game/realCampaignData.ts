@@ -1,5 +1,9 @@
 import { GAME_ASSETS } from './assetManifest';
 import type { Point2D } from './chapterMapData';
+import {
+  generateModularStageMap,
+  type ModularMapData,
+} from './modularMapGen';
 
 export type RealMapId =
   | 'village'
@@ -25,7 +29,7 @@ export interface RealMapDef {
   exitPt: Point2D;
   /** True when the painted map already includes built-in stone archways */
   hideLandmarks?: boolean;
-  /** Slight base offset for tower stone pads on maps with built-in pedestals */
+  /** True when the painted map already includes built-in earthen tower mounds */
   hidePads?: boolean;
 }
 
@@ -230,6 +234,7 @@ export interface RealStageConfig {
   stage: number;
   name: string;
   mapId: RealMapId;
+  mode: 'boss-image' | 'modular';
   isBoss: boolean;
   bossTitle?: string;
   mirrored: boolean;
@@ -239,26 +244,9 @@ export interface RealStageConfig {
   waveCount: number;
 }
 
-const TONE_FILTERS = [
-  'none',
-  'brightness(1.04) saturate(1.08)',
-  'sepia(0.12) saturate(1.06)',
-  'hue-rotate(-8deg) saturate(1.05)',
-  'brightness(0.95) contrast(1.05) saturate(1.06)',
-  'hue-rotate(10deg) brightness(0.96)',
-] as const;
-
-const REGULAR_ROTATION: readonly RealMapId[] = [
-  'village',
-  'blossom',
-  'autumn',
-  'boss20',
-  'boss35',
-  'boss50',
-];
-
-function getStageMapAndTitle(stage: number): {
+function getStageMeta(stage: number): {
   mapId: RealMapId;
+  mode: 'boss-image' | 'modular';
   name: string;
   isBoss: boolean;
   bossTitle?: string;
@@ -266,6 +254,7 @@ function getStageMapAndTitle(stage: number): {
   if (stage === 20) {
     return {
       mapId: 'boss20',
+      mode: 'boss-image',
       name: 'BOSS · Pháo Đài Đầm Lầy',
       isBoss: true,
       bossTitle: 'Chúa Tể Đầm Lầy',
@@ -274,6 +263,7 @@ function getStageMapAndTitle(stage: number): {
   if (stage === 35) {
     return {
       mapId: 'boss35',
+      mode: 'boss-image',
       name: 'BOSS · Hẻm Núi Dung Nham',
       isBoss: true,
       bossTitle: 'Long Vương Dung Nham',
@@ -282,27 +272,19 @@ function getStageMapAndTitle(stage: number): {
   if (stage === 50) {
     return {
       mapId: 'boss50',
+      mode: 'boss-image',
       name: 'TRÙM CUỐI · Thành Cổ Hắc Ám',
       isBoss: true,
       bossTitle: 'Đại Ma Vương Thành Cổ',
     };
   }
 
-  // Rotate through the 3 classic scenic maps cleanly before Boss 20,
-  // then weave swamp/volcano/citadel into higher chapters so variety escalates!
-  let pool: readonly RealMapId[];
-  if (stage < 20) {
-    pool = ['village', 'blossom', 'autumn'];
-  } else if (stage < 35) {
-    pool = ['boss20', 'autumn', 'blossom', 'village'];
-  } else {
-    pool = ['boss35', 'boss50', 'boss20', 'autumn', 'blossom'];
-  }
-
-  const mapId = pool[(stage - 1) % pool.length] ?? REGULAR_ROTATION[0];
+  // Every single one of the 47 regular stages uses its own UNIQUE procedural AI-textured map!
+  const mod = generateModularStageMap(stage);
   return {
-    mapId,
-    name: REAL_MAP_DEFS[mapId].label,
+    mapId: 'village',
+    mode: 'modular',
+    name: mod.biome.label,
     isBoss: false,
   };
 }
@@ -311,16 +293,16 @@ export const REAL_STAGES: readonly RealStageConfig[] = Array.from(
   { length: REAL_TOTAL_STAGES },
   (_, idx) => {
     const stage = idx + 1;
-    const info = getStageMapAndTitle(stage);
+    const info = getStageMeta(stage);
     return {
       stage,
       name: info.name,
       mapId: info.mapId,
+      mode: info.mode,
       isBoss: info.isBoss,
       bossTitle: info.bossTitle,
-      // Keep flagship & boss maps unmirrored on first encounter; gently mirror alternate repeats
-      mirrored: !info.isBoss && stage > 3 && stage % 2 === 0,
-      toneFilter: info.isBoss ? 'none' : TONE_FILTERS[(stage - 1) % TONE_FILTERS.length],
+      mirrored: false,
+      toneFilter: 'none',
       hpMultiplier: Number((1 + (stage - 1) * 0.065 + (info.isBoss ? 0.45 : 0)).toFixed(2)),
       speedMultiplier: Number((1 + Math.min(0.45, (stage - 1) * 0.008)).toFixed(2)),
       waveCount: info.isBoss ? (stage === 50 ? 12 : stage === 35 ? 10 : 8) : Math.min(10, 4 + Math.floor(stage / 8)),
@@ -335,7 +317,9 @@ export function getRealStageConfig(stage: number): RealStageConfig {
 
 export function getResolvedMapLayout(stage: number): {
   stageCfg: RealStageConfig;
+  mode: 'boss-image' | 'modular';
   map: RealMapDef;
+  modular?: ModularMapData;
   lowerLane: readonly Point2D[];
   upperLane?: readonly Point2D[];
   towerSlots: readonly [Point2D, Point2D, Point2D];
@@ -343,17 +327,41 @@ export function getResolvedMapLayout(stage: number): {
   exitPt: Point2D;
 } {
   const stageCfg = getRealStageConfig(stage);
-  const map = REAL_MAP_DEFS[stageCfg.mapId];
-  const mx = (pt: Point2D): Point2D =>
-    stageCfg.mirrored ? { x: 1000 - pt.x, y: pt.y } : { x: pt.x, y: pt.y };
 
+  if (stageCfg.mode === 'modular') {
+    const mod = generateModularStageMap(stageCfg.stage);
+    return {
+      stageCfg,
+      mode: 'modular',
+      map: {
+        id: 'village',
+        label: mod.biome.label,
+        bgSrc: mod.biome.groundTex,
+        backdropHex: mod.biome.backdropHex,
+        lowerLane: mod.lowerLane,
+        upperLane: mod.upperLane,
+        towerSlots: mod.towerSlots,
+        spawnPt: mod.spawnPt,
+        exitPt: mod.exitPt,
+      },
+      modular: mod,
+      lowerLane: mod.lowerLane,
+      upperLane: mod.upperLane,
+      towerSlots: mod.towerSlots,
+      spawnPt: mod.spawnPt,
+      exitPt: mod.exitPt,
+    };
+  }
+
+  const map = REAL_MAP_DEFS[stageCfg.mapId];
   return {
     stageCfg,
+    mode: 'boss-image',
     map,
-    lowerLane: map.lowerLane.map(mx),
-    upperLane: map.upperLane ? map.upperLane.map(mx) : undefined,
-    towerSlots: [mx(map.towerSlots[0]), mx(map.towerSlots[1]), mx(map.towerSlots[2])],
-    spawnPt: mx(map.spawnPt),
-    exitPt: mx(map.exitPt),
+    lowerLane: map.lowerLane,
+    upperLane: map.upperLane,
+    towerSlots: map.towerSlots,
+    spawnPt: map.spawnPt,
+    exitPt: map.exitPt,
   };
 }

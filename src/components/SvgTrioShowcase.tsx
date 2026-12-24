@@ -44,6 +44,7 @@ import {
   type TowerRarityId,
 } from '../game/towerData';
 import { playGeoBowSound, playHudClickSound } from '../hud/soundFx';
+import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
 import { SimpleSvgTower } from './SimpleSvgTowers';
 
 interface SvgTrioShowcaseProps {
@@ -171,21 +172,19 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           role="img"
           aria-label={`Màn ${sim.stage}/${REAL_TOTAL_STAGES}: ${layout.stageCfg.name}`}
         >
-          {/* Real cohesive AI-painted map locked 1:1 to SVG road & clearing coordinates */}
-          <image
-            href={layout.map.bgSrc}
-            x="0"
-            y="0"
-            width={TRIO_ARENA_W}
-            height={TRIO_ARENA_H}
-            preserveAspectRatio="none"
-            transform={layout.stageCfg.mirrored ? `translate(${TRIO_ARENA_W}, 0) scale(-1, 1)` : undefined}
-            style={
-              layout.stageCfg.toneFilter !== 'none'
-                ? { filter: layout.stageCfg.toneFilter }
-                : undefined
-            }
-          />
+          {/* Modular unique AI-textured map for regular stages, dedicated painted AI Boss arena for 20/35/50 */}
+          {layout.modular ? (
+            <ModularMapBase map={layout.modular} elapsed={sim.elapsed} />
+          ) : (
+            <image
+              href={layout.map.bgSrc}
+              x="0"
+              y="0"
+              width={TRIO_ARENA_W}
+              height={TRIO_ARENA_H}
+              preserveAspectRatio="none"
+            />
+          )}
 
           {/* Subtle range circle around currently selected tower */}
           {showRange ? (
@@ -380,8 +379,24 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               );
             };
 
+            const uprightProps = layout.modular
+              ? layout.modular.props.filter((p) => !p.isGroundDetail)
+              : [];
+            const propShadow = layout.modular?.biome.shadowRgba ?? 'rgba(22, 26, 16, 0.34)';
+
             return (
               <>
+                {uprightProps
+                  .filter((p) => p.y < splitY)
+                  .map((p, i) => (
+                    <ModularPropSprite
+                      key={`bp-${i}`}
+                      prop={p}
+                      shadowRgba={propShadow}
+                      elapsed={sim.elapsed}
+                    />
+                  ))}
+
                 {sorted.filter((e) => e.y < splitY).map(renderEnemy)}
 
                 {/* The 3 Hand-Drawn Simple Flat-Vector SVG Towers (Archer, Bomb, Mage) */}
@@ -437,6 +452,17 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 })}
 
                 {sorted.filter((e) => e.y >= splitY).map(renderEnemy)}
+
+                {uprightProps
+                  .filter((p) => p.y >= splitY)
+                  .map((p, i) => (
+                    <ModularPropSprite
+                      key={`fp-${i}`}
+                      prop={p}
+                      shadowRgba={propShadow}
+                      elapsed={sim.elapsed}
+                    />
+                  ))}
               </>
             );
           })()}
