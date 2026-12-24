@@ -9,23 +9,23 @@ import {
   getResolvedMapLayout,
 } from './realCampaignData';
 
-test('campaign has exactly 50 stages with BOSS strictly at 20, 35, 50 and modular unique maps elsewhere', () => {
+import { IMPORTED_CAMPAIGN_STAGES } from './importedCampaignStages';
+
+test('campaign has exactly 50 stages with BOSS strictly at 20, 35, 50 and all 50 imported maps loaded', () => {
   assert.equal(REAL_TOTAL_STAGES, 50);
   assert.equal(REAL_STAGES.length, 50);
+  assert.equal(IMPORTED_CAMPAIGN_STAGES.length, 50);
 
   const bossNumbers = REAL_STAGES.filter((s) => s.isBoss).map((s) => s.stage);
   assert.deepEqual(bossNumbers, [...BOSS_STAGES]);
   assert.deepEqual(bossNumbers, [20, 35, 50]);
 
   const bossMaps = bossNumbers.map((n) => getRealStageConfig(n).mapId);
-  assert.equal(new Set(bossMaps).size, 3, 'Each boss stage must have its own dedicated map');
-
-  const modularStages = REAL_STAGES.filter((s) => !s.isBoss);
-  assert.equal(modularStages.length, 47);
-  assert.ok(modularStages.every((s) => s.mode === 'modular'));
+  assert.equal(new Set(bossMaps).size, 3, 'Each boss stage must keep its unique boss identity');
+  assert.ok(REAL_STAGES.every((s) => s.mode === 'modular'));
 });
 
-test('all boss maps & all 50 resolved stages stay within arena bounds', () => {
+test('all boss defs & all 50 imported resolved stages stay within arena bounds', () => {
   for (const mapDef of Object.values(REAL_MAP_DEFS)) {
     assert.ok(mapDef.lowerLane.length >= 6, `${mapDef.id} lowerLane needs smooth waypoints`);
     assert.equal(mapDef.towerSlots.length, 3, `${mapDef.id} must have 3 tower slots`);
@@ -37,14 +37,11 @@ test('all boss maps & all 50 resolved stages stay within arena bounds', () => {
   for (let s = 1; s <= REAL_TOTAL_STAGES; s++) {
     const layout = getResolvedMapLayout(s);
     assert.equal(layout.stageCfg.stage, s);
+    assert.equal(layout.mode, 'modular');
+    assert.ok(layout.modular, `Stage ${s} must resolve modular map data`);
+    assert.ok(layout.lowerLane.length >= 2, `Stage ${s} must have a playable road`);
     for (const pt of [...layout.lowerLane, ...(layout.upperLane ?? []), ...layout.towerSlots, layout.spawnPt, layout.exitPt]) {
       assert.ok(pt.x >= 0 && pt.x <= 1000 && pt.y >= 0 && pt.y <= 560);
-    }
-    if (!layout.stageCfg.isBoss) {
-      assert.equal(layout.mode, 'modular');
-      assert.ok(layout.modular, `Stage ${s} must resolve modular map data`);
-    } else {
-      assert.equal(layout.mode, 'boss-image');
     }
   }
 });

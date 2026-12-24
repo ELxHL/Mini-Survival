@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GAME_ASSETS } from '../game/assetManifest';
 import {
   bakeModularStageImage,
@@ -141,20 +141,26 @@ export function ModularPropSprite({
 export function ModularMapBase({ map, elapsed, bakeKey }: ModularMapBaseProps) {
   const { biome } = map;
   const fullKey = `${map.stage}:${bakeKey ?? 'default'}`;
+  const mapRef = useRef(map);
+  mapRef.current = map;
+
   const [bakedState, setBakedState] = useState<{ key: string; url: string | null }>(() => ({
     key: fullKey,
     url: getCachedBakedStageUrl(map.stage, bakeKey),
   }));
 
   useEffect(() => {
-    const existing = getCachedBakedStageUrl(map.stage, bakeKey);
+    const curMap = mapRef.current;
+    const existing = getCachedBakedStageUrl(curMap.stage, bakeKey);
     if (existing) {
-      setBakedState({ key: fullKey, url: existing });
+      setBakedState((prev) =>
+        prev.key === fullKey && prev.url === existing ? prev : { key: fullKey, url: existing },
+      );
       return;
     }
 
     let cancelled = false;
-    bakeModularStageImage(map, bakeKey)
+    bakeModularStageImage(curMap, bakeKey)
       .then((url) => {
         if (!cancelled) setBakedState({ key: fullKey, url });
       })
@@ -165,7 +171,7 @@ export function ModularMapBase({ map, elapsed, bakeKey }: ModularMapBaseProps) {
     return () => {
       cancelled = true;
     };
-  }, [map, bakeKey, fullKey]);
+  }, [fullKey, bakeKey]);
 
   const activeUrl =
     bakedState.key === fullKey ? bakedState.url : getCachedBakedStageUrl(map.stage, bakeKey);

@@ -4,7 +4,9 @@ import {
   buildModularDataFromCustom,
   getCustomStage,
 } from './customStageStore';
+import { getImportedStage } from './importedCampaignStages';
 import {
+  BIOME_PALETTES,
   generateModularStageMap,
   type ModularMapData,
 } from './modularMapGen';
@@ -255,11 +257,14 @@ function getStageMeta(stage: number): {
   isBoss: boolean;
   bossTitle?: string;
 } {
+  const imported = getImportedStage(stage);
+  const importedLabel = imported ? BIOME_PALETTES[imported.biomeId].label : null;
+
   if (stage === 20) {
     return {
       mapId: 'boss20',
-      mode: 'boss-image',
-      name: 'BOSS · Pháo Đài Đầm Lầy',
+      mode: imported ? 'modular' : 'boss-image',
+      name: `BOSS · ${importedLabel ?? 'Pháo Đài Đầm Lầy'}`,
       isBoss: true,
       bossTitle: 'Chúa Tể Đầm Lầy',
     };
@@ -267,8 +272,8 @@ function getStageMeta(stage: number): {
   if (stage === 35) {
     return {
       mapId: 'boss35',
-      mode: 'boss-image',
-      name: 'BOSS · Hẻm Núi Dung Nham',
+      mode: imported ? 'modular' : 'boss-image',
+      name: `BOSS · ${importedLabel ?? 'Hẻm Núi Dung Nham'}`,
       isBoss: true,
       bossTitle: 'Long Vương Dung Nham',
     };
@@ -276,19 +281,18 @@ function getStageMeta(stage: number): {
   if (stage === 50) {
     return {
       mapId: 'boss50',
-      mode: 'boss-image',
-      name: 'TRÙM CUỐI · Thành Cổ Hắc Ám',
+      mode: imported ? 'modular' : 'boss-image',
+      name: `TRÙM CUỐI · ${importedLabel ?? 'Thành Cổ Hắc Ám'}`,
       isBoss: true,
       bossTitle: 'Đại Ma Vương Thành Cổ',
     };
   }
 
-  // Every single one of the 47 regular stages uses its own UNIQUE procedural AI-textured map!
-  const mod = generateModularStageMap(stage);
+  // Every regular stage uses the imported campaign map (or deterministic modular fallback)
   return {
     mapId: 'village',
     mode: 'modular',
-    name: mod.biome.label,
+    name: importedLabel ?? generateModularStageMap(stage).biome.label,
     isBoss: false,
   };
 }
@@ -333,12 +337,14 @@ export function getResolvedMapLayout(stage: number): {
 } {
   const stageCfg = getRealStageConfig(stage);
   const custom = getCustomStage(stageCfg.stage);
-  if (custom) {
-    const mod = buildModularDataFromCustom(custom);
+  const imported = custom ? null : getImportedStage(stageCfg.stage);
+  const stageSource = custom ?? imported;
+  if (stageSource) {
+    const mod = buildModularDataFromCustom(stageSource);
     return {
       stageCfg: { ...stageCfg, mode: 'modular', name: mod.biome.label },
       mode: 'modular',
-      isCustom: true,
+      isCustom: Boolean(custom),
       map: {
         id: 'village',
         label: mod.biome.label,
