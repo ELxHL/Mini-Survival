@@ -4,7 +4,10 @@ import {
   buildModularDataFromCustom,
   getCustomStage,
 } from './customStageStore';
-import { getEnhancedCampaignStage } from './campaignEnhancer';
+import {
+  getCampaignChapterForStage,
+  getEnhancedCampaignStage,
+} from './campaignEnhancer';
 import {
   BIOME_PALETTES,
   generateModularStageMap,
@@ -258,13 +261,14 @@ function getStageMeta(stage: number): {
   bossTitle?: string;
 } {
   const enhanced = getEnhancedCampaignStage(stage);
+  const chapter = getCampaignChapterForStage(stage);
   const enhancedLabel = BIOME_PALETTES[enhanced.biomeId].label;
 
   if (stage === 20) {
     return {
       mapId: 'boss20',
       mode: 'modular',
-      name: `BOSS · ${enhancedLabel}`,
+      name: `BOSS · ${chapter.label} (${enhancedLabel})`,
       isBoss: true,
       bossTitle: 'Chúa Tể Đầm Lầy',
     };
@@ -273,7 +277,7 @@ function getStageMeta(stage: number): {
     return {
       mapId: 'boss35',
       mode: 'modular',
-      name: `BOSS · ${enhancedLabel}`,
+      name: `BOSS · ${chapter.label} (${enhancedLabel})`,
       isBoss: true,
       bossTitle: 'Long Vương Dung Nham',
     };
@@ -282,17 +286,17 @@ function getStageMeta(stage: number): {
     return {
       mapId: 'boss50',
       mode: 'modular',
-      name: `TRÙM CUỐI · ${enhancedLabel}`,
+      name: `TRÙM CUỐI · ${chapter.label}`,
       isBoss: true,
       bossTitle: 'Đại Ma Vương Thành Cổ',
     };
   }
 
-  // Every regular stage uses its rich, unique enhanced campaign map
+  // Every regular stage carries its exact 3-zone chapter identity
   return {
     mapId: 'village',
     mode: 'modular',
-    name: enhancedLabel,
+    name: `${chapter.label} · ${enhancedLabel}`,
     isBoss: false,
   };
 }
@@ -341,7 +345,9 @@ export function getResolvedMapLayout(stage: number): {
   if (stageSource) {
     const mod = buildModularDataFromCustom(stageSource);
     return {
-      stageCfg: { ...stageCfg, mode: 'modular', name: mod.biome.label },
+      stageCfg: custom
+        ? { ...stageCfg, mode: 'modular', name: `${getCampaignChapterForStage(stageCfg.stage).label} · ${mod.biome.label}` }
+        : stageCfg,
       mode: 'modular',
       isCustom: Boolean(custom),
       map: {

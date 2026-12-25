@@ -27,7 +27,10 @@ import {
   seedCustomFromExistingStage,
   type CustomStageData,
 } from '../game/customStageStore';
-import { getEnhancedCampaignStage } from '../game/campaignEnhancer';
+import {
+  CAMPAIGN_CHAPTERS,
+  getEnhancedCampaignStage,
+} from '../game/campaignEnhancer';
 import { invalidateBakedStageCache } from '../game/modularMapBaker';
 import {
   BOSS_STAGES,
@@ -225,7 +228,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
   const activeModular = editing ? previewModular : (layout.modular ?? null);
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
-  const activeBakeKey = editing ? draftBakeKey : (layout.isCustom ? `saved-${customRev}` : 'rich-v3');
+  const activeBakeKey = editing ? draftBakeKey : (layout.isCustom ? `saved-${customRev}` : 'zones-v4');
 
   const handleSwitchStage = (targetStage: number) => {
     const next = Math.max(1, Math.min(REAL_TOTAL_STAGES, targetStage));
@@ -1140,35 +1143,50 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               })}
             </div>
 
-            <div className="grid grid-cols-5 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-10">
-              {REAL_STAGES.map((st) => {
-                const selected = st.stage === sim.stage;
-                const edited = savedSet.has(st.stage);
+            <div className="space-y-2.5 overflow-y-auto pr-0.5">
+              {CAMPAIGN_CHAPTERS.map((chap) => {
+                const chapterStages = REAL_STAGES.slice(chap.startStage - 1, chap.endStage);
                 return (
-                  <button
-                    key={st.stage}
-                    type="button"
-                    onClick={() => handleSwitchStage(st.stage)}
-                    aria-label={`Vào màn ${st.stage}: ${st.name}${edited ? ' (đã sửa)' : ''}`}
-                    className={`relative flex h-9 cursor-pointer flex-col items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums transition-colors ${
-                      selected
-                        ? 'border-[#2a221d] bg-[#2a221d] text-[#fef08a] shadow-xs'
-                        : st.isBoss
-                          ? 'border-[#b91c1c] bg-[#fef08a] text-[#991b1b] hover:bg-[#fde047]'
-                          : 'border-[#d4c7b0] bg-[#f4ecde] text-[#2a221d] hover:border-[#2a221d] hover:bg-[#ede4d3]'
-                    }`}
-                  >
-                    {edited ? (
-                      <span
-                        className="absolute top-1 right-1 h-2 w-2 rounded-full border border-[#2a221d] bg-[#22c55e]"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    {st.isBoss ? (
-                      <Crown className="h-2.5 w-2.5 leading-none text-[#b91c1c]" aria-hidden="true" />
-                    ) : null}
-                    <span className={st.isBoss ? 'text-[10px] leading-none' : ''}>{st.stage}</span>
-                  </button>
+                  <section key={chap.id}>
+                    <div className="mb-1 flex items-baseline justify-between gap-2 text-[11px] font-extrabold text-[#4b3d33]">
+                      <span>{chap.index}. {chap.label}</span>
+                      <span className="font-mono text-[10px] font-bold text-[#7c6a5c] tabular-nums">
+                        Màn {chap.startStage}–{chap.endStage}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8">
+                      {chapterStages.map((st) => {
+                        const selected = st.stage === sim.stage;
+                        const edited = savedSet.has(st.stage);
+                        return (
+                          <button
+                            key={st.stage}
+                            type="button"
+                            onClick={() => handleSwitchStage(st.stage)}
+                            aria-label={`Vào màn ${st.stage}: ${st.name}${edited ? ' (đã sửa)' : ''}`}
+                            className={`relative flex h-9 cursor-pointer flex-col items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums transition-colors ${
+                              selected
+                                ? 'border-[#2a221d] bg-[#2a221d] text-[#fef08a] shadow-xs'
+                                : st.isBoss
+                                  ? 'border-[#b91c1c] bg-[#fef08a] text-[#991b1b] hover:bg-[#fde047]'
+                                  : 'border-[#d4c7b0] bg-[#f4ecde] text-[#2a221d] hover:border-[#2a221d] hover:bg-[#ede4d3]'
+                            }`}
+                          >
+                            {edited ? (
+                              <span
+                                className="absolute top-1 right-1 h-2 w-2 rounded-full border border-[#2a221d] bg-[#22c55e]"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            {st.isBoss ? (
+                              <Crown className="h-2.5 w-2.5 leading-none text-[#b91c1c]" aria-hidden="true" />
+                            ) : null}
+                            <span className={st.isBoss ? 'text-[10px] leading-none' : ''}>{st.stage}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>

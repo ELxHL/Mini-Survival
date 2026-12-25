@@ -19,7 +19,7 @@ test('all 30 prop assets in PROP_CATALOG exist on disk as non-empty WebP files',
   }
 });
 
-test('all 50 enhanced stages have unique variety, zero adjacent same biomes, and matched Boss biomes', () => {
+test('all 50 enhanced stages follow the exact 3-zone order (1-16 Đồng Xanh, 17-34 Thung Lũng Sông, 35-50 Cao Nguyên Pháo Đài)', () => {
   const stages = getAllEnhancedCampaignStages();
   assert.equal(stages.length, 50);
 
@@ -32,16 +32,29 @@ test('all 50 enhanced stages have unique variety, zero adjacent same biomes, and
   assert.ok(getEnhancedCampaignStage(20).upperCtrl.length >= 2, 'Boss 20 should have dual lanes');
   assert.ok(getEnhancedCampaignStage(50).upperCtrl.length >= 2, 'Boss 50 should have grand dual lanes');
 
-  // Zero adjacent identical biomes across the whole 50-stage campaign
-  for (let i = 1; i < stages.length; i++) {
-    assert.notEqual(
-      stages[i].biomeId,
-      stages[i - 1].biomeId,
-      `Stage ${stages[i].stage} repeats biome ${stages[i].biomeId} of stage ${stages[i - 1].stage}`,
-    );
+  // Strict 3-zone biome & feature cohesion
+  for (const st of stages) {
+    if (st.stage <= 16) {
+      assert.ok(
+        st.biomeId === 'meadow' || st.biomeId === 'blossom',
+        `Stage ${st.stage} (Đồng Xanh) should stay in meadow/blossom, got ${st.biomeId}`,
+      );
+    } else if (st.stage <= 34) {
+      assert.ok(
+        st.biomeId === 'swamp' || st.biomeId === 'autumn' || st.biomeId === 'meadow' || st.biomeId === 'blossom',
+        `Stage ${st.stage} (Thung Lũng Sông) should stay in valley biomes, got ${st.biomeId}`,
+      );
+      assert.ok(st.streamCtrl.length >= 2, `Stage ${st.stage} (Thung Lũng Sông) must always have a river`);
+    } else {
+      assert.ok(
+        st.biomeId === 'volcanic' || st.biomeId === 'snow' || st.biomeId === 'desert',
+        `Stage ${st.stage} (Cao Nguyên Pháo Đài) should stay in highland fortress biomes, got ${st.biomeId}`,
+      );
+      assert.equal(st.roadKind, 'stone', `Stage ${st.stage} (Cao Nguyên Pháo Đài) must use stone fortress roads`);
+    }
   }
 
-  // Ensure every stage has a distinct geometry signature (road + slots + stream)
+  // Ensure every stage has a distinct geometry signature (road + stream + biome)
   const signatures = new Set(
     stages.map((st) =>
       JSON.stringify({

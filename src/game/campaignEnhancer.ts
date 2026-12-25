@@ -52,61 +52,86 @@ const REGULAR_ARCHETYPES: readonly ArchetypeId[] = [
   'hook-valley',
 ];
 
-/** Curated non-adjacent biome sequence across all 50 stages; Boss 20=swamp, 35=volcanic, 50=volcanic */
+export interface CampaignChapterInfo {
+  id: 'plains' | 'river-valley' | 'highland-fortress';
+  index: 1 | 2 | 3;
+  label: string;
+  startStage: number;
+  endStage: number;
+}
+
+export const CAMPAIGN_CHAPTERS: readonly CampaignChapterInfo[] = [
+  { id: 'plains', index: 1, label: 'Đồng Xanh', startStage: 1, endStage: 16 },
+  { id: 'river-valley', index: 2, label: 'Thung Lũng Sông', startStage: 17, endStage: 34 },
+  { id: 'highland-fortress', index: 3, label: 'Cao Nguyên Pháo Đài', startStage: 35, endStage: 50 },
+] as const;
+
+export function getCampaignChapterForStage(stage: number): CampaignChapterInfo {
+  const s = Math.max(1, Math.min(50, Math.floor(stage)));
+  if (s <= 16) return CAMPAIGN_CHAPTERS[0];
+  if (s <= 34) return CAMPAIGN_CHAPTERS[1];
+  return CAMPAIGN_CHAPTERS[2];
+}
+
+/**
+ * Cohesive 3-zone biome progression across all 50 stages:
+ * - 1..16: Đồng Xanh (lush sunlit meadow & spring blossom clearings)
+ * - 17..34: Thung Lũng Sông (winding rivers with bridges across swamp, autumn, meadow, blossom; Boss 20 = swamp)
+ * - 35..50: Cao Nguyên Pháo Đài (stone fortress highlands: volcanic lava, snow peak, desert canyon; Boss 35 & 50 = volcanic)
+ */
 const STAGE_BIOMES: readonly ModularBiomeId[] = [
-  // 1..10: Classic adventure intro (bright & inviting)
+  // 1..16: Đồng Xanh (green plains, sunlit groves & villages)
+  'meadow',
   'meadow',
   'blossom',
-  'autumn',
   'meadow',
-  'desert',
-  'snow',
-  'swamp',
+  'meadow',
   'blossom',
-  'autumn',
-  'volcanic',
-  // 11..20: Expedition to Swamp Boss (20)
   'meadow',
-  'desert',
-  'snow',
+  'meadow',
   'blossom',
-  'swamp',
-  'autumn',
-  'volcanic',
-  'desert',
-  'snow',
-  'swamp',
-  // 21..35: Frontier to Lava Dragon Boss (35)
   'meadow',
-  'autumn',
-  'desert',
+  'meadow',
   'blossom',
-  'snow',
-  'volcanic',
-  'swamp',
-  'desert',
   'meadow',
-  'snow',
-  'autumn',
-  'volcanic',
+  'meadow',
   'blossom',
-  'swamp',
-  'volcanic',
-  // 36..50: Final gauntlet to Dark Citadel Boss (50)
-  'snow',
-  'desert',
   'meadow',
+  // 17..34: Thung Lũng Sông (every stage features a winding river & bridges; Boss 20 = swamp)
+  'autumn',
+  'swamp',
+  'meadow',
+  'swamp',
+  'autumn',
   'blossom',
   'swamp',
   'autumn',
+  'meadow',
+  'swamp',
+  'blossom',
+  'autumn',
+  'swamp',
+  'meadow',
+  'autumn',
+  'blossom',
+  'swamp',
+  'autumn',
+  // 35..50: Cao Nguyên Pháo Đài (stone fortress roads across volcanic, snow & desert; Boss 35 & 50 = volcanic)
   'volcanic',
   'snow',
   'desert',
-  'swamp',
-  'autumn',
-  'blossom',
-  'desert',
+  'volcanic',
   'snow',
+  'desert',
+  'volcanic',
+  'snow',
+  'desert',
+  'volcanic',
+  'snow',
+  'desert',
+  'volcanic',
+  'snow',
+  'desert',
   'volcanic',
 ];
 
@@ -179,8 +204,14 @@ function buildGeometry(
   let upper: Point2D[] = [];
   let slots: [Point2D, Point2D, Point2D];
   let streamX = 480 + j(160);
-  let hasStream = stage % 7 !== 4 || stage === 20 || stage === 35 || stage === 50;
-  let diagStream = false;
+  // River Valley (17..34) & all Boss stages ALWAYS have a winding river / lava stream
+  let hasStream =
+    (stage >= 17 && stage <= 34) ||
+    stage === 20 ||
+    stage === 35 ||
+    stage === 50 ||
+    stage % 5 !== 4;
+  let diagStream = stage >= 17 && stage <= 34 ? stage % 3 === 0 : false;
 
   switch (archetype) {
     case 's-curve': {
@@ -737,13 +768,12 @@ export function getEnhancedCampaignStage(stage: number): CustomStageData {
   const flipY = !isBoss && ((s + Math.floor(s / 3)) % 2 === 0);
 
   const geom = buildGeometry(s, archetype, flipY, rng);
+  // Zone-coherent road surface: plains favor dirt trails, river valley mixes dirt/stone, highland fortress is stone
   const isStoneRoad =
     isBoss ||
-    biomeId === 'desert' ||
-    biomeId === 'snow' ||
-    biomeId === 'volcanic' ||
-    biomeId === 'swamp' ||
-    s % 5 === 0;
+    s >= 35 ||
+    (s >= 17 && (biomeId === 'swamp' || s % 2 === 0)) ||
+    (s <= 16 && s % 6 === 0);
   const streamKind: 'water' | 'lava' = biomeId === 'volcanic' ? 'lava' : 'water';
 
   const props = placeRichScenery(
