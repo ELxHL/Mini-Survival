@@ -27,7 +27,7 @@ import {
   seedCustomFromExistingStage,
   type CustomStageData,
 } from '../game/customStageStore';
-import { getImportedStage } from '../game/importedCampaignStages';
+import { getEnhancedCampaignStage } from '../game/campaignEnhancer';
 import { invalidateBakedStageCache } from '../game/modularMapBaker';
 import {
   BOSS_STAGES,
@@ -117,7 +117,7 @@ function triggerHtmlDownload(html: string, fileName: string): void {
 }
 
 function loadDraftForStage(stage: number): CustomStageData {
-  const existing = getCustomStage(stage) ?? getImportedStage(stage);
+  const existing = getCustomStage(stage) ?? getEnhancedCampaignStage(stage);
   if (existing) return cloneDraft(existing);
   return buildBlankCustomStage(stage, 'meadow');
 }
@@ -225,7 +225,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
   const activeModular = editing ? previewModular : (layout.modular ?? null);
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
-  const activeBakeKey = editing ? draftBakeKey : (layout.isCustom ? `saved-${customRev}` : 'imported-v1');
+  const activeBakeKey = editing ? draftBakeKey : (layout.isCustom ? `saved-${customRev}` : 'rich-v3');
 
   const handleSwitchStage = (targetStage: number) => {
     const next = Math.max(1, Math.min(REAL_TOTAL_STAGES, targetStage));

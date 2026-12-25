@@ -105,7 +105,9 @@ export function ModularPropSprite({
     prop.id === 'treeOak' ||
     prop.id === 'treeBlossom' ||
     prop.id === 'treePine' ||
-    prop.id === 'autumnTree';
+    prop.id === 'snowPine' ||
+    prop.id === 'autumnTree' ||
+    prop.id === 'swampWillow';
   const swayDeg = isTree ? Math.sin(elapsed * 1.45 + prop.swaySeed) * 1.6 : 0;
 
   return (

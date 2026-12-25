@@ -4,7 +4,7 @@ import {
   buildModularDataFromCustom,
   getCustomStage,
 } from './customStageStore';
-import { getImportedStage } from './importedCampaignStages';
+import { getEnhancedCampaignStage } from './campaignEnhancer';
 import {
   BIOME_PALETTES,
   generateModularStageMap,
@@ -257,14 +257,14 @@ function getStageMeta(stage: number): {
   isBoss: boolean;
   bossTitle?: string;
 } {
-  const imported = getImportedStage(stage);
-  const importedLabel = imported ? BIOME_PALETTES[imported.biomeId].label : null;
+  const enhanced = getEnhancedCampaignStage(stage);
+  const enhancedLabel = BIOME_PALETTES[enhanced.biomeId].label;
 
   if (stage === 20) {
     return {
       mapId: 'boss20',
-      mode: imported ? 'modular' : 'boss-image',
-      name: `BOSS · ${importedLabel ?? 'Pháo Đài Đầm Lầy'}`,
+      mode: 'modular',
+      name: `BOSS · ${enhancedLabel}`,
       isBoss: true,
       bossTitle: 'Chúa Tể Đầm Lầy',
     };
@@ -272,8 +272,8 @@ function getStageMeta(stage: number): {
   if (stage === 35) {
     return {
       mapId: 'boss35',
-      mode: imported ? 'modular' : 'boss-image',
-      name: `BOSS · ${importedLabel ?? 'Hẻm Núi Dung Nham'}`,
+      mode: 'modular',
+      name: `BOSS · ${enhancedLabel}`,
       isBoss: true,
       bossTitle: 'Long Vương Dung Nham',
     };
@@ -281,18 +281,18 @@ function getStageMeta(stage: number): {
   if (stage === 50) {
     return {
       mapId: 'boss50',
-      mode: imported ? 'modular' : 'boss-image',
-      name: `TRÙM CUỐI · ${importedLabel ?? 'Thành Cổ Hắc Ám'}`,
+      mode: 'modular',
+      name: `TRÙM CUỐI · ${enhancedLabel}`,
       isBoss: true,
       bossTitle: 'Đại Ma Vương Thành Cổ',
     };
   }
 
-  // Every regular stage uses the imported campaign map (or deterministic modular fallback)
+  // Every regular stage uses its rich, unique enhanced campaign map
   return {
     mapId: 'village',
     mode: 'modular',
-    name: importedLabel ?? generateModularStageMap(stage).biome.label,
+    name: enhancedLabel,
     isBoss: false,
   };
 }
@@ -337,8 +337,7 @@ export function getResolvedMapLayout(stage: number): {
 } {
   const stageCfg = getRealStageConfig(stage);
   const custom = getCustomStage(stageCfg.stage);
-  const imported = custom ? null : getImportedStage(stageCfg.stage);
-  const stageSource = custom ?? imported;
+  const stageSource = custom ?? getEnhancedCampaignStage(stageCfg.stage);
   if (stageSource) {
     const mod = buildModularDataFromCustom(stageSource);
     return {

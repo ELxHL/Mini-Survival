@@ -98,6 +98,12 @@ export const GAME_ASSETS = {
     obelisk: './assets/game/props/obelisk.webp',
     stoneBench: './assets/game/props/stone-bench.webp',
     lilyPond: './assets/game/props/lily-pond.webp',
+    cactusSaguaro: './assets/game/props/cactus-saguaro.webp',
+    snowPine: './assets/game/props/snow-pine.webp',
+    crystalCluster: './assets/game/props/crystal-cluster.webp',
+    lavaRock: './assets/game/props/lava-rock.webp',
+    swampWillow: './assets/game/props/swamp-willow.webp',
+    logStump: './assets/game/props/log-stump.webp',
   },
 } as const;
 
@@ -114,11 +120,15 @@ export interface PropCatalogItem {
 }
 
 export const PROP_CATALOG: readonly PropCatalogItem[] = [
-  // Cây & hoa (9)
+  // Cây & hoa (13)
   { id: 'treeOak', label: 'Cây sồi', category: 'nature', w: 78, h: 86 },
   { id: 'treeBlossom', label: 'Cây hoa', category: 'nature', w: 74, h: 84 },
   { id: 'treePine', label: 'Cây thông', category: 'nature', w: 64, h: 88 },
+  { id: 'snowPine', label: 'Thông tuyết', category: 'nature', w: 72, h: 92 },
   { id: 'autumnTree', label: 'Cây phong vàng', category: 'nature', w: 76, h: 84 },
+  { id: 'swampWillow', label: 'Liễu đầm lầy', category: 'nature', w: 86, h: 92 },
+  { id: 'cactusSaguaro', label: 'Xương rồng', category: 'nature', w: 58, h: 78 },
+  { id: 'logStump', label: 'Gốc cây nấm', category: 'nature', w: 66, h: 54 },
   { id: 'bushDaisy', label: 'Bụi hoa cúc', category: 'nature', w: 72, h: 46, isGroundDetail: true },
   { id: 'flowersTuft', label: 'Khóm hoa dại', category: 'nature', w: 58, h: 38, isGroundDetail: true },
   { id: 'shrubStones', label: 'Bụi rêu đá', category: 'nature', w: 60, h: 40, isGroundDetail: true },
@@ -137,9 +147,11 @@ export const PROP_CATALOG: readonly PropCatalogItem[] = [
   { id: 'signpostLogs', label: 'Biển chỉ đường', category: 'village', w: 74, h: 68 },
   { id: 'fence', label: 'Hàng rào gỗ', category: 'village', w: 68, h: 56 },
 
-  // Đá & nước (5)
+  // Đá, khoáng & nước (7)
   { id: 'lilyPond', label: 'Hồ sen xanh', category: 'stone', w: 96, h: 58, isGroundDetail: true },
   { id: 'rock', label: 'Cụm đá rêu', category: 'stone', w: 60, h: 52 },
+  { id: 'lavaRock', label: 'Đá dung nham', category: 'stone', w: 68, h: 62 },
+  { id: 'crystalCluster', label: 'Pha lê quặng', category: 'stone', w: 68, h: 72 },
   { id: 'ruin', label: 'Trụ đá cổ', category: 'stone', w: 50, h: 62 },
   { id: 'obelisk', label: 'Bia đá dây leo', category: 'stone', w: 44, h: 82 },
   { id: 'stoneBench', label: 'Ghế đá hoa', category: 'stone', w: 76, h: 50, isGroundDetail: true },
