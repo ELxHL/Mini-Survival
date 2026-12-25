@@ -311,7 +311,7 @@ export const PIXEL_PROP_SPECS: Record<AssetPropId, PixelPropSpec> = {
     ],
   },
 
-  // 8. Log Stump with Side Mushroom (16x14)
+  // 8. Mossy Oak Log Stump (16x14) — clean natural wood rings & bark roots
   logStump: {
     width: 16,
     height: 14,
@@ -322,15 +322,15 @@ export const PIXEL_PROP_SPECS: Record<AssetPropId, PixelPropSpec> = {
         '................',
         '................',
         '....kkkkkkkk....',
-        '..kkWwwwwwwWkk..',
-        '.kWwwBBwwwwWWwk.',
-        '.kWwBWwBBwBWwWk.',
+        '..kkWWWWWWWWkk..',
+        '.kWwwBBwwBBwwWk.',
+        '.kWwBWwWWwWBwWk.',
         '.kBwwWWwwWWwwBk.',
         '.kbbBBBBBBBBbbk.',
-        '.kbBBbBBBbBkkbk.',
-        'kbbBbbBbbBkdMdk.',
-        'kkkkkkkkkkkhhkk.',
-        '................',
+        '.kbBwbBBwbBBbBk.',
+        'kbbBwBbBbBwBbbBk',
+        'klkbbbbbbbbbbklk',
+        '..kkkkkkkkkkkk..',
         '................',
       ],
     ],
@@ -995,20 +995,22 @@ export const PIXEL_PROP_FRAMES: Record<AssetPropId, { frames: string[]; fps: num
     {} as Record<AssetPropId, { frames: string[]; fps: number }>,
   );
 
-/** Crisp cobblestone & moss pixel-art octagonal tower base pad (24x12 grid) */
+/** Crisp warm sandstone & brass-rivet octagonal tower plot (28x14 grid) — clearly distinct from decorative grey stones */
 export const PIXEL_TOWER_PAD_GRID: string[] = [
-  '........................',
-  '......kkkkkkkkkkkk......',
-  '....kkcCCCCCCCCCCckk....',
-  '..kkcCCcCCCCCCCCcCCckk..',
-  '.kcCCcSSsCCCCCCsSScCCck.',
-  '.kCCsCCcCCcCCcCCcCCsCCk.',
-  '.kSSsCCcSScCCcSScCCsSSk.',
-  '.kssSssSssSssSssSssSssk.',
-  '..kksssSSssssssSSssskk..',
-  '....kkllssssssssllkk....',
-  '......kkkkkkkkkkkk......',
-  '........................',
+  '............................',
+  '.......kkkkkkkkkkkkkk.......',
+  '.....kkWWWWWWWWWWWWWWkk.....',
+  '...kkWWOwwWWWWWWWWwwOWWkk...',
+  '..kWWOwwBBwwwwwwwwBBwwOWWk..',
+  '.kWWwwWWwwwwWWWWwwwwWWwwWWk.',
+  '.kwwBBwwWWwwWWWWwwWWwwBBwwk.',
+  '.kBBBBwwwwwwwwwwwwwwwwBBBBk.',
+  '.kbbOBBBBBBBBBBBBBBBBBObbbk.',
+  '..kbbBBBBbbbbbbbbBBBBbbbkk..',
+  '...kkbbbBBBBBBBBBBBBbbbkk...',
+  '.....kkbbbbbbbbbbbbbbkk.....',
+  '.......kkkkkkkkkkkkkk.......',
+  '............................',
 ];
 
 export const PIXEL_TOWER_PAD_URI = renderPixelGridToDataUrl(PIXEL_TOWER_PAD_GRID, P, 4);

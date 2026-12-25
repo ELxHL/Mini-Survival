@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TOTAL_STAGES, getStageByNumber } from '../game/chapterMapData';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
 import { PIXEL_ENEMY_FRAMES, type PixelEnemyKey } from '../game/pixelSprites';
+import { PIXEL_TOWER_FRAMES, resolveTowerAnimFrame } from '../game/pixelTowers';
 import { getResolvedMapLayout } from '../game/realCampaignData';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
@@ -30,6 +31,7 @@ import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
 import {
   PixelArrowLeft,
   PixelArrowUp,
+  PixelBolt,
   PixelChevronLeft,
   PixelChevronRight,
   PixelClose,
@@ -38,6 +40,8 @@ import {
   PixelPlay,
   PixelRefresh,
   PixelShield,
+  PixelSword,
+  PixelTarget,
   PixelTrash,
 } from './PixelIcons';
 import { TowerUnit } from './TowerUnit';
@@ -95,6 +99,7 @@ interface TowerAnimState {
   facing: 1 | -1;
   aimAngleDeg: number;
   shotPulse: number;
+  fireFlashTimer: number;
   drawProgress: number;
 }
 
@@ -115,11 +120,33 @@ interface StagePreviewScreenProps {
 
 const ENEMY_KEYS: readonly PixelEnemyKey[] = ['coral', 'amber', 'teal', 'violet'];
 
+const RANGE_THEMES: Record<TowerTypeId, { fill: string; ring: string; badgeBg: string; badgeText: string }> = {
+  archer: {
+    fill: 'rgba(118, 214, 128, 0.22)',
+    ring: '#d4f792',
+    badgeBg: '#376b36',
+    badgeText: '#f4ffd6',
+  },
+  cannon: {
+    fill: 'rgba(245, 166, 66, 0.22)',
+    ring: '#ffdf78',
+    badgeBg: '#8c4b18',
+    badgeText: '#fff5cc',
+  },
+  mage: {
+    fill: 'rgba(82, 200, 247, 0.22)',
+    ring: '#9cf0ff',
+    badgeBg: '#1e5b8a',
+    badgeText: '#e6fbff',
+  },
+};
+
 /**
  * Playable 50-stage Pixel-Art TD Campaign Screen.
- * - Uses the cohesive tiled pixel-art biome terrain, winding pixel road, pixel river,
- *   bridges, and depth-sorted animated pixel props (`ModularMapBase` & `ModularPropSprite`).
- * - Uses strictly aligned 4-frame animated Common (Phổ biến) pixel-art towers (`TowerUnit`).
+ * - ZERO foreignObject inside SVG (100% locked coordinates on iOS Safari, Android, and desktop).
+ * - Detailed 40x48 4-frame Common pixel-art towers rendered via native SVG <image>.
+ * - Distinct sandstone + brass-rivet tower pads with bouncing golden '+' icons when empty.
+ * - High-contrast double-stroke firing range ring + 'Tầm XXX' label rendered ABOVE terrain & props.
  */
 export function StagePreviewScreen({
   stage,
@@ -132,6 +159,9 @@ export function StagePreviewScreen({
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
   const propShadow = 'rgba(22, 26, 16, 0.30)';
 
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= window.innerHeight : true,
+  );
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [previewTypeId, setPreviewTypeId] = useState<TowerTypeId | null>(null);
   const [gold, setGold] = useState<number>(INITIAL_SANDBOX_GOLD);
@@ -146,6 +176,12 @@ export function StagePreviewScreen({
     towerAnims: {},
   });
 
+  useEffect(() => {
+    const onResize = () => setIsLandscape(window.innerWidth >= window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const roadMetrics = useMemo(() => measurePolyline(layout.lowerLane), [layout.lowerLane]);
   const spawn = layout.spawnPt;
   const base = layout.exitPt;
@@ -153,6 +189,12 @@ export function StagePreviewScreen({
     const p1 = layout.lowerLane[1] ?? spawn;
     return (Math.atan2(p1.y - spawn.y, p1.x - spawn.x) * 180) / Math.PI;
   }, [layout.lowerLane, spawn]);
+
+  // Filter out ground-detail props so they are never double-rendered (ModularMapBase already draws them)
+  const standingProps = useMemo(
+    () => (activeModular ? activeModular.props.filter((p) => !p.isGroundDetail) : []),
+    [activeModular],
+  );
 
   const towersRef = useRef<Record<number, BuiltTower>>(towers);
   towersRef.current = towers;
@@ -210,9 +252,10 @@ export function StagePreviewScreen({
             facing: 1 as const,
             aimAngleDeg: 0,
             shotPulse: 0,
+            fireFlashTimer: 0,
             drawProgress: 0,
           };
-          s.towerAnims[idx] = { ...prev, drawProgress: 0 };
+          s.towerAnims[idx] = { ...prev, drawProgress: 0, fireFlashTimer: 0 };
         }
       } else {
         if (s.slimes.length === 0) {
@@ -261,7 +304,7 @@ export function StagePreviewScreen({
             const p = samplePolylineAt(metrics, slime.progress);
             const nx = (p.x - slot.x) / stats.range;
             const ny = (p.y - slot.y) / (stats.range * 0.72);
-            if (nx * nx + ny * ny <= 1.06) {
+            if (nx * nx + ny * ny <= 1.04) {
               if (!bestSlime || slime.progress > bestSlime.progress) {
                 bestSlime = slime;
                 bestPos = p;
@@ -273,8 +316,10 @@ export function StagePreviewScreen({
             facing: 1 as const,
             aimAngleDeg: -6,
             shotPulse: 0,
+            fireFlashTimer: 0,
             drawProgress: 0,
           };
+          const nextFlash = Math.max(0, prevAnim.fireFlashTimer - dt);
 
           if (bestSlime) {
             const dx = bestPos.x - slot.x;
@@ -288,15 +333,17 @@ export function StagePreviewScreen({
               facing,
               aimAngleDeg: Math.max(-28, Math.min(28, rawAngle)),
               shotPulse: prevAnim.shotPulse,
+              fireFlashTimer: nextFlash,
               drawProgress,
             };
 
             if (cd <= 0) {
               nextAnim.shotPulse = prevAnim.shotPulse + 1;
+              nextAnim.fireFlashTimer = 0.22;
               nextAnim.drawProgress = 0;
               s.cooldowns[slotIdx] = firePeriod;
-              const originX = slot.x + facing * 14;
-              const originY = slot.y - 44;
+              const originX = slot.x + facing * 18;
+              const originY = slot.y - 46;
 
               if (tower.typeId === 'archer') {
                 const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
@@ -362,7 +409,7 @@ export function StagePreviewScreen({
             }
             s.towerAnims[slotIdx] = nextAnim;
           } else {
-            s.towerAnims[slotIdx] = { ...prevAnim, drawProgress: 0 };
+            s.towerAnims[slotIdx] = { ...prevAnim, drawProgress: 0, fireFlashTimer: nextFlash };
           }
         }
 
@@ -432,7 +479,7 @@ export function StagePreviewScreen({
                   x: p.targetX,
                   y: p.targetY - 18,
                   text: `-${p.damage}`,
-                  color: p.kind === 'mage' ? '#80e5ff' : '#fff7e2',
+                  color: p.kind === 'mage' ? '#91ecff' : '#fff9e8',
                   age: 0,
                   duration: 0.56,
                 });
@@ -471,31 +518,32 @@ export function StagePreviewScreen({
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
   const builtCount = Object.keys(towers).length;
 
+  // High-contrast unmistakably clear range ring (always visible when selecting/hovering/building!)
   const rangeOverlay = useMemo(() => {
     if (!selectedSlot) return null;
     if (selectedTower) {
-      const def = TOWER_DEFS[selectedTower.typeId];
       const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, 'common');
       return {
         cx: selectedSlot.x,
         cy: selectedSlot.y,
-        r: stats.range,
-        fill: def.rangeFill,
-        stroke: '#fff3b0',
+        rx: stats.range,
+        ry: stats.range * 0.72,
+        rangeVal: stats.range,
+        label: `${TOWER_DEFS[selectedTower.typeId].name} · Tầm ${stats.range}`,
+        theme: RANGE_THEMES[selectedTower.typeId],
       };
     }
-    if (previewTypeId) {
-      const def = TOWER_DEFS[previewTypeId];
-      const previewStats = getTowerStatsAtLevel(previewTypeId, 1, 'common');
-      return {
-        cx: selectedSlot.x,
-        cy: selectedSlot.y,
-        r: previewStats.range,
-        fill: def.rangeFill,
-        stroke: '#fff7e2',
-      };
-    }
-    return null;
+    const showType = previewTypeId ?? 'archer';
+    const previewStats = getTowerStatsAtLevel(showType, 1, 'common');
+    return {
+      cx: selectedSlot.x,
+      cy: selectedSlot.y,
+      rx: previewStats.range,
+      ry: previewStats.range * 0.72,
+      rangeVal: previewStats.range,
+      label: `${TOWER_DEFS[showType].name} · Tầm ${previewStats.range}`,
+      theme: RANGE_THEMES[showType],
+    };
   }, [selectedSlot, selectedTower, previewTypeId]);
 
   const handleShiftStage = (delta: number) => {
@@ -517,6 +565,7 @@ export function StagePreviewScreen({
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
+    // Keep newly built slot selected so its bold range ring & stats appear IMMEDIATELY!
   };
 
   const handleUpgrade = () => {
@@ -548,6 +597,8 @@ export function StagePreviewScreen({
     simRef.current.towerAnims = {};
   };
 
+  const plusBob = Math.round(Math.sin(simSnap.elapsed * 4.5) * 2.5);
+
   return (
     <main
       className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden select-none"
@@ -559,51 +610,45 @@ export function StagePreviewScreen({
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Crisp Medieval Pixel Top HUD Bar */}
-      <header
-        className="pointer-events-none absolute inset-x-0 top-0 z-[1100] flex h-[44px] items-center justify-between gap-2 px-2.5 sm:h-[52px] sm:px-4"
-        style={{
-          backgroundColor: 'rgba(23, 16, 14, 0.36)',
-          borderBottom: '2px solid rgba(37, 27, 24, 0.72)',
-        }}
-      >
+      {/* Slim Crisp Floating Top Pixel HUD */}
+      <header className="pointer-events-none absolute inset-x-0 top-1.5 z-[1100] flex h-[38px] items-center justify-between gap-1.5 px-2 sm:top-2 sm:h-[42px] sm:px-3.5">
         <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Bản đồ"
-              onClick={() => {
-                playHudClickSound(true, 'soft');
-                onBackToMap();
-              }}
-              className="pixel-btn inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2.5 text-xs sm:h-[34px] sm:px-3 sm:text-sm"
-            >
-              <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
-              <span className="hidden sm:inline">Bản đồ</span>
-            </button>
+          <button
+            type="button"
+            aria-label="Bản đồ"
+            onClick={() => {
+              playHudClickSound(true, 'soft');
+              onBackToMap();
+            }}
+            className="pixel-btn inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2 text-xs sm:h-[34px] sm:px-3 sm:text-sm"
+          >
+            <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
+            <span className="hidden sm:inline">Bản đồ</span>
+          </button>
 
-          <div className="pixel-chip flex h-[30px] items-center gap-1.5 bg-[#332723] px-2.5 text-xs text-[#ffdf6b] sm:h-[34px] sm:px-3 sm:text-sm">
+          <div className="pixel-panel-dark flex h-[30px] items-center gap-1.5 px-2 text-xs text-[#ffdf6b] sm:h-[34px] sm:px-3 sm:text-sm">
             <PixelCoin className="h-3.5 w-3.5" />
             <span className="tabular-nums">{gold}</span>
           </div>
         </div>
 
-        <div className="pixel-panel pointer-events-auto flex h-[30px] items-center gap-1.5 px-1.5 sm:h-[34px] sm:gap-2 sm:px-2">
+        <div className="pixel-panel pointer-events-auto flex h-[30px] items-center gap-1 px-1 sm:h-[34px] sm:gap-1.5 sm:px-1.5">
           <button
             type="button"
             disabled={stage <= 1}
             onClick={() => handleShiftStage(-1)}
             aria-label="Màn trước"
-            className="pixel-btn-dark flex h-6 w-6 cursor-pointer items-center justify-center disabled:opacity-40"
+            className="pixel-btn-dark flex h-[22px] w-[22px] cursor-pointer items-center justify-center disabled:opacity-40 sm:h-6 sm:w-6"
           >
-            <PixelChevronLeft className="h-3 w-3" color="#fff7e2" />
+            <PixelChevronLeft className="h-3 w-3" color="#fff9e8" />
           </button>
 
-          <div className="flex items-center gap-1.5 px-1 text-xs text-[#251b18] sm:text-sm">
+          <div className="flex items-center gap-1 px-1 text-xs text-[#251b18] sm:text-sm">
             <span className="whitespace-nowrap">
               Màn {info.stage}/{TOTAL_STAGES}
             </span>
-            <span className="hidden text-[#786157] md:inline">·</span>
-            <span className="hidden whitespace-nowrap text-[#59463f] md:inline">
+            <span className="hidden text-[#786157] lg:inline">·</span>
+            <span className="hidden whitespace-nowrap text-[#59463f] lg:inline">
               {layout.stageCfg.name}
             </span>
           </div>
@@ -613,9 +658,9 @@ export function StagePreviewScreen({
             disabled={stage >= TOTAL_STAGES}
             onClick={() => handleShiftStage(1)}
             aria-label="Màn tiếp"
-            className="pixel-btn-dark flex h-6 w-6 cursor-pointer items-center justify-center disabled:opacity-40"
+            className="pixel-btn-dark flex h-[22px] w-[22px] cursor-pointer items-center justify-center disabled:opacity-40 sm:h-6 sm:w-6"
           >
-            <PixelChevronRight className="h-3 w-3" color="#fff7e2" />
+            <PixelChevronRight className="h-3 w-3" color="#fff9e8" />
           </button>
         </div>
 
@@ -631,12 +676,12 @@ export function StagePreviewScreen({
                 aria-label={isTestingFire ? 'Tạm dừng bắn thử' : 'Chạy bắn thử'}
                 className={`${
                   isTestingFire ? 'pixel-btn-green' : 'pixel-btn-dark'
-                } inline-flex h-[30px] cursor-pointer items-center gap-1 px-2.5 text-xs sm:h-[34px] sm:px-3`}
+                } inline-flex h-[30px] cursor-pointer items-center gap-1 px-2 text-xs sm:h-[34px] sm:px-3`}
               >
                 {isTestingFire ? (
-                  <PixelPause className="h-3 w-3" color="#fff7e2" />
+                  <PixelPause className="h-3 w-3" color="#fff9e8" />
                 ) : (
-                  <PixelPlay className="h-3 w-3" color="#fff7e2" />
+                  <PixelPlay className="h-3 w-3" color="#fff9e8" />
                 )}
                 <span className="hidden whitespace-nowrap sm:inline">
                   {isTestingFire ? 'Đang bắn' : 'Bắn thử'}
@@ -649,14 +694,14 @@ export function StagePreviewScreen({
                 aria-label="Dỡ tất cả tháp"
                 className="pixel-btn-dark flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]"
               >
-                <PixelRefresh className="h-3.5 w-3.5" color="#fff7e2" />
+                <PixelRefresh className="h-3.5 w-3.5" color="#fff9e8" />
               </button>
             </>
           ) : null}
 
           <div
             className={`pixel-chip hidden h-[30px] items-center gap-1 px-2.5 text-xs sm:flex sm:h-[34px] sm:px-3 ${
-              layout.stageCfg.isBoss ? 'bg-[#a83630] text-[#fff7e2]' : 'bg-[#3c6e3b] text-[#fff7e2]'
+              layout.stageCfg.isBoss ? 'bg-[#a83630] text-[#fff9e8]' : 'bg-[#3c6e3b] text-[#fff9e8]'
             }`}
           >
             <PixelShield
@@ -670,7 +715,7 @@ export function StagePreviewScreen({
         </div>
       </header>
 
-      {/* Main Cohesive Pixel-Art 1000x560 Battlefield Stage */}
+      {/* Main Full-Bleed Pixel-Art Battlefield (ZERO foreignObject, ZERO sidebars on landscape!) */}
       <div
         onClick={() => {
           setSelectedSlotIdx(null);
@@ -678,298 +723,354 @@ export function StagePreviewScreen({
         }}
         className="relative z-0 flex h-full w-full items-center justify-center overflow-hidden"
       >
-        <div
-          className="relative flex h-full w-full items-center justify-center pt-[44px] pb-[52px] sm:pt-[52px] sm:pb-[64px]"
+        <svg
+          viewBox={`0 0 ${TRIO_ARENA_W} ${TRIO_ARENA_H}`}
+          preserveAspectRatio={isLandscape ? 'xMidYMid slice' : 'xMidYMid meet'}
+          shapeRendering="crispEdges"
+          className="h-full w-full"
         >
-          {/* SVG Terrain Layer: True Pixel-Art Tiles, River, Bridges, Winding Pixel Road & Props */}
-          <svg
-            viewBox={`0 0 ${TRIO_ARENA_W} ${TRIO_ARENA_H}`}
-            preserveAspectRatio="xMidYMid meet"
-            shapeRendering="crispEdges"
-            className="h-full w-full"
-          >
-            {activeModular ? (
-              <ModularMapBase
-                map={activeModular}
-                bakeKey={`stage-${stage}`}
-                elapsed={simSnap.elapsed}
-              />
-            ) : (
-              <image
-                href={layout.map.bgSrc}
-                x="0"
-                y="0"
-                width={TRIO_ARENA_W}
-                height={TRIO_ARENA_H}
-                preserveAspectRatio="xMidYMid slice"
-                style={{ imageRendering: 'pixelated' }}
-              />
-            )}
+          {/* 1. Cohesive Pixel-Art Terrain, Road, River, Bridges & Ground Details */}
+          {activeModular ? (
+            <ModularMapBase
+              map={activeModular}
+              bakeKey={`stage-${stage}`}
+              elapsed={simSnap.elapsed}
+            />
+          ) : (
+            <image
+              href={layout.map.bgSrc}
+              x="0"
+              y="0"
+              width={TRIO_ARENA_W}
+              height={TRIO_ARENA_H}
+              preserveAspectRatio="xMidYMid slice"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          )}
 
-            {/* Outlined pixel range ring dots */}
-            {rangeOverlay ? (
-              <g shapeRendering="crispEdges">
-                <ellipse
-                  cx={rangeOverlay.cx}
-                  cy={rangeOverlay.cy}
-                  rx={rangeOverlay.r}
-                  ry={rangeOverlay.r * 0.72}
-                  fill={rangeOverlay.fill}
-                  opacity="0.72"
+          {/* 2. Standing Animated Pixel Props (depth-sorted, ground-details already rendered once) */}
+          {standingProps.map((p, i) => (
+            <ModularPropSprite
+              key={`prop-${i}`}
+              prop={p}
+              shadowRgba={propShadow}
+              elapsed={simSnap.elapsed}
+            />
+          ))}
+
+          {/* 3. High-Contrast Firing Range Ring — ON TOP of terrain & props, BELOW towers/enemies! */}
+          {rangeOverlay ? (
+            <g pointerEvents="none">
+              <ellipse
+                cx={rangeOverlay.cx}
+                cy={rangeOverlay.cy}
+                rx={rangeOverlay.rx}
+                ry={rangeOverlay.ry}
+                fill={rangeOverlay.theme.fill}
+              />
+              {/* Crisp dark ink outer ring for instant legibility over grass, road, AND water */}
+              <ellipse
+                cx={rangeOverlay.cx}
+                cy={rangeOverlay.cy}
+                rx={rangeOverlay.rx}
+                ry={rangeOverlay.ry}
+                fill="none"
+                stroke={INK}
+                strokeWidth="6.5"
+                strokeDasharray="14 10"
+                opacity="0.72"
+              />
+              {/* Bright inner dashed ring matching tower element */}
+              <ellipse
+                cx={rangeOverlay.cx}
+                cy={rangeOverlay.cy}
+                rx={rangeOverlay.rx}
+                ry={rangeOverlay.ry}
+                fill="none"
+                stroke={rangeOverlay.theme.ring}
+                strokeWidth="3.2"
+                strokeDasharray="14 10"
+              />
+              {/* Crisp 'Tầm XXX' pixel badge pinned cleanly at top arc (flips to bottom arc if near header) */}
+              {(() => {
+                const bx = Math.max(88, Math.min(TRIO_ARENA_W - 88, rangeOverlay.cx));
+                const topY = rangeOverlay.cy - rangeOverlay.ry;
+                const bottomY = rangeOverlay.cy + rangeOverlay.ry;
+                const by = topY < 108 ? Math.min(TRIO_ARENA_H - 96, bottomY) : topY;
+                return (
+                  <g transform={`translate(${Math.round(bx)}, ${Math.round(by)})`} shapeRendering="crispEdges">
+                    <rect x="-62" y="-11" width="124" height="22" fill={INK} />
+                    <rect x="-60" y="-9" width="120" height="18" fill={rangeOverlay.theme.badgeBg} />
+                    <rect x="-58" y="-7" width="116" height="14" fill="none" stroke={rangeOverlay.theme.ring} strokeWidth="2" />
+                    <text
+                      x="0"
+                      y="4"
+                      textAnchor="middle"
+                      fontSize="11"
+                      fill={rangeOverlay.theme.badgeText}
+                    >
+                      {rangeOverlay.label}
+                    </text>
+                  </g>
+                );
+              })()}
+            </g>
+          ) : null}
+
+          {/* 4. Spawn & Goal Markers */}
+          <StartMarkerDot x={spawn.x} y={spawn.y} angleDeg={spawnAngleDeg} />
+          <GoalFlagMarker x={base.x} y={base.y} elapsed={simSnap.elapsed} hitFlash={0} />
+
+          {/* 5. Distinct Sandstone Tower Pads + Native SVG <image> 40x48 Towers (NO foreignObject!) */}
+          {layout.towerSlots.map((slot, idx) => {
+            const isSelected = selectedSlotIdx === idx;
+            const built = towers[idx] ?? null;
+            const anim = simSnap.towerAnims[idx];
+            const padW = 84;
+            const padH = 42;
+            const isFiringFrame = Boolean(anim && anim.fireFlashTimer > 0);
+            const towerFrameIdx = built
+              ? resolveTowerAnimFrame(simSnap.elapsed, isFiringFrame, anim?.drawProgress ?? 0, 2)
+              : 0;
+            const towerHref = built ? PIXEL_TOWER_FRAMES[built.typeId].frames[towerFrameIdx] : '';
+
+            return (
+              <g
+                key={`slot-${idx}`}
+                transform={`translate(${slot.x}, ${slot.y})`}
+                data-tower-slot={idx}
+                role="button"
+                tabIndex={0}
+                aria-label={
+                  built
+                    ? `${TOWER_DEFS[built.typeId].name} cấp ${built.level} tại ô ${idx + 1}`
+                    : `Ô đặt tháp số ${idx + 1}`
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playHudClickSound(true, isSelected ? 'soft' : 'shield');
+                  setSelectedSlotIdx(isSelected ? null : idx);
+                  setPreviewTypeId(null);
+                }}
+                className="cursor-pointer outline-none"
+              >
+                {/* Grounded stepped contact shadow under tower pad */}
+                <g shapeRendering="crispEdges">
+                  <rect x="-36" y="10" width="72" height="14" fill="rgba(22, 26, 16, 0.32)" />
+                  <rect x="-42" y="14" width="84" height="6" fill="rgba(22, 26, 16, 0.24)" />
+                </g>
+
+                {/* Distinct warm carved sandstone & brass-rivet foundation pad */}
+                <image
+                  href={PIXEL_TOWER_PAD_URI}
+                  x={-padW / 2}
+                  y={-padH / 2 + 6}
+                  width={padW}
+                  height={padH}
+                  preserveAspectRatio="xMidYMid meet"
+                  style={{ imageRendering: 'pixelated' }}
                 />
-                {Array.from({ length: 28 }).map((_, i) => {
-                  const ang = (i / 28) * Math.PI * 2;
-                  const px = Math.round((rangeOverlay.cx + Math.cos(ang) * rangeOverlay.r) / 2) * 2;
-                  const py = Math.round((rangeOverlay.cy + Math.sin(ang) * (rangeOverlay.r * 0.72)) / 2) * 2;
-                  return (
-                    <g key={`rd-${i}`}>
-                      <rect x={px - 3} y={py - 3} width="6" height="6" fill={INK} />
-                      <rect x={px - 2} y={py - 2} width="4" height="4" fill={rangeOverlay.stroke} />
+
+                {/* Crisp golden selection corner brackets */}
+                {isSelected ? (
+                  <g shapeRendering="crispEdges" transform="translate(0, 4)">
+                    <rect x="-44" y="-22" width="12" height="4" fill={INK} />
+                    <rect x="-44" y="-22" width="4" height="12" fill={INK} />
+                    <rect x="32" y="-22" width="12" height="4" fill={INK} />
+                    <rect x="40" y="-22" width="4" height="12" fill={INK} />
+                    <rect x="-44" y="18" width="12" height="4" fill={INK} />
+                    <rect x="-44" y="10" width="4" height="12" fill={INK} />
+                    <rect x="32" y="18" width="12" height="4" fill={INK} />
+                    <rect x="40" y="10" width="4" height="12" fill={INK} />
+                    <rect x="-42" y="-20" width="10" height="2" fill="#fff2b5" />
+                    <rect x="-42" y="-20" width="2" height="10" fill="#fff2b5" />
+                    <rect x="32" y="-20" width="10" height="2" fill="#fff2b5" />
+                    <rect x="40" y="-20" width="2" height="10" fill="#fff2b5" />
+                    <rect x="-42" y="18" width="10" height="2" fill="#fff2b5" />
+                    <rect x="-42" y="10" width="2" height="10" fill="#fff2b5" />
+                    <rect x="32" y="18" width="10" height="2" fill="#fff2b5" />
+                    <rect x="40" y="10" width="2" height="10" fill="#fff2b5" />
+                  </g>
+                ) : null}
+
+                {/* Empty Slot: Unmistakable bouncing golden '+' build marker */}
+                {!built ? (
+                  <g transform={`translate(0, ${-8 + plusBob})`} shapeRendering="crispEdges">
+                    <rect x="-12" y="-12" width="24" height="24" fill={INK} />
+                    <rect x="-10" y="-10" width="20" height="20" fill={isSelected ? '#ffdf6b' : '#eab242'} />
+                    <rect x="-10" y="-10" width="20" height="2" fill="#fff4bd" />
+                    <rect x="-10" y="8" width="20" height="2" fill="#9e6718" />
+                    <rect x="-2" y="-6" width="4" height="12" fill={INK} />
+                    <rect x="-6" y="-2" width="12" height="4" fill={INK} />
+                  </g>
+                ) : (
+                  /* Built Tower: Native SVG <image> locked 100% squarely on top of pad */
+                  <g>
+                    <g transform={`scale(${anim?.facing ?? 1}, 1)`}>
+                      <image
+                        href={towerHref}
+                        x="-48"
+                        y="-94"
+                        width="96"
+                        height="112"
+                        preserveAspectRatio="xMidYMax meet"
+                        style={{ imageRendering: 'pixelated' }}
+                      />
                     </g>
-                  );
-                })}
+                    {/* Compact beveled pixel level stars below footing */}
+                    <g transform="translate(0, 22)" shapeRendering="crispEdges">
+                      <rect x="-22" y="-7" width="44" height="14" fill={INK} />
+                      <rect x="-20" y="-5" width="40" height="10" fill="#362924" />
+                      {[1, 2, 3].map((lvl) => {
+                        const sx = (lvl - 2) * 12;
+                        const filled = lvl <= built.level;
+                        return (
+                          <g key={lvl} transform={`translate(${sx}, 0)`}>
+                            <rect x="-1" y="-3" width="2" height="6" fill={filled ? '#f5cc58' : '#5e524d'} />
+                            <rect x="-3" y="-1" width="6" height="2" fill={filled ? '#f5cc58' : '#5e524d'} />
+                            <rect x="-1" y="-1" width="2" height="2" fill={filled ? '#fff4bd' : '#7a6d67'} />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  </g>
+                )}
+
+                {/* Generous touch target area */}
+                <rect x="-44" y="-56" width="88" height="86" fill="transparent" />
               </g>
-            ) : null}
+            );
+          })}
 
-            {/* Animated Pixel Environment Props */}
-            {activeModular?.props.map((p, i) => (
-              <ModularPropSprite
-                key={`prop-${i}`}
-                prop={p}
-                shadowRgba={propShadow}
-                elapsed={simSnap.elapsed}
-              />
-            ))}
-
-            {/* Spawn & Goal Pixel Markers */}
-            <StartMarkerDot x={spawn.x} y={spawn.y} angleDeg={spawnAngleDeg} />
-            <GoalFlagMarker x={base.x} y={base.y} elapsed={simSnap.elapsed} hitFlash={0} />
-
-            {/* Animated Pixel Tower Foundation Pads & Interactive Slots */}
-            {layout.towerSlots.map((slot, idx) => {
-              const isSelected = selectedSlotIdx === idx;
-              const built = towers[idx] ?? null;
-              const anim = simSnap.towerAnims[idx];
-              const padW = 76;
-              const padH = 38;
-              return (
-                <g
-                  key={`slot-${idx}`}
-                  transform={`translate(${slot.x}, ${slot.y})`}
-                  data-tower-slot={idx}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={
-                    built
-                      ? `${TOWER_DEFS[built.typeId].name} cấp ${built.level} tại ô ${idx + 1}`
-                      : `Ô đặt tháp số ${idx + 1}`
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    playHudClickSound(true, isSelected ? 'soft' : 'shield');
-                    setSelectedSlotIdx(isSelected ? null : idx);
-                    setPreviewTypeId(null);
+          {/* 6. 3-Frame Animated Medieval Pixel Enemies */}
+          {simSnap.slimes.map((sl) => {
+            const p = samplePolylineAt(roadMetrics, sl.progress);
+            const hpPct = Math.max(0, Math.min(1, sl.hp / sl.maxHp));
+            const frames = PIXEL_ENEMY_FRAMES[sl.enemyKey];
+            const frameIdx = Math.floor(simSnap.elapsed * 6) % frames.length;
+            const size = sl.enemyKey === 'violet' ? 50 : sl.enemyKey === 'teal' ? 44 : 38;
+            return (
+              <g key={sl.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
+                <rect x="-13" y="2" width="26" height="6" fill="rgba(22, 26, 16, 0.34)" />
+                <image
+                  href={frames[frameIdx]}
+                  x={-size / 2}
+                  y={-size + 6}
+                  width={size}
+                  height={size}
+                  style={{
+                    imageRendering: 'pixelated',
+                    filter: sl.hitFlash > 0.25 ? 'brightness(2.2)' : undefined,
                   }}
-                  className="cursor-pointer outline-none"
-                >
-                  {/* Pixel pad base */}
-                  <image
-                    href={PIXEL_TOWER_PAD_URI}
-                    x={-padW / 2}
-                    y={-padH / 2 + 12}
-                    width={padW}
-                    height={padH}
-                    preserveAspectRatio="xMidYMid meet"
-                    style={{ imageRendering: 'pixelated' }}
-                  />
-
-                  {/* Crisp corner selection brackets */}
-                  {isSelected ? (
-                    <g shapeRendering="crispEdges" transform="translate(0, 6)">
-                      <rect x="-42" y="-22" width="12" height="4" fill="#fff3b0" />
-                      <rect x="-42" y="-22" width="4" height="12" fill="#fff3b0" />
-                      <rect x="30" y="-22" width="12" height="4" fill="#fff3b0" />
-                      <rect x="38" y="-22" width="4" height="12" fill="#fff3b0" />
-                      <rect x="-42" y="20" width="12" height="4" fill="#fff3b0" />
-                      <rect x="-42" y="12" width="4" height="12" fill="#fff3b0" />
-                      <rect x="30" y="20" width="12" height="4" fill="#fff3b0" />
-                      <rect x="38" y="12" width="4" height="12" fill="#fff3b0" />
-                    </g>
-                  ) : null}
-
-                  {/* Hit area when empty */}
-                  <rect x="-42" y="-44" width="84" height="82" fill="transparent" />
-
-                  {/* Strictly aligned 4-frame Common Pixel-Art Tower (matches Showcase proportions) */}
-                  {built ? (
-                    <g transform="translate(0, 4)">
-                      <foreignObject x="-48" y="-92" width="96" height="112" style={{ overflow: 'visible', pointerEvents: 'none' }}>
-                        <div style={{ width: '96px', height: '112px' }}>
-                          <TowerUnit
-                            typeId={built.typeId}
-                            level={built.level}
-                            rarity="common"
-                            facing={anim?.facing ?? 1}
-                            aimAngleDeg={anim?.aimAngleDeg ?? -6}
-                            shotPulse={anim?.shotPulse ?? 0}
-                            elapsed={simSnap.elapsed}
-                            drawProgress={anim?.drawProgress ?? 0}
-                          />
-                        </div>
-                      </foreignObject>
-                      {/* Crisp beveled pixel star badge cleanly below tower footing */}
-                      <g transform="translate(0, 24)" shapeRendering="crispEdges">
-                        <rect x="-22" y="-8" width="44" height="16" fill={INK} />
-                        <rect x="-20" y="-6" width="40" height="12" fill="#59463f" />
-                        <rect x="-18" y="-4" width="36" height="8" fill="#2a2422" />
-                        {[1, 2, 3].map((lvl) => {
-                          const sx = (lvl - 2) * 11;
-                          const filled = lvl <= built.level;
-                          return (
-                            <g key={lvl} transform={`translate(${sx}, 0)`}>
-                              <rect x="-1" y="-3" width="2" height="6" fill={filled ? '#f5cc58' : '#574f4c'} />
-                              <rect x="-3" y="-1" width="6" height="2" fill={filled ? '#f5cc58' : '#574f4c'} />
-                              <rect x="-1" y="-1" width="2" height="2" fill={filled ? '#fff4bd' : '#736a66'} />
-                            </g>
-                          );
-                        })}
-                      </g>
-                    </g>
-                  ) : null}
-                </g>
-              );
-            })}
-
-            {/* 3-Frame Animated Medieval Pixel Enemies */}
-            {simSnap.slimes.map((sl) => {
-              const p = samplePolylineAt(roadMetrics, sl.progress);
-              const hpPct = Math.max(0, Math.min(1, sl.hp / sl.maxHp));
-              const frames = PIXEL_ENEMY_FRAMES[sl.enemyKey];
-              const frameIdx = Math.floor(simSnap.elapsed * 6) % frames.length;
-              const size = sl.enemyKey === 'violet' ? 50 : sl.enemyKey === 'teal' ? 44 : 38;
-              return (
-                <g key={sl.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
-                  <rect x="-13" y="2" width="26" height="6" fill="rgba(22, 26, 16, 0.34)" />
-                  <image
-                    href={frames[frameIdx]}
-                    x={-size / 2}
-                    y={-size + 6}
-                    width={size}
-                    height={size}
-                    style={{
-                      imageRendering: 'pixelated',
-                      filter: sl.hitFlash > 0.25 ? 'brightness(2.2)' : undefined,
-                    }}
-                  />
-                  <rect x="-16" y={-size - 3} width="32" height="6" fill={INK} />
-                  <rect
-                    x="-14"
-                    y={-size - 1}
-                    width={Math.max(1, Math.round(28 * hpPct))}
-                    height="2"
-                    fill={hpPct > 0.45 ? '#70c466' : '#d9534f'}
-                  />
-                </g>
-              );
-            })}
-
-            {/* Crisp Pixel Projectiles */}
-            {simSnap.projectiles.map((pr) =>
-              pr.kind === 'archer' ? (
-                <g
-                  key={pr.id}
-                  transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)}) rotate(${pr.angleDeg})`}
-                  pointerEvents="none"
-                >
-                  <rect x="-12" y="-1" width="18" height="2" fill="#694224" />
-                  <rect x="6" y="-3" width="4" height="6" fill="#fff7e2" />
-                  <rect x="10" y="-1" width="3" height="2" fill="#d4f26b" />
-                  <rect x="-14" y="-3" width="3" height="6" fill="#d9534f" />
-                </g>
-              ) : pr.kind === 'cannon' ? (
-                <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
-                  <rect x="-7" y="-7" width="14" height="14" fill={INK} />
-                  <rect x="-5" y="-5" width="10" height="10" fill="#464e59" />
-                  <rect x="-3" y="-3" width="4" height="4" fill="#8e99a6" />
-                </g>
-              ) : (
-                <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
-                  <rect x="-6" y="-6" width="12" height="12" fill="#1e78ad" />
-                  <rect x="-4" y="-4" width="8" height="8" fill="#80e5ff" />
-                  <rect x="-2" y="-2" width="4" height="4" fill="#f2fcff" />
-                </g>
-              ),
-            )}
-
-            {/* Blocky Pixel Explosions, Magic Bursts & Sparks */}
-            {simSnap.blasts.map((b) => {
-              const t = Math.min(1, b.age / b.duration);
-              const s = Math.max(4, Math.round(b.radius * (0.35 + t * 0.72)));
-              const opacity = Math.max(0, 1 - t);
-              if (b.kind === 'explosion') {
-                return (
-                  <g key={b.id} transform={`translate(${Math.round(b.x)}, ${Math.round(b.y)})`} opacity={opacity} pointerEvents="none">
-                    <rect x={-s} y={-s * 0.6} width={s * 2} height={s * 1.2} fill="#f28738" />
-                    <rect x={-s * 0.6} y={-s} width={s * 1.2} height={s * 2} fill="#ffdf6b" />
-                    <rect x={-s * 0.3} y={-s * 0.3} width={s * 0.6} height={s * 0.6} fill="#fff7e2" />
-                  </g>
-                );
-              }
-              if (b.kind === 'magic') {
-                return (
-                  <g key={b.id} transform={`translate(${Math.round(b.x)}, ${Math.round(b.y)})`} opacity={opacity} pointerEvents="none">
-                    <rect x={-s} y={-s} width={s * 2} height={s * 2} fill="none" stroke="#80e5ff" strokeWidth="4" />
-                    <rect x={-s * 0.4} y={-s * 0.4} width={s * 0.8} height={s * 0.8} fill="#f2fcff" />
-                  </g>
-                );
-              }
-              return (
-                <rect
-                  key={b.id}
-                  x={Math.round(b.x - s / 2)}
-                  y={Math.round(b.y - s / 2)}
-                  width={s}
-                  height={s}
-                  fill="#ffdf6b"
-                  opacity={opacity}
-                  pointerEvents="none"
                 />
-              );
-            })}
+                <rect x="-16" y={-size - 3} width="32" height="6" fill={INK} />
+                <rect
+                  x="-14"
+                  y={-size - 1}
+                  width={Math.max(1, Math.round(28 * hpPct))}
+                  height="2"
+                  fill={hpPct > 0.45 ? '#70c466' : '#d9534f'}
+                />
+              </g>
+            );
+          })}
 
-            {/* Crisp Pixel Damage Numbers */}
-            {simSnap.pops.map((pop) => {
-              const t = Math.min(1, pop.age / pop.duration);
+          {/* 7. Crisp Pixel Projectiles */}
+          {simSnap.projectiles.map((pr) =>
+            pr.kind === 'archer' ? (
+              <g
+                key={pr.id}
+                transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)}) rotate(${pr.angleDeg})`}
+                pointerEvents="none"
+              >
+                <rect x="-12" y="-1" width="18" height="2" fill="#694224" />
+                <rect x="6" y="-3" width="4" height="6" fill="#fff9e8" />
+                <rect x="10" y="-1" width="3" height="2" fill="#d4f56b" />
+                <rect x="-14" y="-3" width="3" height="6" fill="#e05850" />
+              </g>
+            ) : pr.kind === 'cannon' ? (
+              <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
+                <rect x="-7" y="-7" width="14" height="14" fill={INK} />
+                <rect x="-5" y="-5" width="10" height="10" fill="#464e59" />
+                <rect x="-3" y="-3" width="4" height="4" fill="#9aa6b5" />
+              </g>
+            ) : (
+              <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
+                <rect x="-6" y="-6" width="12" height="12" fill="#1e74ab" />
+                <rect x="-4" y="-4" width="8" height="8" fill="#91ecff" />
+                <rect x="-2" y="-2" width="4" height="4" fill="#f5feff" />
+              </g>
+            ),
+          )}
+
+          {/* 8. Blocky Pixel Explosions, Magic Bursts & Sparks */}
+          {simSnap.blasts.map((b) => {
+            const t = Math.min(1, b.age / b.duration);
+            const s = Math.max(4, Math.round(b.radius * (0.35 + t * 0.72)));
+            const opacity = Math.max(0, 1 - t);
+            if (b.kind === 'explosion') {
               return (
-                <text
-                  key={pop.id}
-                  x={Math.round(pop.x)}
-                  y={Math.round(pop.y - t * 24)}
-                  textAnchor="middle"
-                  fontSize="16"
-                  fill={pop.color}
-                  stroke={INK}
-                  strokeWidth="4"
-                  paintOrder="stroke"
-                  opacity={Math.max(0, 1 - t * 0.9)}
-                  pointerEvents="none"
-                >
-                  {pop.text}
-                </text>
+                <g key={b.id} transform={`translate(${Math.round(b.x)}, ${Math.round(b.y)})`} opacity={opacity} pointerEvents="none">
+                  <rect x={-s} y={-s * 0.6} width={s * 2} height={s * 1.2} fill="#f2782e" />
+                  <rect x={-s * 0.6} y={-s} width={s * 1.2} height={s * 2} fill="#ffdf6b" />
+                  <rect x={-s * 0.3} y={-s * 0.3} width={s * 0.6} height={s * 0.6} fill="#fff9e6" />
+                </g>
               );
-            })}
-          </svg>
-        </div>
+            }
+            if (b.kind === 'magic') {
+              return (
+                <g key={b.id} transform={`translate(${Math.round(b.x)}, ${Math.round(b.y)})`} opacity={opacity} pointerEvents="none">
+                  <rect x={-s} y={-s} width={s * 2} height={s * 2} fill="none" stroke="#91ecff" strokeWidth="4" />
+                  <rect x={-s * 0.4} y={-s * 0.4} width={s * 0.8} height={s * 0.8} fill="#f5feff" />
+                </g>
+              );
+            }
+            return (
+              <rect
+                key={b.id}
+                x={Math.round(b.x - s / 2)}
+                y={Math.round(b.y - s / 2)}
+                width={s}
+                height={s}
+                fill="#ffdf6b"
+                opacity={opacity}
+                pointerEvents="none"
+              />
+            );
+          })}
+
+          {/* 9. Crisp Pixel Damage Numbers */}
+          {simSnap.pops.map((pop) => {
+            const t = Math.min(1, pop.age / pop.duration);
+            return (
+              <text
+                key={pop.id}
+                x={Math.round(pop.x)}
+                y={Math.round(pop.y - t * 24)}
+                textAnchor="middle"
+                fontSize="16"
+                fill={pop.color}
+                stroke={INK}
+                strokeWidth="4"
+                paintOrder="stroke"
+                opacity={Math.max(0, 1 - t * 0.9)}
+                pointerEvents="none"
+              >
+                {pop.text}
+              </text>
+            );
+          })}
+        </svg>
       </div>
 
-      {/* Crisp Medieval Pixel Bottom Dock: Build Common Towers OR Upgrade/Sell */}
+      {/* Detailed, Clear Medieval Pixel Bottom Dock */}
       <footer
-        className="pointer-events-none absolute inset-x-0 bottom-2 z-[1100] flex items-center justify-center px-2"
+        className="pointer-events-none absolute inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         {selectedSlotIdx !== null && !selectedTower ? (
-          <div className="pixel-panel pointer-events-auto flex max-w-[97vw] flex-wrap items-center justify-center gap-1.5 px-2.5 py-2 sm:gap-2.5 sm:px-3.5">
-            <span className="pixel-chip hidden bg-[#d9cbb0] px-2 py-0.5 text-[11px] text-[#251b18] sm:inline-block">
+          <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2">
+            <span className="pixel-chip hidden bg-[#d9cbb0] px-2 py-0.5 text-[11px] text-[#251b18] md:inline-block">
               Phổ biến
             </span>
 
@@ -991,17 +1092,24 @@ export function StagePreviewScreen({
                   aria-label={`Dựng ${def.name} giá ${cost} vàng`}
                   className={`${
                     isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
-                  } flex shrink-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-3 sm:py-1.5`}
+                  } flex shrink-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-2.5 sm:py-1.5`}
                 >
-                  <span className="h-9 w-8 shrink-0 sm:h-11 sm:w-9">
+                  <span className="h-10 w-8 shrink-0 sm:h-11 sm:w-9">
                     <TowerUnit typeId={def.id} level={1} rarity="common" compact />
                   </span>
                   <div className="flex flex-col leading-tight">
                     <span className="whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
                       {def.name}
                     </span>
-                    <span className="hidden whitespace-nowrap text-[10px] text-[#59463f] md:inline">
-                      ST {stats1.damage} · {def.role}
+                    <span className="hidden items-center gap-2 whitespace-nowrap text-[10px] text-[#59463f] md:flex">
+                      <span className="inline-flex items-center gap-0.5">
+                        <PixelSword className="h-2.5 w-2.5" />
+                        {stats1.damage}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <PixelTarget className="h-2.5 w-2.5" />
+                        {stats1.range}
+                      </span>
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-[#8a5b10]">
                       <PixelCoin className="h-3 w-3" />
@@ -1021,7 +1129,7 @@ export function StagePreviewScreen({
               aria-label="Đóng bảng dựng tháp"
               className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
             >
-              <PixelClose className="h-3 w-3" color="#fff7e2" />
+              <PixelClose className="h-3 w-3" color="#fff9e8" />
             </button>
           </div>
         ) : selectedSlotIdx !== null && selectedTower ? (
@@ -1033,8 +1141,8 @@ export function StagePreviewScreen({
             const canUpgrade = upgradeCost !== null && gold >= upgradeCost;
 
             return (
-              <div className="pixel-panel pointer-events-auto flex max-w-[97vw] flex-wrap items-center justify-center gap-2 px-3 py-1.5 sm:gap-3 sm:px-4 sm:py-2">
-                <span className="h-10 w-9 shrink-0 sm:h-12 sm:w-10">
+              <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-2 px-2.5 py-1.5 sm:gap-3 sm:px-3.5 sm:py-2">
+                <span className="h-10 w-8 shrink-0 sm:h-12 sm:w-10">
                   <TowerUnit
                     typeId={selectedTower.typeId}
                     level={selectedTower.level}
@@ -1047,15 +1155,23 @@ export function StagePreviewScreen({
                     <span>
                       {def.name} · Cấp {selectedTower.level}/3
                     </span>
-                    <span className="pixel-chip bg-[#d9cbb0] px-1.5 py-[1px] text-[10px] text-[#251b18]">
+                    <span className="pixel-chip hidden bg-[#d9cbb0] px-1.5 py-[1px] text-[10px] text-[#251b18] sm:inline-block">
                       Phổ biến
                     </span>
                   </span>
-                  <span className="whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
-                    ST {stats.damage} · Tầm {stats.range}
-                    {stats.arrowsPerShot ? ` · ${stats.arrowsPerShot} mũi tên` : ''}
-                    {stats.splashRadius ? ` · Nổ ${stats.splashRadius}` : ''}
-                    {` · ${stats.fireRate}/s`}
+                  <span className="flex flex-wrap items-center gap-2 whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
+                    <span className="inline-flex items-center gap-0.5">
+                      <PixelSword className="h-3 w-3" />
+                      ST {stats.damage}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <PixelTarget className="h-3 w-3" />
+                      Tầm {stats.range}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <PixelBolt className="h-3 w-2.5" color="#c9841c" />
+                      {stats.fireRate}/s
+                    </span>
                   </span>
                 </div>
 
@@ -1064,13 +1180,13 @@ export function StagePreviewScreen({
                     type="button"
                     disabled={!canUpgrade}
                     onClick={handleUpgrade}
-                    className="pixel-btn-green inline-flex shrink-0 cursor-pointer items-center gap-1 px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm"
+                    className="pixel-btn-green inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm"
                   >
-                    <PixelArrowUp className="h-3 w-3" color="#fff7e2" />
+                    <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
                     <span className="whitespace-nowrap">Nâng ({upgradeCost})</span>
                   </button>
                 ) : (
-                  <span className="pixel-chip whitespace-nowrap bg-[#e8b84a] px-2.5 py-1 text-xs text-[#251b18]">
+                  <span className="pixel-chip whitespace-nowrap bg-[#eab242] px-2 py-1 text-xs text-[#251b18]">
                     Tối đa
                   </span>
                 )}
@@ -1078,10 +1194,10 @@ export function StagePreviewScreen({
                 <button
                   type="button"
                   onClick={handleSell}
-                  className="pixel-btn-danger inline-flex shrink-0 cursor-pointer items-center gap-1 px-2.5 py-1.5 text-xs sm:px-3 sm:text-sm"
+                  className="pixel-btn-danger inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs sm:px-3 sm:text-sm"
                 >
-                  <PixelTrash className="h-3 w-3" color="#fff7e2" />
-                  <span className="whitespace-nowrap">Bán (+{refund})</span>
+                  <PixelTrash className="h-3 w-3" color="#fff9e8" />
+                  <span className="whitespace-nowrap">+{refund}</span>
                 </button>
 
                 <button
@@ -1090,17 +1206,17 @@ export function StagePreviewScreen({
                   aria-label="Đóng thông tin tháp"
                   className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
                 >
-                  <PixelClose className="h-3 w-3" color="#fff7e2" />
+                  <PixelClose className="h-3 w-3" color="#fff9e8" />
                 </button>
               </div>
             );
           })()
         ) : (
-          <div className="pixel-panel-dark pointer-events-auto max-w-[94vw] px-4 py-1 text-xs text-[#fff7e2] sm:px-5 sm:py-1.5 sm:text-sm">
+          <div className="pixel-panel-dark pointer-events-auto max-w-[94vw] px-3.5 py-1 text-xs text-[#fff9e8] sm:px-4 sm:py-1.5 sm:text-sm">
             <span className="block truncate text-center">
               {builtCount > 0
-                ? `Đã dựng ${builtCount}/${layout.towerSlots.length} tháp · Màn ${info.stage} · ${layout.stageCfg.name}`
-                : `Bấm vào ô đá để dựng tháp Phổ biến · ${layout.stageCfg.name}`}
+                ? `Đã dựng ${builtCount}/${layout.towerSlots.length} tháp · Chạm vào tháp để xem tầm đánh`
+                : `Chạm vào ô (+) màu vàng để dựng tháp Phổ biến`}
             </span>
           </div>
         )}

@@ -304,3 +304,33 @@ export function PixelTower({ className = 'h-3.5 w-3.5', color = '#251b18' }: Ico
   );
 }
 
+export function PixelSword({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="6" y="0" width="3" height="3" fill="#251b18" />
+      <rect x="4" y="2" width="3" height="3" fill="#251b18" />
+      <rect x="2" y="4" width="3" height="3" fill="#251b18" />
+      <rect x="7" y="1" width="1" height="1" fill="#f2f6fa" />
+      <rect x="6" y="2" width="1" height="1" fill="#d0dae6" />
+      <rect x="5" y="3" width="1" height="1" fill="#b4c2d1" />
+      <rect x="4" y="4" width="1" height="1" fill="#90a0b2" />
+      <rect x="1" y="4" width="2" height="1" fill="#e8b948" />
+      <rect x="4" y="7" width="1" height="2" fill="#e8b948" />
+      <rect x="2" y="5" width="2" height="2" fill="#e8b948" />
+      <rect x="0" y="7" width="2" height="2" fill="#694224" />
+    </svg>
+  );
+}
+
+export function PixelBolt({ className = 'h-3 w-3', color = '#f5cc58' }: IconProps) {
+  return (
+    <svg viewBox="0 0 7 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="0" width="3" height="2" fill={color} />
+      <rect x="2" y="2" width="3" height="2" fill={color} />
+      <rect x="1" y="4" width="5" height="1" fill={color} />
+      <rect x="2" y="5" width="3" height="2" fill={color} />
+      <rect x="1" y="7" width="2" height="2" fill={color} />
+    </svg>
+  );
+}
+

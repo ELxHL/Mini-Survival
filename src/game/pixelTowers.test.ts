@@ -29,7 +29,7 @@ function getOpaqueSpan(row: string): { first: number; last: number } {
   return { first, last };
 }
 
-test('all 3 Common pixel towers use uniform 24x28 grids across 4 aligned frames', () => {
+test('all 3 detailed Common pixel towers use uniform 40x48 grids across 4 aligned frames', () => {
   for (const id of TOWER_IDS) {
     const spec = PIXEL_TOWER_SPECS[id];
     assert.equal(spec.width, PIXEL_TOWER_WIDTH, `${id} width`);
@@ -68,7 +68,7 @@ test('all 3 Common pixel towers use uniform 24x28 grids across 4 aligned frames'
   }
 });
 
-test('rendered tower data URIs enforce crispEdges and exact viewBox dimensions', () => {
+test('rendered tower data URIs enforce crispEdges and exact 40x48 viewBox dimensions', () => {
   for (const id of TOWER_IDS) {
     const entry = PIXEL_TOWER_FRAMES[id];
     assert.equal(entry.frames.length, 4);

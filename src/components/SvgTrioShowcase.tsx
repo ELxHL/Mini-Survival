@@ -203,23 +203,57 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             />
           )}
 
-          {/* Crisp pixel-stepped tower range ring with dark outlines for biome clarity */}
-          {showRange ? (
-            <g shapeRendering="crispEdges" pointerEvents="none">
-              {Array.from({ length: 36 }).map((_, i) => {
-                const ang = (i / 36) * Math.PI * 2;
-                const px = Math.round((activeSlot.x + Math.cos(ang) * activeRange) / 4) * 4;
-                const py = Math.round((activeSlot.y + 18 + Math.sin(ang) * activeRange) / 4) * 4;
-                const col = activeTower.rarity === 'common' ? '#fff7e2' : activeRar.color;
-                return (
-                  <g key={`rng-${i}`} opacity={i % 2 === 0 ? '0.92' : '0.58'}>
-                    <rect x={px - 4} y={py - 4} width="8" height="8" fill={INK} />
-                    <rect x={px - 2} y={py - 2} width="4" height="4" fill={col} />
-                  </g>
-                );
-              })}
-            </g>
-          ) : null}
+          {/* High-contrast firing range ring matching campaign stages */}
+          {showRange ? (() => {
+            const theme =
+              activeTower.typeId === 'cannon'
+                ? { fill: 'rgba(245, 166, 66, 0.22)', ring: '#ffdf78', badgeBg: '#8c4b18', badgeText: '#fff5cc' }
+                : activeTower.typeId === 'mage'
+                  ? { fill: 'rgba(82, 200, 247, 0.22)', ring: '#9cf0ff', badgeBg: '#1e5b8a', badgeText: '#e6fbff' }
+                  : { fill: 'rgba(118, 214, 128, 0.22)', ring: '#d4f792', badgeBg: '#376b36', badgeText: '#f4ffd6' };
+            const rCx = activeSlot.x;
+            const rCy = activeSlot.y + 18;
+            const rx = activeRange;
+            const ry = activeRange * 0.72;
+            const topY = rCy - ry;
+            const by = topY < 108 ? Math.min(TRIO_ARENA_H - 96, rCy + ry) : topY;
+            const bx = Math.max(88, Math.min(TRIO_ARENA_W - 88, rCx));
+            const label = `${activeDef.name} · Tầm ${Math.round(activeRange)}`;
+            return (
+              <g pointerEvents="none">
+                <ellipse cx={rCx} cy={rCy} rx={rx} ry={ry} fill={theme.fill} />
+                <ellipse
+                  cx={rCx}
+                  cy={rCy}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke={INK}
+                  strokeWidth="6.5"
+                  strokeDasharray="14 10"
+                  opacity="0.72"
+                />
+                <ellipse
+                  cx={rCx}
+                  cy={rCy}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke={theme.ring}
+                  strokeWidth="3.2"
+                  strokeDasharray="14 10"
+                />
+                <g transform={`translate(${Math.round(bx)}, ${Math.round(by)})`} shapeRendering="crispEdges">
+                  <rect x="-62" y="-11" width="124" height="22" fill={INK} />
+                  <rect x="-60" y="-9" width="120" height="18" fill={theme.badgeBg} />
+                  <rect x="-58" y="-7" width="116" height="14" fill="none" stroke={theme.ring} strokeWidth="2" />
+                  <text x="0" y="4" textAnchor="middle" fontSize="11" fill={theme.badgeText}>
+                    {label}
+                  </text>
+                </g>
+              </g>
+            );
+          })() : null}
 
           {/* Clean Start Marker & Waving Goal Flag */}
           {hasVisiblePath ? (

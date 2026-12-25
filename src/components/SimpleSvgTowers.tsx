@@ -348,14 +348,14 @@ export function SimpleSvgTower({
       <g transform={`scale(${scale.toFixed(4)})`}>
         <RarityGroundEffects mat={mat} elapsed={elapsed} rarity={rarity} upgradePulse={upgradePulse} />
 
-        {/* Strictly aligned 24x28 Common pixel-art tower sprite (locked base footing y=46) */}
+        {/* Strictly aligned 40x48 detailed Common pixel-art tower sprite (locked base footing y=46) */}
         <g transform={`translate(0, ${(upgradePulse > 0.1 ? -upgradePulse * 4 : 0).toFixed(2)}) scale(${facing}, 1)`}>
           <image
             href={frameHref}
-            x="-48"
-            y="-66"
-            width="96"
-            height="112"
+            x="-50"
+            y="-74"
+            width="100"
+            height="120"
             preserveAspectRatio="xMidYMax meet"
             style={{ imageRendering: 'pixelated' }}
           />
