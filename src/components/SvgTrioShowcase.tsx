@@ -6,6 +6,7 @@ import {
   Compass,
   Crown,
   Heart,
+  Paintbrush,
   Pause,
   Pencil,
   Play,
@@ -67,12 +68,18 @@ import { GoalFlagMarker, StartMarkerDot } from './GoalFlagMarker';
 import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
 import { SimpleSvgTower } from './SimpleSvgTowers';
 import {
+  getActiveGameSpriteMap,
+  listDrawnSpriteProjects,
+  resolveAnimatedFrameIndex,
+} from '../game/spriteStudioStore';
+import {
   ExportDoneModal,
   StageEditorSvgGuides,
   StageEditorToolDock,
   StageEditorTopBar,
   type StageEditorState,
 } from './StageEditorOverlay';
+import { SpriteDrawStudio } from './SpriteDrawStudio';
 
 interface SvgTrioShowcaseProps {
   onOpenLegacyMap: () => void;
@@ -145,6 +152,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const [customRev, setCustomRev] = useState<number>(0);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [exportModal, setExportModal] = useState<{ html: string; stageNumbers: number[] } | null>(null);
+  const [spriteStudioOpen, setSpriteStudioOpen] = useState<boolean>(false);
+  const [spriteRev, setSpriteRev] = useState<number>(0);
   const [editor, setEditor] = useState<StageEditorState>({
     tool: 'ground',
     lane: 'lower',
@@ -158,7 +167,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   cfgRef.current = { speed, soundOn };
 
   useEffect(() => {
-    if (paused || editing) return;
+    if (paused || editing || spriteStudioOpen) return;
     let rafId = 0;
     let lastTime = performance.now();
 
@@ -176,7 +185,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [paused, editing]);
+  }, [paused, editing, spriteStudioOpen]);
 
   useEffect(() => {
     if (!savedNotice) return;
@@ -205,6 +214,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const activeStats = getTowerStatsAtLevel(activeTower.typeId, activeTower.level, activeTower.rarity);
   const activeRange = getTrioTowerRange(activeTower.typeId, activeTower.level, activeTower.rarity);
   const isBossStage = layout.stageCfg.isBoss;
+  const activeGameSprites = useMemo(() => getActiveGameSpriteMap(), [spriteRev]);
+  const drawnSpriteCount = useMemo(() => listDrawnSpriteProjects().length, [spriteRev]);
 
   const previewModular = useMemo(
     () => (editing && draft ? buildModularDataFromCustom(draft) : null),
@@ -537,7 +548,17 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               const pose = evalEnemyPose(e, sim.elapsed);
               const hpPct = Math.max(0, Math.min(1, e.hp / e.maxHp));
               const dir = Math.cos(e.angle) >= -0.05 ? 1 : -1;
-              const href = GAME_ASSETS.enemies[e.colorKey];
+              const customEnemyProj = activeGameSprites[`enemy_${e.colorKey}`];
+              const customEnemyHref = customEnemyProj
+                ? customEnemyProj.frames[
+                    resolveAnimatedFrameIndex(
+                      sim.elapsed + (e.id % 5) * 0.13,
+                      customEnemyProj.frames.length,
+                      customEnemyProj.fps,
+                    )
+                  ]
+                : undefined;
+              const href = customEnemyHref || GAME_ASSETS.enemies[e.colorKey];
               const isFlashing = e.hitFlash > 0.22;
 
               return (
@@ -673,6 +694,26 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     facing === 1
                       ? (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, cosAim)) * 180) / Math.PI
                       : (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, -cosAim)) * 180) / Math.PI;
+                  const customTowerProj = activeGameSprites[`tower_${tower.typeId}`];
+                  const customTowerHref = customTowerProj
+                    ? customTowerProj.frames[
+                        resolveAnimatedFrameIndex(
+                          sim.elapsed,
+                          customTowerProj.frames.length,
+                          customTowerProj.fps,
+                        )
+                      ]
+                    : undefined;
+                  const customHeroProj = activeGameSprites[`hero_${tower.typeId}`];
+                  const customHeroHref = customHeroProj
+                    ? customHeroProj.frames[
+                        resolveAnimatedFrameIndex(
+                          sim.elapsed,
+                          customHeroProj.frames.length,
+                          customHeroProj.fps,
+                        )
+                      ]
+                    : undefined;
 
                   return (
                     <g
@@ -700,6 +741,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                         elapsed={sim.elapsed}
                         buildAnim={tower.buildAnim}
                         upgradePulse={tower.upgradePulse}
+                        customTowerHref={customTowerHref}
+                        customHeroHref={customHeroHref}
                       />
                       <text
                         x="0"
@@ -746,6 +789,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 const rot = d.spinDir * t * 145;
                 const sc = Math.max(0.25, 1 + Math.sin(t * Math.PI) * 0.18 - t * 0.52);
                 const op = Math.max(0, 1 - t * t);
+                const dieCustomProj = activeGameSprites[`enemy_${d.colorKey}`];
+                const dieHref = dieCustomProj ? dieCustomProj.frames[0] : GAME_ASSETS.enemies[d.colorKey];
                 return (
                   <g
                     key={`die-${d.id}`}
@@ -753,7 +798,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     opacity={op.toFixed(2)}
                   >
                     <image
-                      href={GAME_ASSETS.enemies[d.colorKey]}
+                      href={dieHref}
                       x={-sz.w / 2}
                       y={-sz.h + 10}
                       width={sz.w}
@@ -947,7 +992,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           onExportDone={handleExportDone}
         />
       ) : (
-        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 py-2 sm:px-5 sm:py-2.5">
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-2 py-1.5 sm:items-center sm:gap-2 sm:px-5 sm:py-2.5">
         <div className="pointer-events-auto flex flex-col leading-tight">
           <div className="flex items-baseline gap-2">
             <h1 className="whitespace-nowrap font-display text-base font-extrabold tracking-tight text-white drop-shadow-[0_1.5px_0_#2a221d] sm:text-xl">
@@ -987,7 +1032,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-1.5">
           {/* Live Player HP Badge (subtracts when enemies cross the Goal Flag; click to refill) */}
           <button
             type="button"
@@ -1049,6 +1094,25 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
+
+          {/* Open Full-Color Sprite & Animation Drawing Studio */}
+          <button
+            type="button"
+            onClick={() => {
+              setStageMenuOpen(false);
+              setSpriteStudioOpen(true);
+              playHudClickSound(soundOn, 'soft');
+            }}
+            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border-2 border-[#2a221d] bg-[#6ee7b7] px-2.5 text-xs font-extrabold text-[#14532d] shadow-[0_2px_0_#2a221d] hover:brightness-105 whitespace-nowrap shrink-0 sm:px-3"
+          >
+            <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Vẽ ảnh</span>
+            {drawnSpriteCount > 0 ? (
+              <span className="rounded-md bg-[#14532d] px-1 py-0 text-[10px] font-black text-[#ecfdf5] tabular-nums">
+                {drawnSpriteCount}
+              </span>
+            ) : null}
+          </button>
 
           {/* Open Easy Visual Stage Editor */}
           <button
@@ -1342,6 +1406,14 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           fileName={EXPORT_FILE_NAME}
           onDownloadAgain={() => triggerHtmlDownload(exportModal.html, EXPORT_FILE_NAME)}
           onClose={() => setExportModal(null)}
+        />
+      ) : null}
+
+      {/* Full-Color Character / Tower / Monster Drawing & Animation Studio */}
+      {spriteStudioOpen ? (
+        <SpriteDrawStudio
+          onClose={() => setSpriteStudioOpen(false)}
+          onSpritesChanged={() => setSpriteRev((r) => r + 1)}
         />
       ) : null}
     </main>

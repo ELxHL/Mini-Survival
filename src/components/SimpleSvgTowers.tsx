@@ -15,6 +15,8 @@ export interface SimpleSvgTowerProps {
   elapsed: number;
   buildAnim: number;
   upgradePulse: number;
+  customTowerHref?: string;
+  customHeroHref?: string;
 }
 
 const INK = '#2a221d';
@@ -335,6 +337,8 @@ export function SimpleSvgTower({
   elapsed,
   buildAnim,
   upgradePulse,
+  customTowerHref,
+  customHeroHref,
 }: SimpleSvgTowerProps) {
   const mat = getMaterial(typeId, rarity);
   const scale =
@@ -349,6 +353,26 @@ export function SimpleSvgTower({
   const draw = Math.max(0, Math.min(1, drawProgress));
   const clampedAim = Math.max(-32, Math.min(32, aimAngleDeg));
   const isLegend = rarity === 'legendary';
+
+  if (customTowerHref) {
+    return (
+      <g transform={`scale(${scale.toFixed(4)})`}>
+        <RarityGroundEffects mat={mat} elapsed={elapsed} rarity={rarity} upgradePulse={upgradePulse} />
+        <g transform={`translate(0, ${(idleBobY * 0.7 - recoilOffset * 0.25).toFixed(2)}) scale(${facing}, 1)`}>
+          <image
+            href={customTowerHref}
+            x="-46"
+            y="-58"
+            width="92"
+            height="104"
+            preserveAspectRatio="xMidYMax meet"
+          />
+        </g>
+        <TowerStarBadge level={level} trim={mat.trim} />
+        <RaritySparkles mat={mat} elapsed={elapsed} rarity={rarity} />
+      </g>
+    );
+  }
 
   if (typeId === 'archer') {
     const vib = evalBowStringVibration(stringVibTime) * 3.4;
@@ -403,6 +427,17 @@ export function SimpleSvgTower({
         {/* ---- COMPACT, CUTE LOW-DETAIL CHIBI ARCHER (~40% height of tower!) ---- */}
         <g transform={`translate(0, ${(-21 + idleBobY).toFixed(2)}) scale(${facing}, 1)`}>
           <g transform={`translate(${(-recoilOffset * 0.35).toFixed(2)}, 0)`}>
+            {customHeroHref ? (
+              <image
+                href={customHeroHref}
+                x="-22"
+                y="-44"
+                width="44"
+                height="44"
+                preserveAspectRatio="xMidYMax meet"
+              />
+            ) : (
+              <>
             {/* Tiny soft hood tail */}
             <path
               d="M-6,-22 Q-12,-21 -12,-16 Q-8,-15 -5,-18 Z"
@@ -502,6 +537,8 @@ export function SimpleSvgTower({
                 </g>
               ))}
             </g>
+              </>
+            )}
           </g>
         </g>
 
@@ -552,30 +589,43 @@ export function SimpleSvgTower({
         <rect x="-35" y="-21" width="70" height="10" rx="5" fill={mat.stoneLight} stroke={INK} strokeWidth="3" />
 
         {/* ---- COMPACT CUTE CHIBI GUNNER + CHUNKY ROUND BOMB CANNON ---- */}
-        <g transform={`translate(-14, ${(-21 + idleBobY).toFixed(2)})`}>
-          {/* Simple capsule jacket */}
-          <rect x="-7" y="-13" width="14" height="13.5" rx="6" fill={mat.cloakMain} stroke={INK} strokeWidth="2.2" />
-          {/* Cute round head */}
-          <circle cx="0" cy="-19" r="8.2" fill="#f9d2ab" stroke={INK} strokeWidth="2.2" />
-          {/* Simple rounded dome helmet + brass goggle rim */}
-          <path
-            d="M-8.6,-19 C-8.6,-28 8.6,-28 8.6,-19 Z"
-            fill={mat.metalMain}
-            stroke={INK}
-            strokeWidth="2.2"
-            strokeLinejoin="round"
-          />
-          <rect x="-8" y="-20.5" width="16" height="3.2" rx="1.6" fill={isLegend ? '#fde047' : '#d99e3a'} stroke={INK} strokeWidth="1.4" />
-          {/* Minimal cute eyes */}
-          {isBlinking ? (
-            <>
-              <line x1="-3.5" y1="-16.2" x2="-1" y2="-16.2" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-              <line x1="1.8" y1="-16.2" x2="4.3" y2="-16.2" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-            </>
+        <g transform={`translate(-14, ${(-21 + idleBobY).toFixed(2)}) scale(${facing}, 1)`}>
+          {customHeroHref ? (
+            <image
+              href={customHeroHref}
+              x="-18"
+              y="-36"
+              width="36"
+              height="36"
+              preserveAspectRatio="xMidYMax meet"
+            />
           ) : (
             <>
-              <ellipse cx="-2.1" cy="-16.5" rx="1.1" ry="1.6" fill={INK} />
-              <ellipse cx="3.1" cy="-16.5" rx="1.1" ry="1.6" fill={INK} />
+              {/* Simple capsule jacket */}
+              <rect x="-7" y="-13" width="14" height="13.5" rx="6" fill={mat.cloakMain} stroke={INK} strokeWidth="2.2" />
+              {/* Cute round head */}
+              <circle cx="0" cy="-19" r="8.2" fill="#f9d2ab" stroke={INK} strokeWidth="2.2" />
+              {/* Simple rounded dome helmet + brass goggle rim */}
+              <path
+                d="M-8.6,-19 C-8.6,-28 8.6,-28 8.6,-19 Z"
+                fill={mat.metalMain}
+                stroke={INK}
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+              <rect x="-8" y="-20.5" width="16" height="3.2" rx="1.6" fill={isLegend ? '#fde047' : '#d99e3a'} stroke={INK} strokeWidth="1.4" />
+              {/* Minimal cute eyes */}
+              {isBlinking ? (
+                <>
+                  <line x1="-3.5" y1="-16.2" x2="-1" y2="-16.2" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
+                  <line x1="1.8" y1="-16.2" x2="4.3" y2="-16.2" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
+                </>
+              ) : (
+                <>
+                  <ellipse cx="-2.1" cy="-16.5" rx="1.1" ry="1.6" fill={INK} />
+                  <ellipse cx="3.1" cy="-16.5" rx="1.1" ry="1.6" fill={INK} />
+                </>
+              )}
             </>
           )}
         </g>
@@ -660,6 +710,17 @@ export function SimpleSvgTower({
       {/* ---- COMPACT CUTE CHIBI WIZARD (~38% height of tall spire!) ---- */}
       <g transform={`translate(0, ${(-22 + idleBobY).toFixed(2)}) scale(${facing}, 1)`}>
         <g transform={`translate(${(-recoilOffset * 0.3).toFixed(2)}, 0)`}>
+          {customHeroHref ? (
+            <image
+              href={customHeroHref}
+              x="-22"
+              y="-44"
+              width="44"
+              height="44"
+              preserveAspectRatio="xMidYMax meet"
+            />
+          ) : (
+            <>
           {/* Clean simple robe capsule */}
           <path
             d="M-8,1 L-6.5,-13.5 C-6.5,-15 6.5,-15 6.5,-13.5 L8,1 Z"
@@ -708,6 +769,8 @@ export function SimpleSvgTower({
               <circle cx="-1.4" cy="-1.4" r="2.1" fill={mat.orbCore} />
             </g>
           </g>
+            </>
+          )}
         </g>
       </g>
 
