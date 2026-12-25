@@ -31,7 +31,6 @@ import {
   getTrioTowerRange,
   resetTrioHp,
   setTrioTowerLevel,
-  setTrioTowerRarity,
   spawnTrioEnemy,
   stepTrioSim,
   switchTrioStage,
@@ -41,11 +40,9 @@ import {
   type TrioSimState,
 } from '../game/svgTrioEngine';
 import {
-  RARITY_ORDER,
   TOWER_DEFS,
   TOWER_RARITIES,
   getTowerStatsAtLevel,
-  type TowerRarityId,
 } from '../game/towerData';
 import { playGeoBowSound, playHudClickSound } from '../hud/soundFx';
 import { GoalFlagMarker, StartMarkerDot } from './GoalFlagMarker';
@@ -149,12 +146,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
   const handleSetLevel = (lv: 1 | 2 | 3) => {
     setTrioTowerLevel(simRef.current, selectedIdx, lv);
-    playGeoBowSound(soundOn, 'upgrade');
-    setTick((t) => t + 1);
-  };
-
-  const handleSetRarity = (rarity: TowerRarityId) => {
-    setTrioTowerRarity(simRef.current, selectedIdx, rarity);
     playGeoBowSound(soundOn, 'upgrade');
     setTick((t) => t + 1);
   };
@@ -438,27 +429,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     facing === 1
                       ? (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, cosAim)) * 180) / Math.PI
                       : (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, -cosAim)) * 180) / Math.PI;
-                  const customTowerProj = activeGameSprites[`tower_${tower.typeId}`];
-                  const customTowerHref = customTowerProj
-                    ? customTowerProj.frames[
-                        resolveAnimatedFrameIndex(
-                          sim.elapsed,
-                          customTowerProj.frames.length,
-                          customTowerProj.fps,
-                        )
-                      ]
-                    : undefined;
-                  const customHeroProj = activeGameSprites[`hero_${tower.typeId}`];
-                  const customHeroHref = customHeroProj
-                    ? customHeroProj.frames[
-                        resolveAnimatedFrameIndex(
-                          sim.elapsed,
-                          customHeroProj.frames.length,
-                          customHeroProj.fps,
-                        )
-                      ]
-                    : undefined;
-
                   return (
                     <g
                       key={tower.typeId}
@@ -472,7 +442,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     >
                       <SimpleSvgTower
                         typeId={tower.typeId}
-                        rarity={tower.rarity}
+                        rarity="common"
                         level={tower.level}
                         facing={facing}
                         aimAngleDeg={aimAngleDeg}
@@ -483,8 +453,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                         elapsed={sim.elapsed}
                         buildAnim={tower.buildAnim}
                         upgradePulse={tower.upgradePulse}
-                        customTowerHref={customTowerHref}
-                        customHeroHref={customHeroHref}
                       />
                       <text
                         x="0"
@@ -846,6 +814,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
           <button
             type="button"
+            aria-label="Bản đồ 50 màn"
             onClick={() => {
               playHudClickSound(soundOn, 'soft');
               onOpenLegacyMap();
@@ -853,7 +822,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             className="pixel-btn inline-flex h-9 cursor-pointer items-center gap-1.5 px-2.5 text-xs whitespace-nowrap shrink-0 sm:px-3 sm:text-sm"
           >
             <PixelArrowLeft className="h-3.5 w-4" />
-            <span className="hidden sm:inline">Bản đồ cũ</span>
+            <span className="hidden sm:inline">Bản đồ 50 màn</span>
           </button>
         </div>
       </header>
@@ -978,30 +947,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               ))}
             </div>
 
-            <div role="group" aria-label="Độ hiếm tháp" className="pixel-inset flex items-center gap-0.5 p-0.5">
-              {RARITY_ORDER.map((rid) => {
-                const r = TOWER_RARITIES[rid];
-                const active = activeTower.rarity === rid;
-                return (
-                  <button
-                    key={rid}
-                    type="button"
-                    onClick={() => handleSetRarity(rid)}
-                    className={`pixel-chip cursor-pointer whitespace-nowrap px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs ${
-                      active
-                        ? 'text-[#251b18]'
-                        : 'border-transparent bg-transparent text-[#4a3832] hover:bg-[#e3d3b4]'
-                    }`}
-                    style={
-                      active
-                        ? { backgroundColor: r.color, borderColor: '#251b18' }
-                        : undefined
-                    }
-                  >
-                    {r.shortLabel}
-                  </button>
-                );
-              })}
+            <div
+              className="pixel-chip flex items-center gap-1 bg-[#d9cbb0] px-2.5 py-0.5 text-[11px] text-[#251b18] sm:px-3 sm:py-1 sm:text-xs"
+              aria-label="Hạng tháp Phổ biến"
+            >
+              <span>Phổ biến</span>
             </div>
           </div>
 

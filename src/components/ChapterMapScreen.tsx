@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Crown, Play, Star } from 'lucide-react';
 import { GAME_ASSETS } from '../game/assetManifest';
 import {
   CHAPTER_1_STAGES,
@@ -13,25 +12,35 @@ import {
   type StageNode,
 } from '../game/chapterMapData';
 import { playHudClickSound } from '../hud/soundFx';
-import { AiPlate, AiPlateButton } from './AiPlate';
+import {
+  PixelArrowLeft,
+  PixelChevronLeft,
+  PixelChevronRight,
+  PixelCrown,
+  PixelPlay,
+  PixelStar,
+  PixelTower,
+} from './PixelIcons';
 
 interface ChapterMapScreenProps {
   selectedStage: number;
   onSelectStage: (stage: number) => void;
   onOpenStagePreview: (stage: number) => void;
+  onOpenTowerShowcase?: () => void;
   onBackToLobby: () => void;
 }
 
 /**
- * Clean, spacious, horizontal 50-stage Chapter 1 Map (non-snowy general theme).
- * - Seamless 3-zone panorama fills behind the floating top header (no jarring green top bar).
- * - Wide stage pin spacing keeps all 50 markers crisp and uncrowded on both phones & desktops.
- * - Fits 100% inside iPhone Safari landscape via fixed 100dvh (zero vertical scroll).
+ * Cohesive medieval pixel-art 50-stage Chapter 1 Campaign Map.
+ * - Matches Tiny5 pixel font, warm parchment/slate bevel UI, crisp square stage tiles,
+ *   and crisp pixel icons throughout.
+ * - Fits cleanly inside 100dvh on desktop and mobile.
  */
 export function ChapterMapScreen({
   selectedStage,
   onSelectStage,
   onOpenStagePreview,
+  onOpenTowerShowcase,
   onBackToLobby,
 }: ChapterMapScreenProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -109,7 +118,7 @@ export function ChapterMapScreen({
 
   return (
     <main
-      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#4d9352] select-none"
+      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#3c5938] select-none"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -117,65 +126,74 @@ export function ChapterMapScreen({
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Main Panoramic Scrollable 50-Stage World (extends cleanly under floating top HUD) */}
+      {/* Main Panoramic Scrollable 50-Stage World */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {/* Floating Slim Top Header */}
+        {/* Crisp Medieval Pixel Top HUD */}
         <header
-          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[44px] items-center justify-between gap-2 px-2.5 sm:h-[52px] sm:px-5"
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[48px] items-center justify-between gap-2 px-2.5 sm:h-[56px] sm:px-4"
           style={{
-            background:
-              'linear-gradient(to bottom, rgba(16, 36, 58, 0.62) 0%, rgba(16, 36, 58, 0.14) 75%, rgba(16, 36, 58, 0) 100%)',
+            backgroundColor: 'rgba(23, 16, 14, 0.38)',
+            borderBottom: '2px solid rgba(37, 27, 24, 0.72)',
           }}
         >
-          <div className="pointer-events-auto">
-            <AiPlateButton
-              variant="navy"
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
               onClick={() => {
                 playHudClickSound(true, 'soft');
                 onBackToLobby();
               }}
-              className="min-h-[30px] px-3 text-[11px] sm:min-h-[36px] sm:px-4 sm:text-sm"
+              className="pixel-btn inline-flex h-[32px] cursor-pointer items-center gap-1.5 px-2.5 text-xs sm:h-[36px] sm:px-3 sm:text-sm"
             >
-              <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-              <span>Quay lại</span>
-            </AiPlateButton>
+              <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
+              <span className="hidden sm:inline">Trang chủ</span>
+            </button>
+
+            {onOpenTowerShowcase ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playHudClickSound(true, 'soft');
+                  onOpenTowerShowcase();
+                }}
+                className="pixel-btn-gold inline-flex h-[32px] cursor-pointer items-center gap-1.5 px-2.5 text-xs sm:h-[36px] sm:px-3 sm:text-sm"
+              >
+                <PixelTower className="h-3.5 w-3.5" color="#251b18" />
+                <span className="whitespace-nowrap">Thử tháp</span>
+              </button>
+            ) : null}
           </div>
 
-          <AiPlate
-            variant="red"
-            className="pointer-events-auto min-h-[30px] max-w-[54vw] px-3.5 text-[11px] font-extrabold sm:min-h-[36px] sm:px-6 sm:text-sm"
-          >
-            <span className="truncate">Chương 1 · {activeZoneName}</span>
-          </AiPlate>
+          <div className="pixel-panel pointer-events-auto flex h-[32px] max-w-[50vw] items-center px-3 text-xs text-[#251b18] sm:h-[36px] sm:px-4 sm:text-sm">
+            <span className="pixel-text-shadow-light truncate">
+              Chương 1 · {activeZoneName}
+            </span>
+          </div>
 
-          <AiPlate
-            variant="navy"
-            className="pointer-events-auto min-h-[30px] px-3 text-[11px] font-bold sm:min-h-[36px] sm:px-4 sm:text-sm"
-          >
-            <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />
-            <span className="font-mono tabular-nums">
+          <div className="pixel-chip pointer-events-auto flex h-[32px] items-center gap-1.5 bg-[#332723] px-2.5 text-xs text-[#fff3b0] sm:h-[36px] sm:px-3 sm:text-sm">
+            <PixelStar className="h-3.5 w-3.5" filled />
+            <span className="tabular-nums">
               {totalStars}/{TOTAL_STAGES * 3}
             </span>
-          </AiPlate>
+          </div>
         </header>
 
+        {/* Crisp Square Pixel Scroll Arrows */}
         <button
           type="button"
           aria-label="Cuộn bản đồ sang trái"
           onClick={() => scrollRef.current?.scrollBy({ left: -500, behavior: 'smooth' })}
-          className="absolute top-1/2 left-2 z-20 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/80 text-white shadow transition-transform hover:scale-105 active:scale-95 sm:h-10 sm:w-10"
-          style={{ backgroundColor: 'rgba(18, 38, 56, 0.78)' }}
+          className="pixel-btn-dark absolute top-1/2 left-2 z-20 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center sm:h-10 sm:w-10"
         >
-          <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+          <PixelChevronLeft className="h-4 w-4" color="#fff7e2" />
         </button>
         <button
           type="button"
           aria-label="Cuộn bản đồ sang phải"
           onClick={() => scrollRef.current?.scrollBy({ left: 500, behavior: 'smooth' })}
-          className="absolute top-1/2 right-2 z-20 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/80 text-white shadow transition-transform hover:scale-105 active:scale-95 sm:h-10 sm:w-10"
-          style={{ backgroundColor: 'rgba(18, 38, 56, 0.78)' }}
+          className="pixel-btn-dark absolute top-1/2 right-2 z-20 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center sm:h-10 sm:w-10"
         >
-          <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+          <PixelChevronRight className="h-4 w-4" color="#fff7e2" />
         </button>
 
         <div
@@ -190,7 +208,7 @@ export function ChapterMapScreen({
           style={{ scrollbarWidth: 'none' }}
         >
           <div className="relative h-full min-w-[2600px] sm:min-w-[3100px] lg:min-w-[3600px]">
-            {/* 3 seamless sunlit non-snowy zones cross-faded cleanly */}
+            {/* 3 seamless biome zones rendered crisp & pixelated */}
             <div className="absolute inset-0 h-full w-full overflow-hidden">
               <div className="absolute inset-y-0 left-0 w-[37%] overflow-hidden">
                 <img
@@ -199,7 +217,8 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-center"
+                  className="pixelated h-full w-full object-cover object-center"
+                  style={{ imageRendering: 'pixelated' }}
                 />
               </div>
               <div
@@ -216,7 +235,8 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-center"
+                  className="pixelated h-full w-full object-cover object-center"
+                  style={{ imageRendering: 'pixelated' }}
                 />
               </div>
               <div
@@ -232,12 +252,13 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-center"
+                  className="pixelated h-full w-full object-cover object-center"
+                  style={{ imageRendering: 'pixelated' }}
                 />
               </div>
             </div>
 
-            {/* Subtle Zone Horizon Landmarks */}
+            {/* Subtle Medieval Pixel Zone Plaques */}
             {CHAPTER_ZONES.map((zone) => {
               const centerPct = (((zone.xStart + zone.xEnd) / 2) / WORLD_WIDTH) * 100;
               return (
@@ -247,44 +268,40 @@ export function ChapterMapScreen({
                   style={{ left: `${centerPct}%`, top: '16%' }}
                   className="pointer-events-none absolute z-10 -translate-x-1/2"
                 >
-                  <div
-                    className="rounded-full border border-white/45 px-3 py-0.5 text-[10px] font-bold text-white shadow sm:px-4 sm:py-1 sm:text-xs"
-                    style={{ backgroundColor: 'rgba(18, 42, 66, 0.72)' }}
-                  >
+                  <div className="pixel-chip bg-[#332723] px-3 py-1 text-[11px] text-[#fff3b0] sm:px-4 sm:text-xs">
                     {zone.name} · Màn {zone.startStage}–{zone.endStage}
                   </div>
                 </div>
               );
             })}
 
-            {/* Soft storybook dotted trail connecting Màn 1 -> 50 */}
+            {/* Crisp Blocky Dotted Trail Connecting Màn 1 -> 50 */}
             <svg
               viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`}
               preserveAspectRatio="none"
+              shapeRendering="crispEdges"
               className="pointer-events-none absolute inset-0 h-full w-full"
               aria-hidden="true"
             >
               <path
                 d={trailPath}
                 fill="none"
-                stroke="#2d3b1e"
-                strokeWidth="8"
-                strokeDasharray="10 16"
-                strokeLinecap="round"
-                opacity="0.32"
+                stroke="#251b18"
+                strokeWidth="9"
+                strokeDasharray="10 14"
+                opacity="0.62"
               />
               <path
                 d={trailPath}
                 fill="none"
-                stroke="#fbf5df"
-                strokeWidth="4.5"
-                strokeDasharray="10 16"
-                strokeLinecap="round"
-                opacity="0.92"
+                stroke="#f5e7c8"
+                strokeWidth="4"
+                strokeDasharray="10 14"
+                opacity="0.95"
               />
             </svg>
 
-            {/* Clean, spacious circular stage pins */}
+            {/* Crisp Square Beveled Pixel Stage Tiles (1 -> 50) */}
             {CHAPTER_1_STAGES.map((node) => {
               const isSelected = node.stage === selectedStage;
               const leftPct = (node.x / WORLD_WIDTH) * 100;
@@ -298,47 +315,43 @@ export function ChapterMapScreen({
                   onClick={() => handlePickStage(node)}
                   aria-label={`Màn ${node.stage}${node.isBoss ? ' (Trùm)' : ''}`}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  className={`group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center transition-transform duration-150 hover:z-20 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  className={`group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center transition-transform duration-100 hover:z-20 hover:-translate-y-[56%] active:translate-y-[-46%] ${
                     isSelected ? 'z-20 scale-115' : 'z-10'
                   }`}
                 >
+                  {node.isBoss ? (
+                    <PixelCrown
+                      className="mb-[1px] h-3 w-3.5 sm:h-3.5 sm:w-4"
+                      color="#f5cc58"
+                    />
+                  ) : null}
+
                   <div
-                    className={`relative flex h-7 w-7 items-center justify-center rounded-full border-2 font-mono text-[11px] font-extrabold shadow-[0_2px_4px_rgba(15,23,42,0.45)] sm:h-8 sm:w-8 sm:text-xs ${
+                    className={`relative flex h-7 w-7 items-center justify-center border-2 text-xs tabular-nums sm:h-8 sm:w-8 sm:text-sm ${
                       isSelected
-                        ? 'border-white text-white ring-2 ring-amber-300'
+                        ? 'border-[#251b18] bg-[#e8b84a] text-[#251b18]'
                         : node.isBoss
-                          ? 'border-amber-200 text-amber-100'
-                          : 'border-[#e8dec0] text-[#2c2519]'
+                          ? 'border-[#251b18] bg-[#b83f37] text-[#fff7e2]'
+                          : 'border-[#251b18] bg-[#ede2c4] text-[#251b18]'
                     }`}
                     style={{
-                      backgroundColor: isSelected
-                        ? '#1f5e9c'
+                      boxShadow: isSelected
+                        ? 'inset 2px 2px 0 #fff4bd, inset -2px -2px 0 #9e6c1a, 0 0 0 2px #fff7e2, 0 3px 0 #251b18'
                         : node.isBoss
-                          ? '#8c3b34'
-                          : '#f7efd8',
+                          ? 'inset 2px 2px 0 #e06a60, inset -2px -2px 0 #701f1b, 0 3px 0 #251b18'
+                          : 'inset 2px 2px 0 #fff8e8, inset -2px -2px 0 #c4b390, 0 3px 0 #251b18',
                     }}
                   >
-                    {node.isBoss ? (
-                      <Crown
-                        className="absolute -top-2.5 h-3 w-3 fill-amber-300 text-amber-700"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    <span className="tabular-nums">{node.stage}</span>
+                    <span>{node.stage}</span>
                   </div>
 
-                  {/* Minimal subtle 3-star indicator */}
-                  <div className="mt-0.5 flex items-center gap-[1px]">
+                  {/* Mini 3-star pixel row */}
+                  <div className="mt-[2px] flex items-center gap-[1px]">
                     {[1, 2, 3].map((idx) => (
-                      <Star
+                      <PixelStar
                         key={idx}
-                        aria-hidden="true"
-                        className={`h-2 w-2 sm:h-2.5 sm:w-2.5 ${
-                          idx <= node.starsEarned
-                            ? 'fill-amber-300 text-amber-600'
-                            : 'fill-slate-900 text-white'
-                        }`}
-                        style={{ opacity: idx <= node.starsEarned ? 1 : 0.6 }}
+                        filled={idx <= node.starsEarned}
+                        className="h-2.5 w-2.5"
                       />
                     ))}
                   </div>
@@ -349,36 +362,33 @@ export function ChapterMapScreen({
         </div>
       </div>
 
-      {/* ONE Single Sleek Bottom Dock: Selected Stage Info + Play + Calm 1..50 Strip */}
-      <footer
-        className="relative z-30 flex h-[44px] shrink-0 items-center gap-2 border-t border-white/25 px-2.5 sm:h-[50px] sm:gap-3 sm:px-4"
-        style={{ backgroundColor: 'rgba(18, 36, 52, 0.96)' }}
-      >
-        <div className="flex shrink-0 items-center gap-2 pr-2 sm:border-r sm:border-white/20 sm:pr-3">
-          <div className="flex items-center gap-1.5 text-[11px] text-white sm:text-xs">
-            <span className="font-extrabold text-amber-300 whitespace-nowrap">
+      {/* Cohesive Medieval Pixel Bottom Dock */}
+      <footer className="relative z-30 flex h-[50px] shrink-0 items-center gap-2 border-t-3 border-[#251b18] bg-[#332723] px-2.5 sm:h-[56px] sm:gap-3 sm:px-4">
+        <div className="flex shrink-0 items-center gap-2 border-r-2 border-[#59463f] pr-2 sm:pr-3">
+          <div className="flex items-center gap-1.5 text-xs text-[#fff7e2] sm:text-sm">
+            <span className="whitespace-nowrap text-[#f5cc58]">
               Màn {currentStage.stage}
             </span>
-            <span className="hidden text-white/60 md:inline">·</span>
-            <span className="hidden font-medium text-white md:inline whitespace-nowrap">
+            <span className="hidden text-[#b3a090] md:inline">·</span>
+            <span className="hidden whitespace-nowrap text-[#e6dac0] md:inline">
               {currentStage.difficulty}
             </span>
           </div>
 
-          <AiPlateButton
-            variant="green"
+          <button
+            type="button"
             onClick={() => {
               playHudClickSound(true, 'shield');
               onOpenStagePreview(currentStage.stage);
             }}
-            className="min-h-[30px] px-3 text-[11px] sm:min-h-[34px] sm:px-4 sm:text-xs"
+            className="pixel-btn-green inline-flex h-[32px] cursor-pointer items-center gap-1.5 px-3 text-xs sm:h-[36px] sm:px-4 sm:text-sm"
           >
-            <Play className="h-3 w-3 fill-white" aria-hidden="true" />
-            <span>Vào màn</span>
-          </AiPlateButton>
+            <PixelPlay className="h-3 w-3" color="#fff7e2" />
+            <span className="whitespace-nowrap">Vào màn</span>
+          </button>
         </div>
 
-        {/* Calm Muted 1 -> 50 Quick-Jump Ribbon */}
+        {/* Crisp Square Pixel 1..50 Quick-Jump Ribbon */}
         <div
           ref={stripRef}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
@@ -392,18 +402,13 @@ export function ChapterMapScreen({
                 type="button"
                 data-jump-stage={node.stage}
                 onClick={() => handlePickStage(node)}
-                className={`flex h-6 min-w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md border px-1 font-mono text-[10.5px] font-bold tabular-nums transition-colors sm:h-7 sm:min-w-[28px] sm:text-[11px] ${
+                className={`flex h-7 min-w-[28px] shrink-0 cursor-pointer items-center justify-center border-2 px-1 text-xs tabular-nums ${
                   active
-                    ? 'border-white bg-[#1f5e9c] text-white'
+                    ? 'border-[#fff7e2] bg-[#e8b84a] text-[#251b18]'
                     : node.isBoss
-                      ? 'border-amber-300/80 bg-[#7a3530] text-amber-100 hover:bg-[#91403a]'
-                      : 'border-white/20 text-white/90 hover:brightness-125'
+                      ? 'border-[#251b18] bg-[#b83f37] text-[#fff7e2] hover:bg-[#cf4c44]'
+                      : 'border-[#251b18] bg-[#59463f] text-[#f5ebd6] hover:bg-[#6e584f]'
                 }`}
-                style={
-                  active || node.isBoss
-                    ? undefined
-                    : { backgroundColor: 'rgba(255, 255, 255, 0.12)' }
-                }
               >
                 {node.stage}
               </button>

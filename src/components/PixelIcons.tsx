@@ -202,3 +202,105 @@ export function PixelClose({ className = 'h-3.5 w-3.5', color = '#251b18' }: Ico
     </svg>
   );
 }
+
+export function PixelCoin({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="2" y="0" width="5" height="9" fill="#251b18" />
+      <rect x="0" y="2" width="9" height="5" fill="#251b18" />
+      <rect x="1" y="1" width="7" height="7" fill="#251b18" />
+      <rect x="2" y="1" width="5" height="7" fill="#d99a26" />
+      <rect x="1" y="2" width="7" height="5" fill="#d99a26" />
+      <rect x="2" y="2" width="5" height="5" fill="#f5cc58" />
+      <rect x="3" y="2" width="2" height="1" fill="#fff4bd" />
+      <rect x="4" y="3" width="1" height="3" fill="#b87b16" />
+    </svg>
+  );
+}
+
+export function PixelStar({
+  className = 'h-3 w-3',
+  filled = true,
+  color = '#f0b848',
+  emptyColor = '#524946',
+}: {
+  className?: string;
+  filled?: boolean;
+  color?: string;
+  emptyColor?: string;
+}) {
+  const fill = filled ? color : emptyColor;
+  const hi = filled ? '#fff3b0' : '#736a66';
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="0" width="3" height="2" fill="#251b18" />
+      <rect x="0" y="2" width="9" height="3" fill="#251b18" />
+      <rect x="1" y="5" width="7" height="3" fill="#251b18" />
+      <rect x="1" y="7" width="3" height="2" fill="#251b18" />
+      <rect x="5" y="7" width="3" height="2" fill="#251b18" />
+      <rect x="4" y="1" width="1" height="2" fill={fill} />
+      <rect x="1" y="3" width="7" height="1" fill={fill} />
+      <rect x="2" y="4" width="5" height="2" fill={fill} />
+      <rect x="2" y="6" width="2" height="2" fill={fill} />
+      <rect x="5" y="6" width="2" height="2" fill={fill} />
+      <rect x="4" y="2" width="1" height="2" fill={hi} />
+    </svg>
+  );
+}
+
+export function PixelShield({ className = 'h-3.5 w-3.5', color = '#d6e3f0' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 10" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="1" y="0" width="7" height="2" fill="#251b18" />
+      <rect x="0" y="1" width="9" height="5" fill="#251b18" />
+      <rect x="1" y="6" width="7" height="2" fill="#251b18" />
+      <rect x="2" y="8" width="5" height="1" fill="#251b18" />
+      <rect x="3" y="9" width="3" height="1" fill="#251b18" />
+      <rect x="1" y="1" width="7" height="5" fill={color} />
+      <rect x="2" y="6" width="5" height="1" fill={color} />
+      <rect x="3" y="7" width="3" height="1" fill={color} />
+      <rect x="4" y="8" width="1" height="1" fill={color} />
+      <rect x="2" y="2" width="2" height="2" fill="#ffffff" opacity="0.6" />
+    </svg>
+  );
+}
+
+export function PixelArrowUp({ className = 'h-3.5 w-3.5', color = '#fff7e2' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="4" y="0" width="1" height="1" fill={color} />
+      <rect x="3" y="1" width="3" height="1" fill={color} />
+      <rect x="2" y="2" width="5" height="1" fill={color} />
+      <rect x="1" y="3" width="7" height="1" fill={color} />
+      <rect x="3" y="4" width="3" height="5" fill={color} />
+    </svg>
+  );
+}
+
+export function PixelTrash({ className = 'h-3.5 w-3.5', color = '#fff7e2' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="0" width="3" height="1" fill={color} />
+      <rect x="1" y="1" width="7" height="1" fill={color} />
+      <rect x="2" y="3" width="5" height="5" fill={color} />
+      <rect x="3" y="4" width="1" height="3" fill="#251b18" opacity="0.55" />
+      <rect x="5" y="4" width="1" height="3" fill="#251b18" opacity="0.55" />
+      <rect x="2" y="8" width="5" height="1" fill={color} />
+    </svg>
+  );
+}
+
+export function PixelTower({ className = 'h-3.5 w-3.5', color = '#251b18' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 10" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="1" y="0" width="2" height="2" fill={color} />
+      <rect x="4" y="0" width="1" height="2" fill={color} />
+      <rect x="6" y="0" width="2" height="2" fill={color} />
+      <rect x="1" y="2" width="7" height="2" fill={color} />
+      <rect x="2" y="4" width="5" height="5" fill={color} />
+      <rect x="4" y="6" width="1" height="2" fill="#f0b848" />
+      <rect x="1" y="9" width="7" height="1" fill={color} />
+    </svg>
+  );
+}
+

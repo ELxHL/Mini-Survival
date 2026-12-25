@@ -1,5 +1,6 @@
 import { getArcherSpreadAngles } from '../game/roadMotion';
 import { evalBowStringVibration } from '../game/geoArcherEngine';
+import { PIXEL_TOWER_FRAMES, resolveTowerAnimFrame } from '../game/pixelTowers';
 import type { TowerRarityId, TowerTypeId } from '../game/towerData';
 
 export interface SimpleSvgTowerProps {
@@ -333,6 +334,38 @@ export function SimpleSvgTower({
   const draw = Math.max(0, Math.min(1, drawProgress));
   const clampedAim = Math.max(-32, Math.min(32, aimAngleDeg));
   const isLegend = rarity === 'legendary';
+
+  const clampMuzzle = Math.max(0, Math.min(1, muzzleFlash));
+  const usePixelCommon = !customTowerHref && !customHeroHref;
+
+  if (usePixelCommon) {
+    const entry = PIXEL_TOWER_FRAMES[typeId];
+    const isFiringFrame = clampMuzzle > 0.14 || recoilOffset > 2.2;
+    const frameIdx = resolveTowerAnimFrame(elapsed, isFiringFrame, draw, 2);
+    const frameHref = entry.frames[frameIdx];
+
+    return (
+      <g transform={`scale(${scale.toFixed(4)})`}>
+        <RarityGroundEffects mat={mat} elapsed={elapsed} rarity={rarity} upgradePulse={upgradePulse} />
+
+        {/* Strictly aligned 24x28 Common pixel-art tower sprite (locked base footing y=46) */}
+        <g transform={`translate(0, ${(upgradePulse > 0.1 ? -upgradePulse * 4 : 0).toFixed(2)}) scale(${facing}, 1)`}>
+          <image
+            href={frameHref}
+            x="-48"
+            y="-66"
+            width="96"
+            height="112"
+            preserveAspectRatio="xMidYMax meet"
+            style={{ imageRendering: 'pixelated' }}
+          />
+        </g>
+
+        <TowerStarBadge level={level} trim={mat.trim} />
+        <RaritySparkles mat={mat} elapsed={elapsed} rarity={rarity} />
+      </g>
+    );
+  }
 
   if (customTowerHref) {
     const towerIsPixelPng = customTowerHref.startsWith('data:image/png');
