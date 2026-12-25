@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -6,9 +6,7 @@ import {
   Compass,
   Crown,
   Heart,
-  Paintbrush,
   Pause,
-  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -17,22 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../game/assetManifest';
-import {
-  buildBlankCustomStage,
-  buildModularDataFromCustom,
-  generateStagesExportHtml,
-  getCustomStage,
-  listCustomStageNumbers,
-  loadAllCustomStages,
-  saveCustomStage,
-  seedCustomFromExistingStage,
-  type CustomStageData,
-} from '../game/customStageStore';
-import {
-  CAMPAIGN_CHAPTERS,
-  getEnhancedCampaignStage,
-} from '../game/campaignEnhancer';
-import { invalidateBakedStageCache } from '../game/modularMapBaker';
+import { CAMPAIGN_CHAPTERS } from '../game/campaignEnhancer';
 import {
   BOSS_STAGES,
   REAL_STAGES,
@@ -69,17 +52,8 @@ import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
 import { SimpleSvgTower } from './SimpleSvgTowers';
 import {
   getActiveGameSpriteMap,
-  listDrawnSpriteProjects,
   resolveAnimatedFrameIndex,
 } from '../game/spriteStudioStore';
-import {
-  ExportDoneModal,
-  StageEditorSvgGuides,
-  StageEditorToolDock,
-  StageEditorTopBar,
-  type StageEditorState,
-} from './StageEditorOverlay';
-import { SpriteDrawStudio } from './SpriteDrawStudio';
 
 interface SvgTrioShowcaseProps {
   onOpenLegacyMap: () => void;
@@ -96,42 +70,6 @@ const ENEMY_SIZE: Record<TrioEnemy['colorKey'], { w: number; h: number; hpY: num
   violet: { w: 58, h: 58, hpY: -64 },
 };
 
-const EXPORT_FILE_NAME = 'thiet-ke-man-choi.html';
-
-function cloneDraft(data: CustomStageData): CustomStageData {
-  return {
-    ...data,
-    lowerCtrl: data.lowerCtrl.map((p) => ({ ...p })),
-    upperCtrl: data.upperCtrl.map((p) => ({ ...p })),
-    streamCtrl: data.streamCtrl.map((p) => ({ ...p })),
-    towerSlots: [
-      { ...data.towerSlots[0] },
-      { ...data.towerSlots[1] },
-      { ...data.towerSlots[2] },
-    ],
-    props: data.props.map((p) => ({ ...p })),
-  };
-}
-
-function triggerHtmlDownload(html: string, fileName: string): void {
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
-}
-
-function loadDraftForStage(stage: number): CustomStageData {
-  const existing = getCustomStage(stage) ?? getEnhancedCampaignStage(stage);
-  if (existing) return cloneDraft(existing);
-  return buildBlankCustomStage(stage, 'meadow');
-}
-
 export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const simRef = useRef<TrioSimState>(createTrioSimState());
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -144,30 +82,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const [soundOn, setSoundOn] = useState<boolean>(true);
   const [stageMenuOpen, setStageMenuOpen] = useState<boolean>(false);
 
-  // Stage Editor state
-  const [editing, setEditing] = useState<boolean>(false);
-  const [draft, setDraft] = useState<CustomStageData | null>(null);
-  const [dirty, setDirty] = useState<boolean>(false);
-  const [savedStages, setSavedStages] = useState<number[]>(() => listCustomStageNumbers());
-  const [customRev, setCustomRev] = useState<number>(0);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [exportModal, setExportModal] = useState<{ html: string; stageNumbers: number[] } | null>(null);
-  const [spriteStudioOpen, setSpriteStudioOpen] = useState<boolean>(false);
-  const [spriteRev, setSpriteRev] = useState<number>(0);
-  const [editor, setEditor] = useState<StageEditorState>({
-    tool: 'ground',
-    lane: 'lower',
-    towerIdx: 0,
-    propId: 'treeOak',
-    propScale: 1,
-    propFlip: false,
-  });
-
   const cfgRef = useRef({ speed, soundOn });
   cfgRef.current = { speed, soundOn };
 
   useEffect(() => {
-    if (paused || editing || spriteStudioOpen) return;
+    if (paused) return;
     let rafId = 0;
     let lastTime = performance.now();
 
@@ -185,28 +104,21 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [paused, editing, spriteStudioOpen]);
+  }, [paused]);
 
   useEffect(() => {
-    if (!savedNotice) return;
-    const id = window.setTimeout(() => setSavedNotice(null), 2200);
-    return () => window.clearTimeout(id);
-  }, [savedNotice]);
-
-  useEffect(() => {
-    if (!stageMenuOpen && !exportModal) return;
+    if (!stageMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setStageMenuOpen(false);
-        setExportModal(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stageMenuOpen, exportModal]);
+  }, [stageMenuOpen]);
 
   const sim = simRef.current;
-  const layout = useMemo(() => getResolvedMapLayout(sim.stage), [sim.stage, customRev]);
+  const layout = useMemo(() => getResolvedMapLayout(sim.stage), [sim.stage]);
   const activeTower = sim.towers[selectedIdx];
   const activeSlot = sim.activeSlots[selectedIdx];
   const activeDef = TOWER_DEFS[activeTower.typeId];
@@ -214,32 +126,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const activeStats = getTowerStatsAtLevel(activeTower.typeId, activeTower.level, activeTower.rarity);
   const activeRange = getTrioTowerRange(activeTower.typeId, activeTower.level, activeTower.rarity);
   const isBossStage = layout.stageCfg.isBoss;
-  const activeGameSprites = useMemo(() => getActiveGameSpriteMap(), [spriteRev]);
-  const drawnSpriteCount = useMemo(() => listDrawnSpriteProjects().length, [spriteRev]);
+  const activeGameSprites = useMemo(() => getActiveGameSpriteMap(), []);
 
-  const previewModular = useMemo(
-    () => (editing && draft ? buildModularDataFromCustom(draft) : null),
-    [editing, draft],
-  );
-
-  const draftBakeKey = useMemo(() => {
-    if (!draft) return undefined;
-    return [
-      'ed',
-      draft.stage,
-      draft.biomeId,
-      draft.roadKind,
-      draft.streamKind,
-      draft.lowerCtrl.map((p) => `${p.x},${p.y}`).join(';'),
-      draft.upperCtrl.map((p) => `${p.x},${p.y}`).join(';'),
-      draft.streamCtrl.map((p) => `${p.x},${p.y}`).join(';'),
-      draft.towerSlots.map((t) => `${t.x},${t.y}`).join(';'),
-    ].join('|');
-  }, [draft]);
-
-  const activeModular = editing ? previewModular : (layout.modular ?? null);
+  const activeModular = layout.modular ?? null;
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
-  const activeBakeKey = editing ? draftBakeKey : (layout.isCustom ? `saved-${customRev}` : 'zones-v4');
+  const activeBakeKey = layout.isCustom ? 'pixel-saved' : 'pixel-v1';
 
   const handleSwitchStage = (targetStage: number) => {
     const next = Math.max(1, Math.min(REAL_TOTAL_STAGES, targetStage));
@@ -249,162 +140,10 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
     setTick((t) => t + 1);
   };
 
-  const handleOpenEditor = () => {
-    const initial = loadDraftForStage(sim.stage);
-    setDraft(initial);
-    setDirty(false);
-    setSavedNotice(null);
-    setStageMenuOpen(false);
-    setEditing(true);
+  const handleCanvasClick = () => {
+    spawnTrioEnemy(simRef.current);
     playHudClickSound(soundOn, 'soft');
-  };
-
-  const handleExitEditor = () => {
-    const targetStage = draft?.stage ?? sim.stage;
-    invalidateBakedStageCache(targetStage);
-    setEditing(false);
-    setDraft(null);
-    setDirty(false);
-    switchTrioStage(simRef.current, targetStage);
     setTick((t) => t + 1);
-    playHudClickSound(soundOn, 'soft');
-  };
-
-  const handleEditorSwitchStage = (nextStage: number) => {
-    const clamped = Math.max(1, Math.min(REAL_TOTAL_STAGES, nextStage));
-    setDraft(loadDraftForStage(clamped));
-    setDirty(false);
-    setSavedNotice(null);
-    switchTrioStage(simRef.current, clamped);
-    playHudClickSound(soundOn, 'soft');
-  };
-
-  const handleChangeDraft = (updater: (prev: CustomStageData) => CustomStageData) => {
-    setDraft((prev) => (prev ? updater(prev) : prev));
-    setDirty(true);
-  };
-
-  const handleSaveDraft = () => {
-    if (!draft) return;
-    saveCustomStage(draft);
-    invalidateBakedStageCache(draft.stage);
-    setSavedStages(listCustomStageNumbers());
-    setCustomRev((r) => r + 1);
-    setDirty(false);
-    setSavedNotice(`Đã lưu Màn ${draft.stage}`);
-    playGeoBowSound(soundOn, 'upgrade');
-  };
-
-  const handleClearBlank = () => {
-    if (!draft) return;
-    setDraft(buildBlankCustomStage(draft.stage, draft.biomeId));
-    setDirty(true);
-    playHudClickSound(soundOn, 'soft');
-  };
-
-  const handleSeedExisting = () => {
-    if (!draft) return;
-    setDraft(seedCustomFromExistingStage(draft.stage));
-    setDirty(true);
-    playHudClickSound(soundOn, 'shield');
-  };
-
-  const handleExportDone = () => {
-    if (draft && dirty) {
-      saveCustomStage(draft);
-      invalidateBakedStageCache(draft.stage);
-      setCustomRev((r) => r + 1);
-      setDirty(false);
-    }
-    const allMap = loadAllCustomStages();
-    const list = Object.values(allMap).sort((a, b) => a.stage - b.stage);
-    const nums = list.map((s) => s.stage);
-    setSavedStages(nums);
-    const html = generateStagesExportHtml(list);
-    if (list.length > 0) {
-      triggerHtmlDownload(html, EXPORT_FILE_NAME);
-    }
-    setExportModal({ html, stageNumbers: nums });
-    playGeoBowSound(soundOn, 'upgrade');
-  };
-
-  const handleRemoveProp = (uid: string) => {
-    handleChangeDraft((prev) => ({
-      ...prev,
-      props: prev.props.filter((p) => p.uid !== uid),
-    }));
-    playHudClickSound(soundOn, 'soft');
-  };
-
-  const handleCanvasClick = (e: MouseEvent<SVGSVGElement>) => {
-    if (!editing || !draft) {
-      spawnTrioEnemy(simRef.current);
-      playHudClickSound(soundOn, 'soft');
-      setTick((t) => t + 1);
-      return;
-    }
-
-    const svg = svgRef.current;
-    if (!svg) return;
-    const ctm = svg.getScreenCTM();
-    if (!ctm) return;
-    const pt = svg.createSVGPoint();
-    pt.x = e.clientX;
-    pt.y = e.clientY;
-    const local = pt.matrixTransform(ctm.inverse());
-    const rawX = Math.round(local.x);
-    const rawY = Math.round(local.y);
-
-    if (editor.tool === 'road') {
-      const x = Math.max(24, Math.min(TRIO_ARENA_W - 24, rawX));
-      const y = Math.max(36, Math.min(TRIO_ARENA_H - 36, rawY));
-      handleChangeDraft((prev) => ({
-        ...prev,
-        lowerCtrl: editor.lane === 'lower' ? [...prev.lowerCtrl, { x, y }] : prev.lowerCtrl,
-        upperCtrl: editor.lane === 'upper' ? [...prev.upperCtrl, { x, y }] : prev.upperCtrl,
-      }));
-      playHudClickSound(soundOn, 'soft');
-    } else if (editor.tool === 'stream') {
-      const x = Math.max(0, Math.min(TRIO_ARENA_W, rawX));
-      const y = rawY < 52 ? -32 : rawY > TRIO_ARENA_H - 52 ? TRIO_ARENA_H + 32 : rawY;
-      handleChangeDraft((prev) => ({
-        ...prev,
-        streamCtrl: [...prev.streamCtrl, { x, y }],
-      }));
-      playHudClickSound(soundOn, 'soft');
-    } else if (editor.tool === 'tower') {
-      const x = Math.max(64, Math.min(TRIO_ARENA_W - 64, rawX));
-      const y = Math.max(82, Math.min(TRIO_ARENA_H - 96, rawY));
-      handleChangeDraft((prev) => {
-        const nextSlots: [typeof prev.towerSlots[0], typeof prev.towerSlots[1], typeof prev.towerSlots[2]] = [
-          { ...prev.towerSlots[0] },
-          { ...prev.towerSlots[1] },
-          { ...prev.towerSlots[2] },
-        ];
-        nextSlots[editor.towerIdx] = { x, y };
-        return { ...prev, towerSlots: nextSlots };
-      });
-      playGeoBowSound(soundOn, 'build');
-    } else if (editor.tool === 'prop') {
-      const x = Math.max(24, Math.min(TRIO_ARENA_W - 24, rawX));
-      const y = Math.max(40, Math.min(TRIO_ARENA_H - 20, rawY));
-      const uid = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-      handleChangeDraft((prev) => ({
-        ...prev,
-        props: [
-          ...prev.props,
-          {
-            uid,
-            id: editor.propId,
-            x,
-            y,
-            scale: editor.propScale,
-            flipX: editor.propFlip,
-          },
-        ],
-      }));
-      playHudClickSound(soundOn, 'soft');
-    }
   };
 
   const handleSetLevel = (lv: 1 | 2 | 3) => {
@@ -439,28 +178,23 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
     laneForAngle.length >= 2
       ? (Math.atan2(laneForAngle[1].y - laneForAngle[0].y, laneForAngle[1].x - laneForAngle[0].x) * 180) / Math.PI
       : 0;
-  const savedSet = useMemo(() => new Set(savedStages), [savedStages]);
 
   return (
     <main
       className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden text-[#2a221d] select-none transition-colors duration-300"
       style={{ backgroundColor: activeBackdrop }}
     >
-      {/* Full-bleed Unified Playable Stage & Live Visual Stage Editor Canvas */}
-      <div
-        className={`relative flex flex-1 items-center justify-center overflow-hidden ${
-          editing ? 'pt-[54px] pb-[106px]' : '[@media(max-height:460px)]:pt-[4px] [@media(max-height:460px)]:pb-[68px]'
-        }`}
-      >
+      {/* Full-bleed Unified Playable Stage Canvas */}
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden [@media(max-height:460px)]:pt-[4px] [@media(max-height:460px)]:pb-[68px]">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${TRIO_ARENA_W} ${TRIO_ARENA_H}`}
           preserveAspectRatio="xMidYMid meet"
           onClick={handleCanvasClick}
           data-testid="stage-canvas"
-          className={`h-full w-full ${editing && editor.tool !== 'ground' ? 'cursor-crosshair' : 'cursor-pointer'}`}
+          className="h-full w-full cursor-pointer"
           role="img"
-          aria-label={`Màn ${editing && draft ? draft.stage : sim.stage}/${REAL_TOTAL_STAGES}: ${activeModular ? activeModular.biome.label : layout.stageCfg.name}`}
+          aria-label={`Màn ${sim.stage}/${REAL_TOTAL_STAGES}: ${activeModular ? activeModular.biome.label : layout.stageCfg.name}`}
         >
           {/* Modular unique AI-textured map for regular/custom stages, dedicated painted AI Boss arena for 20/35/50 */}
           {activeModular ? (
@@ -476,8 +210,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             />
           )}
 
-          {/* Subtle range circle around currently selected tower (hidden while editing) */}
-          {!editing && showRange ? (
+          {/* Subtle range circle around currently selected tower */}
+          {showRange ? (
             <circle
               cx={activeSlot.x}
               cy={activeSlot.y + 18}
@@ -489,7 +223,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             />
           ) : null}
 
-          {/* Clean Start Marker & Waving Goal Flag (replaces heavy monster spawn gate & castle) */}
+          {/* Clean Start Marker & Waving Goal Flag */}
           {hasVisiblePath ? (
             <>
               <StartMarkerDot x={startPt.x} y={startPt.y} angleDeg={startAngleDeg} />
@@ -497,13 +231,13 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 x={endPt.x}
                 y={endPt.y}
                 elapsed={sim.elapsed}
-                hitFlash={editing ? 0 : sim.castleFlash}
+                hitFlash={sim.castleFlash}
               />
             </>
           ) : null}
 
           {/* Clean stone tower pads seated inside clearings (skipped on maps with built-in mounds) */}
-          {!editing && !layout.map.hidePads
+          {!layout.map.hidePads
             ? sim.activeSlots.map((slot) => (
                 <image
                   key={`pad-${slot.typeId}`}
@@ -518,20 +252,18 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               ))
             : null}
 
-          {/* Crisp selection ring framing selected tower pad (normal play mode) */}
-          {!editing ? (
-            <ellipse
-              cx={activeSlot.x}
-              cy={activeSlot.y + 43}
-              rx="57"
-              ry="22"
-              fill="none"
-              stroke={activeTower.rarity === 'common' ? '#fffdf5' : activeRar.color}
-              strokeWidth="3"
-              strokeDasharray="10 6"
-              opacity="0.94"
-            />
-          ) : null}
+          {/* Crisp selection ring framing selected tower pad */}
+          <ellipse
+            cx={activeSlot.x}
+            cy={activeSlot.y + 43}
+            rx="57"
+            ry="22"
+            fill="none"
+            stroke={activeTower.rarity === 'common' ? '#fffdf5' : activeRar.color}
+            strokeWidth="3"
+            strokeDasharray="10 6"
+            opacity="0.94"
+          />
 
           {/* True depth sorting: enemies north of tower bases render BEHIND towers */}
           {(() => {
@@ -601,7 +333,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                       width={sz.w}
                       height={sz.h}
                       preserveAspectRatio="xMidYMax meet"
-                      style={isFlashing ? { filter: 'brightness(2.5) saturate(0.2)' } : undefined}
+                      style={
+                        isFlashing
+                          ? { imageRendering: 'pixelated', filter: 'brightness(2.5) saturate(0.2)' }
+                          : { imageRendering: 'pixelated' }
+                      }
                     />
                     {e.isBoss ? (
                       <g transform={`translate(0, ${(-sz.h + 6).toFixed(1)})`}>
@@ -666,9 +402,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               ? activeModular.props.filter((p) => !p.isGroundDetail)
               : [];
             const propShadow = activeModular?.biome.shadowRgba ?? 'rgba(22, 26, 16, 0.34)';
-            const liveTowers = editing && draft
-              ? draft.towerSlots
-              : sim.activeSlots;
+            const liveTowers = sim.activeSlots;
 
             return (
               <>
@@ -683,9 +417,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     />
                   ))}
 
-                {!editing ? sorted.filter((e) => e.y < splitY).map(renderEnemy) : null}
+                {sorted.filter((e) => e.y < splitY).map(renderEnemy)}
 
-                {/* The 3 Hand-Drawn Simple Flat-Vector SVG Towers (Archer, Bomb, Mage) */}
+                {/* The 3 Pixel-Art Towers & Heroes (Archer, Bomb, Mage) */}
                 {sim.towers.map((tower, idx) => {
                   const slot = liveTowers[idx];
                   const cosAim = Math.cos(tower.aimAngle);
@@ -719,10 +453,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     <g
                       key={tower.typeId}
                       transform={`translate(${slot.x}, ${slot.y})`}
-                      className={editing ? 'pointer-events-none' : 'cursor-pointer'}
-                      opacity={editing ? '0.88' : '1'}
+                      className="cursor-pointer"
                       onClick={(e) => {
-                        if (editing) return;
                         e.stopPropagation();
                         setSelectedIdx(idx);
                         playHudClickSound(soundOn, 'soft');
@@ -761,7 +493,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                   );
                 })}
 
-                {!editing ? sorted.filter((e) => e.y >= splitY).map(renderEnemy) : null}
+                {sorted.filter((e) => e.y >= splitY).map(renderEnemy)}
 
                 {uprightProps
                   .filter((p) => p.y >= splitY)
@@ -777,9 +509,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             );
           })()}
 
-          {/* Combat VFX hidden in Stage Editor mode so the canvas stays clean */}
-          {!editing ? (
-            <>
+          {/* Combat VFX */}
               {/* Defeated Enemies tumbling upward & fading out dramatically */}
               {sim.dyingEnemies.map((d) => {
                 const baseSz = ENEMY_SIZE[d.colorKey];
@@ -804,31 +534,28 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                       width={sz.w}
                       height={sz.h}
                       preserveAspectRatio="xMidYMax meet"
-                      style={t < 0.25 ? { filter: 'brightness(2.8) saturate(0.15)' } : undefined}
+                      style={
+                        t < 0.25
+                          ? { imageRendering: 'pixelated', filter: 'brightness(2.8) saturate(0.15)' }
+                          : { imageRendering: 'pixelated' }
+                      }
                     />
                   </g>
                 );
               })}
 
-              {/* Projectiles: Arrows, Arcing Bombs & Glowing Magic Bolts */}
+              {/* Projectiles: Crisp Pixel-Art Arrows, Bombs & Magic Bolts */}
               {sim.projectiles.map((p) => {
                 if (p.kind === 'arrow') {
                   const deg = (p.angle * 180) / Math.PI;
                   const isLeg = p.rarity === 'legendary';
                   return (
-                    <g key={p.id} transform={`translate(${p.x}, ${p.y}) rotate(${deg.toFixed(1)})`}>
-                      <line
-                        x1="-20"
-                        y1="0"
-                        x2="-4"
-                        y2="0"
-                        stroke={isLeg ? 'rgba(254, 240, 138, 0.9)' : 'rgba(255,255,255,0.62)'}
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                      />
-                      <line x1="-10" y1="0" x2="7" y2="0" stroke={isLeg ? '#f59e0b' : '#5e3a1f'} strokeWidth="2.5" strokeLinecap="round" />
-                      <polygon points="13.5,0 5.5,-3.6 5.5,3.6" fill={isLeg ? '#fef08a' : '#f8fafc'} stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-                      <polygon points="-8,0 -13.5,-3 -11,0 -13.5,3" fill={isLeg ? '#f59e0b' : '#dc4c46'} />
+                    <g key={p.id} transform={`translate(${p.x}, ${p.y}) rotate(${deg.toFixed(1)})`} shapeRendering="crispEdges">
+                      <rect x="-16" y="-1.5" width="12" height="3" fill={isLeg ? 'rgba(254, 240, 138, 0.7)' : 'rgba(245, 239, 228, 0.55)'} />
+                      <rect x="-10" y="-2" width="18" height="4" fill={isLeg ? '#c9973e' : '#5c3c24'} stroke={INK} strokeWidth="1" />
+                      <rect x="6" y="-4" width="4" height="8" fill={isLeg ? '#fff3b0' : '#d9ccb2'} />
+                      <rect x="10" y="-2" width="4" height="4" fill={isLeg ? '#fff3b0' : '#f5efe6'} />
+                      <rect x="-12" y="-4" width="4" height="8" fill={isLeg ? '#e8c448' : '#769a50'} />
                     </g>
                   );
                 }
@@ -836,23 +563,25 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 if (p.kind === 'bomb') {
                   const isLeg = p.rarity === 'legendary';
                   return (
-                    <g key={p.id} transform={`translate(${p.x}, ${p.y})`}>
-                      <circle cx="0" cy="0" r="8.5" fill={isLeg ? '#e5a92f' : '#2f3640'} stroke={INK} strokeWidth="2.4" />
-                      <circle cx="-2.5" cy="-2.5" r="2.4" fill={isLeg ? '#fef08a' : '#7f8c8d'} />
-                      <line x1="2" y1="-8" x2="6" y2="-13" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
-                      <circle cx="6.5" cy="-13.5" r="3" fill="#fb923c" />
-                      <circle cx="6.5" cy="-13.5" r="1.4" fill="#fef08a" />
+                    <g key={p.id} transform={`translate(${p.x}, ${p.y})`} shapeRendering="crispEdges">
+                      <rect x="-9" y="-7" width="18" height="14" fill={INK} />
+                      <rect x="-7" y="-9" width="14" height="18" fill={INK} />
+                      <rect x="-7" y="-7" width="14" height="14" fill={isLeg ? '#c9973e' : '#434c54'} />
+                      <rect x="-5" y="-5" width="4" height="4" fill={isLeg ? '#fff3b0' : '#9daab3'} />
+                      <rect x="2" y="-13" width="3" height="5" fill="#d9ccb2" />
+                      <rect x="3" y="-16" width="5" height="5" fill="#f0b848" />
+                      <rect x="4" y="-15" width="3" height="3" fill="#fff3b0" />
                     </g>
                   );
                 }
 
-                const orbOuter = p.rarity === 'legendary' ? '#f59e0b' : p.rarity === 'epic' ? '#a855f7' : '#38bdf8';
-                const orbCore = p.rarity === 'legendary' ? '#fffbeb' : '#e0f2fe';
+                const orbOuter = p.rarity === 'legendary' ? '#e8c448' : p.rarity === 'epic' ? '#86789e' : '#5cc4d8';
+                const orbCore = p.rarity === 'legendary' ? '#fff3b0' : '#d9f9ff';
                 return (
-                  <g key={p.id} transform={`translate(${p.x}, ${p.y})`}>
-                    <circle cx="0" cy="0" r="10.5" fill={orbOuter} opacity="0.45" />
-                    <circle cx="0" cy="0" r="6" fill={orbOuter} stroke={INK} strokeWidth="1.8" />
-                    <circle cx="-1.5" cy="-1.5" r="2.4" fill={orbCore} />
+                  <g key={p.id} transform={`translate(${p.x}, ${p.y})`} shapeRendering="crispEdges">
+                    <rect x="-9" y="-9" width="18" height="18" fill={orbOuter} opacity="0.35" />
+                    <rect x="-6" y="-6" width="12" height="12" fill={orbOuter} stroke={INK} strokeWidth="2" />
+                    <rect x="-3" y="-3" width="4" height="4" fill={orbCore} />
                   </g>
                 );
               })}
@@ -945,28 +674,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                   </text>
                 );
               })}
-            </>
-          ) : null}
-          {/* Interactive SVG editor guides (control dots, numbered tower slots, red erase rings) */}
-          {editing && draft ? (
-            <StageEditorSvgGuides
-              draft={draft}
-              editor={editor}
-              onRemoveProp={handleRemoveProp}
-            />
-          ) : null}
         </svg>
 
-        {/* Friendly blank-stage guidance banner */}
-        {editing && draft && draft.lowerCtrl.length === 0 && draft.props.length === 0 ? (
+        {!sim.hasPath ? (
           <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0]/92 px-3 py-1.5 text-center text-xs font-extrabold text-[#2a221d] shadow-[0_2px_0_#2a221d]">
-            Màn trống — chọn Nền, rồi vẽ Lối đi, Sông và thêm Cây/Đồ bên dưới
-          </div>
-        ) : null}
-
-        {!editing && !sim.hasPath ? (
-          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0]/92 px-3 py-1.5 text-center text-xs font-extrabold text-[#2a221d] shadow-[0_2px_0_#2a221d]">
-            Màn chưa có lối đi — bấm &quot;Sửa màn&quot; để tự thiết kế
+            Màn chưa có lối đi
           </div>
         ) : null}
 
@@ -977,22 +689,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         />
       </div>
 
-      {/* Top Bar: Stage Editor Toolbar OR Normal Play HUD */}
-      {editing && draft ? (
-        <StageEditorTopBar
-          stage={draft.stage}
-          savedCount={savedStages.length}
-          savedNotice={savedNotice}
-          dirty={dirty}
-          onExit={handleExitEditor}
-          onSwitchStage={handleEditorSwitchStage}
-          onClearBlank={handleClearBlank}
-          onSeedExisting={handleSeedExisting}
-          onSave={handleSaveDraft}
-          onExportDone={handleExportDone}
-        />
-      ) : (
-        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-2 py-1.5 sm:items-center sm:gap-2 sm:px-5 sm:py-2.5">
+      {/* Top Play HUD */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-2 py-1.5 sm:items-center sm:gap-2 sm:px-5 sm:py-2.5">
         <div className="pointer-events-auto flex flex-col leading-tight">
           <div className="flex items-baseline gap-2">
             <h1 className="whitespace-nowrap font-display text-base font-extrabold tracking-tight text-white drop-shadow-[0_1.5px_0_#2a221d] sm:text-xl">
@@ -1095,40 +793,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             </button>
           </div>
 
-          {/* Open Full-Color Sprite & Animation Drawing Studio */}
-          <button
-            type="button"
-            onClick={() => {
-              setStageMenuOpen(false);
-              setSpriteStudioOpen(true);
-              playHudClickSound(soundOn, 'soft');
-            }}
-            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border-2 border-[#2a221d] bg-[#6ee7b7] px-2.5 text-xs font-extrabold text-[#14532d] shadow-[0_2px_0_#2a221d] hover:brightness-105 whitespace-nowrap shrink-0 sm:px-3"
-          >
-            <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Vẽ ảnh</span>
-            {drawnSpriteCount > 0 ? (
-              <span className="rounded-md bg-[#14532d] px-1 py-0 text-[10px] font-black text-[#ecfdf5] tabular-nums">
-                {drawnSpriteCount}
-              </span>
-            ) : null}
-          </button>
-
-          {/* Open Easy Visual Stage Editor */}
-          <button
-            type="button"
-            onClick={handleOpenEditor}
-            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border-2 border-[#2a221d] bg-[#facc15] px-2.5 text-xs font-extrabold text-[#2a221d] shadow-[0_2px_0_#2a221d] hover:brightness-105 whitespace-nowrap shrink-0 sm:px-3"
-          >
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sửa màn</span>
-            {savedStages.length > 0 ? (
-              <span className="rounded-md bg-[#2a221d] px-1 py-0 text-[10px] font-black text-[#fef08a] tabular-nums">
-                {savedStages.length}
-              </span>
-            ) : null}
-          </button>
-
           <button
             type="button"
             onClick={() => setSoundOn((v) => !v)}
@@ -1151,7 +815,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           </button>
         </div>
       </header>
-      )}
 
       {/* 50-Stage Campaign Grid Picker Modal (highlighting BOSS 20, 35, 50) */}
       {stageMenuOpen ? (
@@ -1221,13 +884,12 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8">
                       {chapterStages.map((st) => {
                         const selected = st.stage === sim.stage;
-                        const edited = savedSet.has(st.stage);
                         return (
                           <button
                             key={st.stage}
                             type="button"
                             onClick={() => handleSwitchStage(st.stage)}
-                            aria-label={`Vào màn ${st.stage}: ${st.name}${edited ? ' (đã sửa)' : ''}`}
+                            aria-label={`Vào màn ${st.stage}: ${st.name}`}
                             className={`relative flex h-9 cursor-pointer flex-col items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums transition-colors ${
                               selected
                                 ? 'border-[#2a221d] bg-[#2a221d] text-[#fef08a] shadow-xs'
@@ -1236,12 +898,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                                   : 'border-[#d4c7b0] bg-[#f4ecde] text-[#2a221d] hover:border-[#2a221d] hover:bg-[#ede4d3]'
                             }`}
                           >
-                            {edited ? (
-                              <span
-                                className="absolute top-1 right-1 h-2 w-2 rounded-full border border-[#2a221d] bg-[#22c55e]"
-                                aria-hidden="true"
-                              />
-                            ) : null}
                             {st.isBoss ? (
                               <Crown className="h-2.5 w-2.5 leading-none text-[#b91c1c]" aria-hidden="true" />
                             ) : null}
@@ -1258,16 +914,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         </div>
       ) : null}
 
-      {/* Bottom Dock: Stage Editor 6-Tab Palette OR Normal Play Controls */}
-      {editing && draft ? (
-        <StageEditorToolDock
-          draft={draft}
-          editor={editor}
-          onChangeEditor={(patch) => setEditor((prev) => ({ ...prev, ...patch }))}
-          onChangeDraft={handleChangeDraft}
-        />
-      ) : (
-        <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center px-2 pb-1.5 sm:pb-2.5">
+      {/* Bottom Play Controls */}
+      <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center px-2 pb-1.5 sm:pb-2.5">
         <div className="pointer-events-auto flex max-w-[98vw] flex-col items-center gap-1 rounded-2xl border-2 border-[#2a221d] bg-[#fffaf0]/95 p-1 shadow-[0_3px_0_#2a221d] sm:p-1.5">
           <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
             <div role="group" aria-label="Chọn tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
@@ -1397,25 +1045,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
           </div>
         </div>
       </footer>
-      )}
-
-      {/* Confirmation modal after exporting edited stages HTML */}
-      {exportModal ? (
-        <ExportDoneModal
-          stageNumbers={exportModal.stageNumbers}
-          fileName={EXPORT_FILE_NAME}
-          onDownloadAgain={() => triggerHtmlDownload(exportModal.html, EXPORT_FILE_NAME)}
-          onClose={() => setExportModal(null)}
-        />
-      ) : null}
-
-      {/* Full-Color Character / Tower / Monster Drawing & Animation Studio */}
-      {spriteStudioOpen ? (
-        <SpriteDrawStudio
-          onClose={() => setSpriteStudioOpen(false)}
-          onSpritesChanged={() => setSpriteRev((r) => r + 1)}
-        />
-      ) : null}
     </main>
   );
 }

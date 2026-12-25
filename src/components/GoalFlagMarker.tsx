@@ -1,4 +1,4 @@
-const INK = '#2a221d';
+const INK = '#251b18';
 
 interface GoalFlagMarkerProps {
   x: number;
@@ -8,67 +8,77 @@ interface GoalFlagMarkerProps {
 }
 
 /**
- * Clean minimal waving Goal Flag replacing the old monster castle.
- * Enemies crossing past this flag subtract player HP and trigger a red shake/flash.
+ * Crisp medieval pixel-art waving Goal Flag replacing the old monster castle.
+ * Enemies crossing past this flag subtract player HP and trigger a flash/shake.
  */
 export function GoalFlagMarker({ x, y, elapsed, hitFlash }: GoalFlagMarkerProps) {
-  const wave = Math.sin(elapsed * 5.2) * 3.2;
-  const shakeX = hitFlash > 0.05 ? Math.sin(elapsed * 72) * hitFlash * 5 : 0;
+  const waveStep = Math.round(Math.sin(elapsed * 5.2) * 1.4) * 4;
+  const shakeX = hitFlash > 0.05 ? Math.round(Math.sin(elapsed * 72) * hitFlash * 2) * 2 : 0;
   const isFlashing = hitFlash > 0.2;
-  const flagFill = isFlashing ? '#fef08a' : '#ef4444';
+  const flagMain = isFlashing ? '#f0c850' : '#a8343c';
+  const flagHi = isFlashing ? '#fff3b0' : '#d15654';
+  const heartFill = isFlashing ? '#a8343c' : '#f5efe6';
 
   return (
-    <g transform={`translate(${(x + shakeX).toFixed(1)}, ${y.toFixed(1)})`}>
-      {/* Soft shadow on the road */}
-      <ellipse cx="3" cy="6" rx="18" ry="6.5" fill="rgba(26, 20, 14, 0.34)" />
+    <g transform={`translate(${(x + shakeX).toFixed(0)}, ${y.toFixed(0)})`} shapeRendering="crispEdges">
+      {/* Stepped pixel shadow */}
+      <rect x="-12" y="4" width="28" height="8" fill="rgba(22, 18, 14, 0.36)" />
+      {/* Pixel stone base socket */}
+      <rect x="-10" y="0" width="20" height="8" fill="#69757e" stroke={INK} strokeWidth="2" />
+      <rect x="-8" y="0" width="12" height="4" fill="#9daab3" />
 
-      {/* Grounded stone socket */}
-      <ellipse cx="0" cy="4" rx="10" ry="4.6" fill="#94a3b8" stroke={INK} strokeWidth="2.4" />
-
-      {/* Hit ripple ring when monster slips past the flag */}
+      {/* Hit ripple ring when enemy slips past flag */}
       {hitFlash > 0.08 ? (
-        <ellipse
-          cx="0"
-          cy="4"
-          rx={(18 + (1 - hitFlash) * 28).toFixed(1)}
-          ry={(8 + (1 - hitFlash) * 12).toFixed(1)}
+        <rect
+          x={-16 - Math.round((1 - hitFlash) * 20)}
+          y={-4 - Math.round((1 - hitFlash) * 8)}
+          width={32 + Math.round((1 - hitFlash) * 40)}
+          height={16 + Math.round((1 - hitFlash) * 16)}
           fill="none"
-          stroke="#ef4444"
-          strokeWidth="3.2"
+          stroke="#d15654"
+          strokeWidth="4"
           opacity={hitFlash.toFixed(2)}
         />
       ) : null}
 
-      {/* Sturdy timber flagpole */}
-      <line x1="0" y1="3" x2="0" y2="-54" stroke={INK} strokeWidth="7.5" strokeLinecap="round" />
-      <line x1="0" y1="3" x2="0" y2="-54" stroke="#b07a45" strokeWidth="3.4" strokeLinecap="round" />
+      {/* Sturdy pixel timber pole */}
+      <rect x="-4" y="-56" width="8" height="58" fill={INK} />
+      <rect x="-2" y="-54" width="4" height="54" fill="#8a5e34" />
+      <rect x="-2" y="-54" width="2" height="54" fill="#a87644" />
 
-      {/* Fluttering crimson pennant */}
-      <path
-        d={`M 1 -52 Q 16 ${(-55 + wave * 0.7).toFixed(1)} 36 ${(-44 + wave).toFixed(1)} Q 18 ${(-31 + wave * 0.5).toFixed(1)} 1 -28 Z`}
-        fill={flagFill}
-        stroke={INK}
-        strokeWidth="2.6"
-        strokeLinejoin="round"
-      />
-      {/* Crisp white shield/heart emblem inside flag */}
-      <path
-        d={`M 13 -42.5 C 13 -45 16.2 -46 17.6 -43.6 C 19 -46 22.2 -45 22.2 -42.5 C 22.2 -39.5 17.6 -36.8 17.6 -36.8 C 17.6 -36.8 13 -39.5 13 -42.5 Z`}
-        fill={isFlashing ? '#ef4444' : '#fffdf5'}
-      />
+      {/* Stepped pixel waving pennant */}
+      <rect x="2" y="-54" width="16" height="24" fill={flagMain} stroke={INK} strokeWidth="2" />
+      <rect x="16" y={-52 + waveStep * 0.5} width="12" height="20" fill={flagMain} stroke={INK} strokeWidth="2" />
+      <rect x="26" y={-48 + waveStep} width="10" height="12" fill={flagMain} stroke={INK} strokeWidth="2" />
+      {/* Top cloth highlight pixels */}
+      <rect x="4" y="-52" width="12" height="4" fill={flagHi} />
+      <rect x="18" y={-50 + waveStep * 0.5} width="8" height="4" fill={flagHi} />
 
-      {/* Brass finial ball */}
-      <circle cx="0" cy="-56" r="4.4" fill="#facc15" stroke={INK} strokeWidth="2.2" />
+      {/* Crisp pixel heart emblem inside banner */}
+      <rect x="8" y="-46" width="4" height="4" fill={heartFill} />
+      <rect x="14" y="-46" width="4" height="4" fill={heartFill} />
+      <rect x="8" y="-42" width="10" height="4" fill={heartFill} />
+      <rect x="10" y="-38" width="6" height="4" fill={heartFill} />
+
+      {/* Pixel brass finial ball */}
+      <rect x="-5" y="-64" width="10" height="10" fill={INK} />
+      <rect x="-3" y="-62" width="6" height="6" fill="#e8c448" />
+      <rect x="-3" y="-62" width="3" height="3" fill="#fff3b0" />
     </g>
   );
 }
 
-/** Minimal clean start-of-road chevron (replaces heavy monster spawn gate) */
+/** Crisp pixel-art start-of-road directional chevron */
 export function StartMarkerDot({ x, y, angleDeg = 0 }: { x: number; y: number; angleDeg?: number }) {
   return (
-    <g transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)})`}>
-      <circle cx="0" cy="0" r="10" fill="rgba(255, 250, 240, 0.72)" stroke={INK} strokeWidth="2.2" />
-      <polygon points="-3,-4.5 5,0 -3,4.5" fill="#dc2626" />
+    <g
+      transform={`translate(${Math.round(x)}, ${Math.round(y)}) rotate(${angleDeg.toFixed(0)})`}
+      shapeRendering="crispEdges"
+    >
+      <rect x="-10" y="-10" width="20" height="20" fill="rgba(245, 239, 228, 0.82)" stroke={INK} strokeWidth="3" />
+      <rect x="-5" y="-6" width="4" height="12" fill="#a8343c" />
+      <rect x="-1" y="-4" width="4" height="8" fill="#d15654" />
+      <rect x="3" y="-2" width="4" height="4" fill="#d15654" />
     </g>
   );
 }

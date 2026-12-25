@@ -21,32 +21,24 @@ interface ModularMapBaseProps {
   bakeKey?: string;
 }
 
-/** Crisp SVG arched wooden plank or medieval stone bridge aligned squarely over road×river crossings */
+/** Crisp pixel-art wooden plank or medieval stone bridge aligned squarely over road×river crossings */
 function BridgeGraphic({ br }: { br: ModularBridge }) {
   const halfW = br.width * 0.5;
   if (br.kind === 'stone') {
     return (
-      <g transform={`translate(${br.x}, ${br.y}) rotate(${br.angleDeg})`}>
-        <rect x={-halfW + 3} y="-30" width={br.width - 4} height="70" rx="8" fill="rgba(16, 18, 22, 0.36)" />
-        <rect
-          x={-halfW}
-          y="-34"
-          width={br.width}
-          height="68"
-          rx="6"
-          fill="#c4b9a6"
-          stroke={INK}
-          strokeWidth="3"
-        />
-        {[-28, -10, 8, 26].map((px) => (
-          <line key={px} x1={px} y1="-26" x2={px} y2="26" stroke="rgba(42, 34, 29, 0.25)" strokeWidth="1.6" />
+      <g transform={`translate(${br.x}, ${br.y}) rotate(${br.angleDeg})`} shapeRendering="crispEdges">
+        <rect x={-halfW + 4} y="-30" width={br.width} height="68" fill="rgba(22, 18, 14, 0.38)" />
+        <rect x={-halfW} y="-34" width={br.width} height="68" fill="#8f8679" stroke={INK} strokeWidth="4" />
+        <rect x={-halfW + 4} y="-30" width={br.width - 8} height="60" fill="#b4aa9a" />
+        {[-26, -8, 10, 28].map((px) => (
+          <rect key={px} x={px} y="-30" width="4" height="60" fill="#7d7468" />
         ))}
-        <rect x={-halfW - 4} y="-41" width={br.width + 8} height="10" rx="4" fill="#9a9080" stroke={INK} strokeWidth="2.6" />
-        <rect x={-halfW - 4} y="31" width={br.width + 8} height="10" rx="4" fill="#8b8273" stroke={INK} strokeWidth="2.6" />
-        {[-halfW, 0, halfW].map((px) => (
+        <rect x={-halfW - 4} y="-42" width={br.width + 8} height="12" fill="#7a7266" stroke={INK} strokeWidth="4" />
+        <rect x={-halfW - 4} y="30" width={br.width + 8} height="12" fill="#6b6358" stroke={INK} strokeWidth="4" />
+        {[-halfW - 2, -4, halfW - 6].map((px) => (
           <g key={`post-${px}`}>
-            <rect x={px - 6} y="-44" width="12" height="14" rx="3" fill="#b4aa98" stroke={INK} strokeWidth="2.2" />
-            <rect x={px - 6} y="30" width="12" height="14" rx="3" fill="#a29785" stroke={INK} strokeWidth="2.2" />
+            <rect x={px} y="-46" width="12" height="16" fill="#a89e8e" stroke={INK} strokeWidth="3" />
+            <rect x={px} y="28" width="12" height="16" fill="#948b7c" stroke={INK} strokeWidth="3" />
           </g>
         ))}
       </g>
@@ -54,36 +46,27 @@ function BridgeGraphic({ br }: { br: ModularBridge }) {
   }
 
   return (
-    <g transform={`translate(${br.x}, ${br.y}) rotate(${br.angleDeg})`}>
-      <rect x={-halfW + 3} y="-30" width={br.width - 4} height="70" rx="7" fill="rgba(16, 28, 18, 0.34)" />
-      <rect
-        x={-halfW}
-        y="-34"
-        width={br.width}
-        height="68"
-        rx="5"
-        fill="#b8844c"
-        stroke={INK}
-        strokeWidth="3"
-      />
+    <g transform={`translate(${br.x}, ${br.y}) rotate(${br.angleDeg})`} shapeRendering="crispEdges">
+      <rect x={-halfW + 4} y="-30" width={br.width} height="68" fill="rgba(22, 18, 14, 0.36)" />
+      <rect x={-halfW} y="-34" width={br.width} height="68" fill="#8a5e34" stroke={INK} strokeWidth="4" />
       {[-34, -22, -10, 2, 14, 26].map((px, i) => (
         <g key={px}>
           <rect
             x={px}
-            y="-31"
+            y="-30"
             width="10"
-            height="62"
-            fill={i % 2 === 0 ? 'rgba(255, 224, 178, 0.14)' : 'rgba(66, 36, 14, 0.12)'}
+            height="60"
+            fill={i % 2 === 0 ? '#a37141' : '#906136'}
           />
-          <line x1={px} y1="-32" x2={px} y2="32" stroke="rgba(42, 26, 14, 0.42)" strokeWidth="1.6" />
+          <rect x={px} y="-30" width="2" height="60" fill="#593a1f" />
         </g>
       ))}
-      <rect x={-halfW - 3} y="-40" width={br.width + 6} height="9" rx="4" fill="#8f5d32" stroke={INK} strokeWidth="2.5" />
-      <rect x={-halfW - 3} y="31" width={br.width + 6} height="9" rx="4" fill="#7c4e28" stroke={INK} strokeWidth="2.5" />
-      {[-halfW + 2, 0, halfW - 2].map((px) => (
+      <rect x={-halfW - 4} y="-42" width={br.width + 8} height="10" fill="#6e4827" stroke={INK} strokeWidth="4" />
+      <rect x={-halfW - 4} y="32" width={br.width + 8} height="10" fill="#5e3d20" stroke={INK} strokeWidth="4" />
+      {[-halfW - 2, -4, halfW - 6].map((px) => (
         <g key={`wpost-${px}`}>
-          <rect x={px - 5.5} y="-43" width="11" height="13" rx="3" fill="#a8703b" stroke={INK} strokeWidth="2.2" />
-          <rect x={px - 5.5} y="30" width="11" height="13" rx="3" fill="#925f31" stroke={INK} strokeWidth="2.2" />
+          <rect x={px} y="-46" width="10" height="14" fill="#9e6d3e" stroke={INK} strokeWidth="3" />
+          <rect x={px} y="30" width="10" height="14" fill="#855a31" stroke={INK} strokeWidth="3" />
         </g>
       ))}
     </g>
@@ -129,6 +112,7 @@ export function ModularPropSprite({
           width={prop.w}
           height={prop.h}
           preserveAspectRatio="xMidYMax meet"
+          style={{ imageRendering: 'pixelated', filter: 'contrast(1.06) saturate(0.84)' }}
         />
       </g>
     </g>
@@ -191,6 +175,7 @@ export function ModularMapBase({ map, elapsed, bakeKey }: ModularMapBaseProps) {
           width={MOD_MAP_W}
           height={MOD_MAP_H}
           preserveAspectRatio="none"
+          style={{ imageRendering: 'pixelated' }}
         />
       ) : null}
 

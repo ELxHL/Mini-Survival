@@ -253,8 +253,42 @@ export async function bakeModularStageImage(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, MOD_MAP_W, MOD_MAP_H);
 
-  // Use WebP when supported, falling back cleanly to PNG
-  const url = canvas.toDataURL('image/webp', 0.88);
+  // Layer 7: Medieval Pixel-Art harmonization pass (exact 4x uniform square pixels: 250x140 -> 1000x560)
+  const pxW = 250;
+  const pxH = 140;
+  const pxCanvas = document.createElement('canvas');
+  pxCanvas.width = pxW;
+  pxCanvas.height = pxH;
+  const pctx = pxCanvas.getContext('2d', { willReadFrequently: true });
+  if (pctx) {
+    pctx.imageSmoothingEnabled = true;
+    pctx.drawImage(canvas, 0, 0, pxW, pxH);
+    const imgData = pctx.getImageData(0, 0, pxW, pxH);
+    const d = imgData.data;
+    // Gentle medieval RPG palette harmonization: slight desaturation + warm earth tone + clean stepped bands
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const lum = r * 0.299 + g * 0.587 + b * 0.114;
+      // 28% desaturation toward warm neutral so pixel towers & heroes pop crisply
+      const mr = r * 0.72 + lum * 0.28 + 2;
+      const mg = g * 0.72 + lum * 0.28;
+      const mb = b * 0.70 + lum * 0.30 - 3;
+      const step = 18;
+      d[i] = Math.max(0, Math.min(255, Math.round(mr / step) * step));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round(mg / step) * step));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round(mb / step) * step));
+    }
+    pctx.putImageData(imgData, 0, 0);
+
+    ctx.clearRect(0, 0, MOD_MAP_W, MOD_MAP_H);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(pxCanvas, 0, 0, MOD_MAP_W, MOD_MAP_H);
+  }
+
+  // Crisp PNG preserves sharp pixel-art edges without lossy WebP ringing
+  const url = canvas.toDataURL('image/png');
   bakedUrlCache.set(key, url);
   return url;
 }

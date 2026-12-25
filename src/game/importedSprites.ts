@@ -1,3 +1,4 @@
+import { PIXEL_ENEMY_FRAMES } from './pixelSprites';
 import type { SpriteProject } from './spriteStudioStore';
 
 /**
@@ -82,10 +83,8 @@ export const DEFAULT_IMPORTED_SPRITES: readonly SpriteProject[] = [
     "name": "Slime Đỏ",
     "category": "enemy",
     "targetKey": "enemy_coral",
-    "fps": 7,
-    "frames": [
-      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij48ZWxsaXBzZSBjeD0iNDgiIGN5PSI4NCIgcng9IjI4IiByeT0iNiIgZmlsbD0icmdiYSgwLDAsMCwwLjIpIi8+PHBhdGggZD0iTTE4IDc2IEMxNiA0MiAzMCAyNiA0OCAyNiBDNjYgMjYgODAgNDIgNzggNzYgQzc2IDg0IDIwIDg0IDE4IDc2IFoiIGZpbGw9IiNmNDNmNWUiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PGVsbGlwc2UgY3g9IjM0IiBjeT0iNDQiIHJ4PSI3IiByeT0iNCIgdHJhbnNmb3JtPSJyb3RhdGUoLTI1IDM0IDQ0KSIgZmlsbD0iI2ZkYTRhZiIvPjxjaXJjbGUgY3g9IjM4IiBjeT0iNTYiIHI9IjYiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz48Y2lyY2xlIGN4PSI1OCIgY3k9IjU2IiByPSI2IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMi41Ii8+PGNpcmNsZSBjeD0iMzkiIGN5PSI1NyIgcj0iMi44IiBmaWxsPSIjMWUxYjE4Ii8+PGNpcmNsZSBjeD0iNTkiIGN5PSI1NyIgcj0iMi44IiBmaWxsPSIjMWUxYjE4Ii8+PHBhdGggZD0iTTMxIDQ2IEw0MyA1MCBNNjUgNDYgTDUzIDUwIiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+"
-    ],
+    "fps": 6,
+    "frames": PIXEL_ENEMY_FRAMES.coral,
     "useInGame": true,
     "updatedAt": 1798199788668
   },
@@ -95,9 +94,7 @@ export const DEFAULT_IMPORTED_SPRITES: readonly SpriteProject[] = [
     "category": "enemy",
     "targetKey": "enemy_amber",
     "fps": 7,
-    "frames": [
-      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij48ZWxsaXBzZSBjeD0iNDgiIGN5PSI4NSIgcng9IjI0IiByeT0iNSIgZmlsbD0icmdiYSgwLDAsMCwwLjIpIi8+PHBvbHlnb24gcG9pbnRzPSIyNCwzOCA4LDI4IDIyLDUwIiBmaWxsPSIjODRjYzE2IiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxwb2x5Z29uIHBvaW50cz0iNzIsMzggODgsMjggNzQsNTAiIGZpbGw9IiM4NGNjMTYiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIzIi8+PHJlY3QgeD0iMjgiIHk9IjQ4IiB3aWR0aD0iNDAiIGhlaWdodD0iMzIiIHJ4PSIxMCIgZmlsbD0iIzkyNDAwZSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMuNSIvPjxyZWN0IHg9IjQyIiB5PSI2MiIgd2lkdGg9IjEyIiBoZWlnaHQ9IjkiIGZpbGw9IiNmYWNjMTUiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIyIi8+PGVsbGlwc2UgY3g9IjQ4IiBjeT0iMzgiIHJ4PSIyMiIgcnk9IjE4IiBmaWxsPSIjODRjYzE2IiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMy41Ii8+PGVsbGlwc2UgY3g9IjQ4IiBjeT0iMjQiIHJ4PSIyMCIgcnk9IjciIGZpbGw9IiNkYzI2MjYiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIzIi8+PGNpcmNsZSBjeD0iNDAiIGN5PSIzOCIgcj0iNC41IiBmaWxsPSIjZmVmMDhhIiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMiIvPjxjaXJjbGUgY3g9IjU2IiBjeT0iMzgiIHI9IjQuNSIgZmlsbD0iI2ZlZjA4YSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjIiLz48Y2lyY2xlIGN4PSI0MCIgY3k9IjM4IiByPSIyIiBmaWxsPSIjMWUxYjE4Ii8+PGNpcmNsZSBjeD0iNTYiIGN5PSIzOCIgcj0iMiIgZmlsbD0iIzFlMWIxOCIvPjxyZWN0IHg9IjY4IiB5PSIzNCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjMyIiByeD0iNCIgZmlsbD0iI2I0NTMwOSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMiLz48L3N2Zz4="
-    ],
+    "frames": PIXEL_ENEMY_FRAMES.amber,
     "useInGame": true,
     "updatedAt": 1798199788669
   },
@@ -106,10 +103,8 @@ export const DEFAULT_IMPORTED_SPRITES: readonly SpriteProject[] = [
     "name": "Orc Giáp",
     "category": "enemy",
     "targetKey": "enemy_teal",
-    "fps": 6,
-    "frames": [
-      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij48ZWxsaXBzZSBjeD0iNDgiIGN5PSI4NiIgcng9IjI4IiByeT0iNiIgZmlsbD0icmdiYSgwLDAsMCwwLjIpIi8+PHJlY3QgeD0iMjIiIHk9IjQ0IiB3aWR0aD0iNTIiIGhlaWdodD0iMzgiIHJ4PSIxMiIgZmlsbD0iIzQ3NTU2OSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMuNSIvPjxjaXJjbGUgY3g9IjIyIiBjeT0iNTIiIHI9IjEwIiBmaWxsPSIjOTRhM2I4IiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxjaXJjbGUgY3g9Ijc0IiBjeT0iNTIiIHI9IjEwIiBmaWxsPSIjOTRhM2I4IiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxlbGxpcHNlIGN4PSI0OCIgY3k9IjM2IiByeD0iMjAiIHJ5PSIxNyIgZmlsbD0iIzBkOTQ4OCIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMuNSIvPjxwYXRoIGQ9Ik0yOCAzNCBBMjAgMTggMCAwIDEgNjggMzQgWiIgZmlsbD0iI2NiZDVlMSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMuNSIvPjxwb2x5Z29uIHBvaW50cz0iMzIsMjQgMjAsMTAgMzAsMzAiIGZpbGw9IiNmZWYzYzciIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz48cG9seWdvbiBwb2ludHM9IjY0LDI0IDc2LDEwIDY2LDMwIiBmaWxsPSIjZmVmM2M3IiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMi41Ii8+PGNpcmNsZSBjeD0iNDEiIGN5PSIzOCIgcj0iMyIgZmlsbD0iI2VmNDQ0NCIvPjxjaXJjbGUgY3g9IjU1IiBjeT0iMzgiIHI9IjMiIGZpbGw9IiNlZjQ0NDQiLz48Y2lyY2xlIGN4PSIyMiIgY3k9IjY2IiByPSIxNCIgZmlsbD0iIzMzNDE1NSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMiLz48Y2lyY2xlIGN4PSIyMiIgY3k9IjY2IiByPSI1IiBmaWxsPSIjZjU5ZTBiIiBzdHJva2U9IiMxZTFiMTgiIHN0cm9rZS13aWR0aD0iMiIvPjwvc3ZnPg=="
-    ],
+    "fps": 5,
+    "frames": PIXEL_ENEMY_FRAMES.teal,
     "useInGame": true,
     "updatedAt": 1798199788670
   },
@@ -118,10 +113,8 @@ export const DEFAULT_IMPORTED_SPRITES: readonly SpriteProject[] = [
     "name": "Golem / Boss",
     "category": "enemy",
     "targetKey": "enemy_violet",
-    "fps": 5,
-    "frames": [
-      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij48ZWxsaXBzZSBjeD0iNDgiIGN5PSI4NiIgcng9IjMwIiByeT0iNiIgZmlsbD0icmdiYSgwLDAsMCwwLjIyKSIvPjxyZWN0IHg9IjEyIiB5PSI1MCIgd2lkdGg9IjE4IiBoZWlnaHQ9IjI4IiByeD0iNyIgZmlsbD0iIzRjMWQ5NSIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMiLz48cmVjdCB4PSI2NiIgeT0iNTAiIHdpZHRoPSIxOCIgaGVpZ2h0PSIyOCIgcng9IjciIGZpbGw9IiM0YzFkOTUiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIzIi8+PHBvbHlnb24gcG9pbnRzPSIyNCw4MCAxOCw0MCAzNCwyMiA2MiwyMiA3OCw0MCA3Miw4MCIgZmlsbD0iIzdjM2FlZCIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjMuNSIvPjxwb2x5Z29uIHBvaW50cz0iNDgsNDQgNTgsNTggNDgsNzIgMzgsNTgiIGZpbGw9IiMzOGJkZjgiIHN0cm9rZT0iIzFlMWIxOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz48cG9seWdvbiBwb2ludHM9IjM2LDIyIDQyLDggNDgsMjAgNTQsNiA2MCwyMiIgZmlsbD0iI2MwODRmYyIgc3Ryb2tlPSIjMWUxYjE4IiBzdHJva2Utd2lkdGg9IjIuNSIvPjxlbGxpcHNlIGN4PSI0MCIgY3k9IjM0IiByeD0iNC41IiByeT0iMyIgZmlsbD0iI2Y0M2Y1ZSIvPjxlbGxpcHNlIGN4PSI1NiIgY3k9IjM0IiByeD0iNC41IiByeT0iMyIgZmlsbD0iI2Y0M2Y1ZSIvPjwvc3ZnPg=="
-    ],
+    "fps": 4,
+    "frames": PIXEL_ENEMY_FRAMES.violet,
     "useInGame": true,
     "updatedAt": 1798199788671
   }
