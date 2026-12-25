@@ -1,4 +1,5 @@
 import { GAME_ASSETS } from './assetManifest';
+import { DEFAULT_IMPORTED_SPRITES } from './importedSprites';
 
 /**
  * Pure data model, localStorage persistence, animation frame resolver,
@@ -7,6 +8,7 @@ import { GAME_ASSETS } from './assetManifest';
  */
 
 export const SPRITE_STUDIO_STORAGE_KEY = 'td-custom-sprites-v1';
+export const SPRITE_DISMISSED_STORAGE_KEY = 'td-custom-sprites-dismissed-v1';
 export const SPRITE_CANVAS_SIZE = 256;
 
 export type SpriteCategory = 'character' | 'tower' | 'enemy';
@@ -191,12 +193,44 @@ export function summarizeDrawnSprites(
 // --- Safe localStorage persistence (gracefully falls back to in-memory map in Node tests) ---
 
 const memorySprites = new Map<string, SpriteProject>();
+const memoryDismissed = new Set<string>();
+const DEFAULT_SPRITE_ID_SET = new Set(DEFAULT_IMPORTED_SPRITES.map((s) => s.id));
+
+function cloneSprite(p: SpriteProject): SpriteProject {
+  return { ...p, frames: [...p.frames] };
+}
 
 function hasStorage(): boolean {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 }
 
-export function loadAllSpriteProjects(): Record<string, SpriteProject> {
+function loadDismissedIds(): Set<string> {
+  if (!hasStorage()) return new Set(memoryDismissed);
+  try {
+    const raw = window.localStorage.getItem(SPRITE_DISMISSED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw) as unknown;
+    if (!Array.isArray(arr)) return new Set();
+    return new Set(arr.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedIds(ids: Set<string>): void {
+  if (!hasStorage()) {
+    memoryDismissed.clear();
+    ids.forEach((id) => memoryDismissed.add(id));
+    return;
+  }
+  try {
+    window.localStorage.setItem(SPRITE_DISMISSED_STORAGE_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadStoredOverrides(): Record<string, SpriteProject> {
   if (!hasStorage()) {
     return Object.fromEntries(memorySprites.entries());
   }
@@ -214,6 +248,22 @@ export function loadAllSpriteProjects(): Record<string, SpriteProject> {
   } catch {
     return {};
   }
+}
+
+export function loadAllSpriteProjects(): Record<string, SpriteProject> {
+  const dismissed = loadDismissedIds();
+  const overrides = loadStoredOverrides();
+  const merged: Record<string, SpriteProject> = {};
+
+  for (const preset of DEFAULT_IMPORTED_SPRITES) {
+    if (!dismissed.has(preset.id)) {
+      merged[preset.id] = cloneSprite(preset);
+    }
+  }
+  for (const [id, proj] of Object.entries(overrides)) {
+    merged[id] = cloneSprite(proj);
+  }
+  return merged;
 }
 
 export function getSpriteProject(id: string): SpriteProject | null {
@@ -235,30 +285,94 @@ export function saveSpriteProject(project: SpriteProject): void {
     return;
   }
 
+  const dismissed = loadDismissedIds();
+  if (dismissed.delete(stamped.id)) {
+    saveDismissedIds(dismissed);
+  }
+
   if (!hasStorage()) {
     memorySprites.set(stamped.id, stamped);
     return;
   }
   try {
-    const all = loadAllSpriteProjects();
-    all[stamped.id] = stamped;
-    window.localStorage.setItem(SPRITE_STUDIO_STORAGE_KEY, JSON.stringify(all));
+    const overrides = loadStoredOverrides();
+    overrides[stamped.id] = stamped;
+    window.localStorage.setItem(SPRITE_STUDIO_STORAGE_KEY, JSON.stringify(overrides));
   } catch {
     // Ignore storage quota errors gracefully
   }
 }
 
 export function deleteSpriteProject(id: string): void {
+  if (DEFAULT_SPRITE_ID_SET.has(id)) {
+    const dismissed = loadDismissedIds();
+    dismissed.add(id);
+    saveDismissedIds(dismissed);
+  }
+
   if (!hasStorage()) {
     memorySprites.delete(id);
     return;
   }
   try {
-    const all = loadAllSpriteProjects();
-    delete all[id];
-    window.localStorage.setItem(SPRITE_STUDIO_STORAGE_KEY, JSON.stringify(all));
+    const overrides = loadStoredOverrides();
+    delete overrides[id];
+    window.localStorage.setItem(SPRITE_STUDIO_STORAGE_KEY, JSON.stringify(overrides));
   } catch {
     // Ignore errors
+  }
+}
+
+export function resetSpritesToDefaultPack(): void {
+  memorySprites.clear();
+  memoryDismissed.clear();
+  if (!hasStorage()) return;
+  try {
+    window.localStorage.removeItem(SPRITE_STUDIO_STORAGE_KEY);
+    window.localStorage.removeItem(SPRITE_DISMISSED_STORAGE_KEY);
+  } catch {
+    // Ignore errors
+  }
+}
+
+/** Parses an exported HTML sprite file (`<script id="sprite-studio-data">`) safely */
+export function parseSpritesFromHtml(html: string): SpriteProject[] {
+  const match = html.match(
+    /<script[^>]*id=["']sprite-studio-data["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  if (!match) return [];
+  try {
+    const parsed = JSON.parse(match[1]) as { sprites?: unknown };
+    if (!Array.isArray(parsed.sprites)) return [];
+    const out: SpriteProject[] = [];
+    for (const raw of parsed.sprites) {
+      if (!raw || typeof raw !== 'object') continue;
+      const r = raw as Partial<SpriteProject>;
+      if (typeof r.id !== 'string' || typeof r.name !== 'string' || !Array.isArray(r.frames)) {
+        continue;
+      }
+      const validFrames = r.frames.filter(
+        (f): f is string => typeof f === 'string' && f.startsWith('data:image/') && f.length > 32,
+      );
+      if (validFrames.length === 0) continue;
+      const cat: SpriteCategory =
+        r.category === 'character' || r.category === 'tower' || r.category === 'enemy'
+          ? r.category
+          : 'enemy';
+      out.push({
+        id: r.id,
+        name: r.name,
+        category: cat,
+        targetKey: (r.targetKey ?? 'custom') as SpriteTargetKey,
+        fps: typeof r.fps === 'number' && Number.isFinite(r.fps) ? Math.max(1, Math.min(24, Math.round(r.fps))) : 6,
+        frames: validFrames,
+        useInGame: r.useInGame !== false,
+        updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
+      });
+    }
+    return out;
+  } catch {
+    return [];
   }
 }
 

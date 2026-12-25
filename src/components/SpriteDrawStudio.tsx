@@ -30,6 +30,7 @@ import {
   Square,
   Trash2,
   Undo2,
+  Upload,
   Wand2,
   X,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import {
   deleteSpriteProject,
   generateSpritesExportHtml,
   loadAllSpriteProjects,
+  parseSpritesFromHtml,
   resolveAnimatedFrameIndex,
   saveSpriteProject,
   summarizeDrawnSprites,
@@ -271,9 +273,11 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
     html: string;
     counts: ReturnType<typeof summarizeDrawnSprites>['counts'];
   } | null>(null);
+  const [loadRev, setLoadRev] = useState<number>(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const htmlInputRef = useRef<HTMLInputElement | null>(null);
   const undoStackRef = useRef<ImageData[]>([]);
   const drawingRef = useRef<{
     active: boolean;
@@ -327,6 +331,7 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
         setFrames(['']);
         setActiveFrameIdx(0);
       }
+      setLoadRev((r) => r + 1);
     },
     [savedMap],
   );
@@ -337,7 +342,7 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Paint active frame dataURL onto the interactive canvas whenever selectedId or activeFrameIdx changes
+  // Paint active frame dataURL onto the interactive canvas whenever selectedId, activeFrameIdx, or loadRev changes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -355,7 +360,10 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
     img.onload = () => {
       if (cancelled) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const isPixelArt = src.startsWith('data:image/png') && img.width <= 96 && img.height <= 96;
+      ctx.imageSmoothingEnabled = !isPixelArt;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = true;
     };
     img.src = src;
     return () => {
@@ -363,7 +371,7 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
     };
     // We intentionally only reload canvas pixels when switching frame/project, not on every stroke state update
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, activeFrameIdx]);
+  }, [selectedId, activeFrameIdx, loadRev]);
 
   // Animation preview clock
   useEffect(() => {
@@ -646,6 +654,30 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
     if (!currentPreset.sampleSrc) return;
     drawImageFitToCanvas(currentPreset.sampleSrc, false);
     setNotice('Đã lấy mẫu gốc để bạn vẽ sửa / thêm khung!');
+  };
+
+  const handleImportHtmlPack = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const imported = parseSpritesFromHtml(reader.result);
+      if (imported.length === 0) {
+        setNotice('Không tìm thấy dữ liệu nhân vật hợp lệ trong file HTML.');
+        return;
+      }
+      for (const proj of imported) {
+        saveSpriteProject(proj);
+      }
+      const freshMap = loadAllSpriteProjects();
+      setSavedMap(freshMap);
+      onSpritesChanged();
+      selectTarget(imported[0].id, freshMap);
+      setNotice(`Đã nạp ${imported.length} mẫu từ file HTML vào game!`);
+    };
+    reader.readAsText(file);
   };
 
   // Frame management
@@ -971,6 +1003,13 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
                 onChange={handleImportAiImage}
                 className="hidden"
               />
+              <input
+                ref={htmlInputRef}
+                type="file"
+                accept=".html,text/html"
+                onChange={handleImportHtmlPack}
+                className="hidden"
+              />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -978,6 +1017,14 @@ export function SpriteDrawStudio({ onClose, onSpritesChanged }: SpriteDrawStudio
               >
                 <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Nạp ảnh AI / PNG</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => htmlInputRef.current?.click()}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#2a221d] bg-[#dcfce7] px-2 text-[11px] font-extrabold text-[#166534] hover:brightness-95 whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Nạp HTML</span>
               </button>
               <button
                 type="button"

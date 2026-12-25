@@ -7,6 +7,8 @@ import {
   getActiveGameSpriteMap,
   getSpriteProject,
   listDrawnSpriteProjects,
+  parseSpritesFromHtml,
+  resetSpritesToDefaultPack,
   resolveAnimatedFrameIndex,
   saveSpriteProject,
   summarizeDrawnSprites,
@@ -77,7 +79,14 @@ test('summarizeDrawnSprites counts only genuinely drawn entries accurately per c
   assert.equal(counts.totalFrames, 6);
 });
 
-test('saveSpriteProject, getActiveGameSpriteMap, and deleteSpriteProject round-trip safely', () => {
+test('default imported pack loads all 10 sprites and supports override, delete, and reset', () => {
+  resetSpritesToDefaultPack();
+  assert.equal(listDrawnSpriteProjects().length, 10);
+  const activeDefaults = getActiveGameSpriteMap();
+  assert.ok(activeDefaults.hero_archer);
+  assert.ok(activeDefaults.tower_cannon);
+  assert.ok(activeDefaults.enemy_violet);
+
   saveSpriteProject({
     id: 'enemy_amber',
     name: 'Goblin Rừng',
@@ -92,7 +101,7 @@ test('saveSpriteProject, getActiveGameSpriteMap, and deleteSpriteProject round-t
   const loaded = getSpriteProject('enemy_amber');
   assert.ok(loaded);
   assert.equal(loaded.frames.length, 2);
-  assert.equal(listDrawnSpriteProjects().length, 1);
+  assert.equal(listDrawnSpriteProjects().length, 10);
 
   const activeMap = getActiveGameSpriteMap();
   assert.ok(activeMap.enemy_amber);
@@ -100,7 +109,30 @@ test('saveSpriteProject, getActiveGameSpriteMap, and deleteSpriteProject round-t
 
   deleteSpriteProject('enemy_amber');
   assert.equal(getSpriteProject('enemy_amber'), null);
-  assert.equal(listDrawnSpriteProjects().length, 0);
+  assert.equal(listDrawnSpriteProjects().length, 9);
+
+  resetSpritesToDefaultPack();
+  assert.equal(listDrawnSpriteProjects().length, 10);
+});
+
+test('parseSpritesFromHtml extracts valid sprites and rejects unsafe/invalid entries', () => {
+  const html = generateSpritesExportHtml([
+    {
+      id: 'hero_archer',
+      name: 'Xạ thủ',
+      category: 'character',
+      targetKey: 'hero_archer',
+      fps: 6,
+      frames: [FAKE_PNG_A],
+      useInGame: true,
+      updatedAt: 1,
+    },
+  ]);
+  const parsed = parseSpritesFromHtml(html);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].id, 'hero_archer');
+  assert.equal(parsed[0].frames[0], FAKE_PNG_A);
+  assert.deepEqual(parseSpritesFromHtml('<html>no data</html>'), []);
 });
 
 test('generateSpritesExportHtml outputs exact drawn counts, animated frames, and valid JSON', () => {

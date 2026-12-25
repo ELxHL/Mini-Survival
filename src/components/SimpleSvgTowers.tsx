@@ -355,20 +355,64 @@ export function SimpleSvgTower({
   const isLegend = rarity === 'legendary';
 
   if (customTowerHref) {
+    const towerIsPixelPng = customTowerHref.startsWith('data:image/png');
+    const heroIsPixelPng = Boolean(customHeroHref && customHeroHref.startsWith('data:image/png'));
+    const recoilShift = facing * recoilOffset * 0.45;
+    const muzzleColor =
+      typeId === 'mage'
+        ? isLegend
+          ? '#fde047'
+          : '#38bdf8'
+        : typeId === 'cannon'
+          ? '#fb923c'
+          : '#a3e635';
+
     return (
       <g transform={`scale(${scale.toFixed(4)})`}>
         <RarityGroundEffects mat={mat} elapsed={elapsed} rarity={rarity} upgradePulse={upgradePulse} />
-        <g transform={`translate(0, ${(idleBobY * 0.7 - recoilOffset * 0.25).toFixed(2)}) scale(${facing}, 1)`}>
+        {/* Grounded custom tower building (stays upright without flipping architecture) */}
+        <g transform={`translate(${customHeroHref ? -10 : 0}, ${(upgradePulse > 0.1 ? -upgradePulse * 4 : 0).toFixed(2)})`}>
           <image
             href={customTowerHref}
-            x="-46"
-            y="-58"
-            width="92"
-            height="104"
+            x="-48"
+            y="-64"
+            width="96"
+            height="108"
             preserveAspectRatio="xMidYMax meet"
+            style={towerIsPixelPng ? { imageRendering: 'pixelated' } : undefined}
           />
+          {muzzleFlash > 0.18 ? (
+            <circle
+              cx="0"
+              cy={typeId === 'mage' ? -46 : -36}
+              r={7 + muzzleFlash * 8}
+              fill={muzzleColor}
+              opacity={(muzzleFlash * 0.72).toFixed(2)}
+            />
+          ) : null}
         </g>
-        <TowerStarBadge level={level} trim={mat.trim} />
+
+        {/* Custom Hero Defender standing guard right beside the tower base */}
+        {customHeroHref ? (
+          <g transform={`translate(${(27 - recoilShift).toFixed(2)}, 43)`}>
+            <ellipse cx="0" cy="1" rx="17" ry="5.5" fill="rgba(22, 26, 16, 0.42)" />
+            <g transform={`translate(0, ${idleBobY.toFixed(2)}) scale(${facing}, 1)`}>
+              <image
+                href={customHeroHref}
+                x="-26"
+                y="-52"
+                width="52"
+                height="52"
+                preserveAspectRatio="xMidYMax meet"
+                style={heroIsPixelPng ? { imageRendering: 'pixelated' } : undefined}
+              />
+            </g>
+          </g>
+        ) : null}
+
+        <g transform={customHeroHref ? 'translate(-10, 0)' : undefined}>
+          <TowerStarBadge level={level} trim={mat.trim} />
+        </g>
         <RaritySparkles mat={mat} elapsed={elapsed} rarity={rarity} />
       </g>
     );
