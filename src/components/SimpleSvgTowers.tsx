@@ -162,47 +162,40 @@ function getMaterial(typeId: TowerTypeId, rarity: TowerRarityId): RarityMaterial
   };
 }
 
-/** Crisp 4-point sparkle diamond used for Epic & Legendary clean aura polish. */
+/** Crisp pixel-art 4-point cross sparkle used for Epic & Legendary towers. */
 function SparkleStar({ x, y, s, color }: { x: number; y: number; s: number; color: string }) {
+  const px = Math.round(x / 2) * 2;
+  const py = Math.round(y / 2) * 2;
+  const u = Math.max(2, Math.round(s * 2.6));
   return (
-    <path
-      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${s.toFixed(2)})`}
-      d="M0,-6 L1.5,-1.5 L6,0 L1.5,1.5 L0,6 L-1.5,1.5 L-6,0 L-1.5,-1.5 Z"
-      fill={color}
-      stroke={INK}
-      strokeWidth="0.9"
-      strokeLinejoin="round"
-    />
+    <g transform={`translate(${px}, ${py})`} shapeRendering="crispEdges">
+      <rect x={-u / 2} y={-u * 1.5} width={u} height={u * 3} fill={INK} />
+      <rect x={-u * 1.5} y={-u / 2} width={u * 3} height={u} fill={INK} />
+      <rect x={-u * 0.25} y={-u * 1.1} width={u * 0.5} height={u * 2.2} fill={color} />
+      <rect x={-u * 1.1} y={-u * 0.25} width={u * 2.2} height={u * 0.5} fill={color} />
+    </g>
   );
 }
 
-/** Tidy level stars tucked along tower front wall (keeps tower footprint strictly FIXED!). */
+/** Crisp beveled pixel-art level badge with 3 pixel stars beneath the tower base. */
 function TowerStarBadge({ level, trim }: { level: 1 | 2 | 3; trim: string }) {
   return (
-    <g transform="translate(0, 26)">
-      <rect
-        x="-21"
-        y="-7.5"
-        width="42"
-        height="14"
-        rx="7"
-        fill="#242e3d"
-        stroke={trim}
-        strokeWidth="2"
-      />
+    <g transform="translate(0, 26)" shapeRendering="crispEdges">
+      <rect x="-22" y="-8" width="44" height="16" fill={INK} />
+      <rect x="-20" y="-6" width="40" height="12" fill={trim} />
+      <rect x="-18" y="-4" width="36" height="8" fill="#2a2422" />
       {[1, 2, 3].map((idx) => {
-        const sx = (idx - 2) * 11.5;
+        const sx = (idx - 2) * 11;
         const filled = idx <= level;
+        const fill = filled ? '#f0b848' : '#574f4c';
+        const hi = filled ? '#fff3b0' : '#736a66';
         return (
-          <path
-            key={idx}
-            transform={`translate(${sx}, -0.5)`}
-            d="M0,-4.4 L1.3,-1.4 L4.6,-1.1 L2.1,1 L2.9,4.2 L0,2.5 L-2.9,4.2 L-2.1,1 L-4.6,-1.1 L-1.3,-1.4 Z"
-            fill={filled ? '#fbbf24' : '#475569'}
-            stroke={filled ? '#92400e' : '#334155'}
-            strokeWidth="0.8"
-            strokeLinejoin="round"
-          />
+          <g key={idx} transform={`translate(${sx}, 0)`}>
+            <rect x="-1" y="-4" width="2" height="8" fill={fill} />
+            <rect x="-4" y="-1" width="8" height="2" fill={fill} />
+            <rect x="-2" y="-2" width="4" height="4" fill={fill} />
+            <rect x="-1" y="-2" width="2" height="2" fill={hi} />
+          </g>
         );
       })}
     </g>
@@ -210,8 +203,7 @@ function TowerStarBadge({ level, trim }: { level: 1 | 2 | 3; trim: string }) {
 }
 
 /**
- * Clean Rarity Ground Aura + Optional Rotating Rune & Floating Sparkles.
- * This is how simple flat SVG towers look AMAZING at Legendary without ugly complex drawing!
+ * Crisp stepped pixel-art contact shadow, rarity glow disc, and rotating pixel rune markers.
  */
 function RarityGroundEffects({
   mat,
@@ -226,65 +218,53 @@ function RarityGroundEffects({
 }) {
   const isLegend = rarity === 'legendary';
   const isEpic = rarity === 'epic';
+  const dotCount = isLegend ? 16 : 12;
+  const rx = isLegend ? 48 : isEpic ? 44 : 40;
+  const ry = isLegend ? 16 : 14;
 
   return (
-    <>
-      {/* Grounded contact shadow */}
-      <ellipse cx="0" cy="44" rx="40" ry="12" fill="rgba(34, 58, 22, 0.3)" />
+    <g shapeRendering="crispEdges">
+      {/* Stepped pixel contact shadow */}
+      <rect x="-32" y="34" width="64" height="18" fill="rgba(22, 26, 16, 0.34)" />
+      <rect x="-40" y="38" width="80" height="10" fill="rgba(22, 26, 16, 0.28)" />
 
-      {/* Colored rarity glow disc */}
+      {/* Colored pixel rarity floor glow */}
       {mat.hasAura ? (
-        <ellipse
-          cx="0"
-          cy="43"
-          rx={isLegend ? 50 : isEpic ? 46 : 43}
-          ry={isLegend ? 16 : 14}
-          fill={mat.glow}
-        />
+        <>
+          <rect x={-rx + 8} y={42 - ry} width={(rx - 8) * 2} height={ry * 2} fill={mat.glow} />
+          <rect x={-rx} y={42 - ry + 4} width={rx * 2} height={(ry - 4) * 2} fill={mat.glow} />
+        </>
       ) : null}
 
-      {/* Clean rotating dashed magic circle for Epic & Legendary */}
-      {isEpic || isLegend ? (
-        <g transform="translate(0, 42) scale(1, 0.34)">
-          <circle
-            cx="0"
-            cy="0"
-            r={isLegend ? 49 : 44}
-            fill="none"
-            stroke={isLegend ? '#fde047' : '#d8b4fe'}
-            strokeWidth={isLegend ? 3.8 : 2.8}
-            strokeDasharray={isLegend ? '14 8 4 8' : '12 10'}
-            transform={`rotate(${(elapsed * (isLegend ? 48 : 30)).toFixed(1)})`}
-            opacity="0.92"
-          />
-          {isLegend ? (
-            <circle
-              cx="0"
-              cy="0"
-              r="38"
-              fill="none"
-              stroke="#fffbeb"
-              strokeWidth="2"
-              opacity="0.72"
-            />
-          ) : null}
-        </g>
-      ) : null}
+      {/* Orbiting crisp pixel rune squares for Epic & Legendary */}
+      {isEpic || isLegend
+        ? Array.from({ length: dotCount }).map((_, i) => {
+            const ang = (i / dotCount) * Math.PI * 2 + elapsed * (isLegend ? 1.1 : 0.7);
+            const dx = Math.round((Math.cos(ang) * rx) / 2) * 2;
+            const dy = Math.round((42 + Math.sin(ang) * ry) / 2) * 2;
+            const col = isLegend
+              ? i % 2 === 0
+                ? '#fff3b0'
+                : '#e6a83a'
+              : '#c9b3eb';
+            return <rect key={`rune-${i}`} x={dx - 2} y={dy - 2} width="4" height="4" fill={col} />;
+          })
+        : null}
 
-      {/* Upgrade / rarity transform pulse wave */}
+      {/* Blocky pixel upgrade pulse */}
       {upgradePulse > 0.04 ? (
-        <ellipse
-          cx="0"
-          cy="40"
-          rx={40 + (1 - upgradePulse) * 32}
-          ry={13 + (1 - upgradePulse) * 11}
+        <rect
+          x={-(40 + Math.round((1 - upgradePulse) * 28))}
+          y={28 - Math.round((1 - upgradePulse) * 10)}
+          width={(40 + Math.round((1 - upgradePulse) * 28)) * 2}
+          height={24 + Math.round((1 - upgradePulse) * 20)}
           fill="none"
           stroke={mat.accent}
-          strokeWidth={3.6 * upgradePulse}
+          strokeWidth="4"
           opacity={upgradePulse * 0.9}
         />
       ) : null}
-    </>
+    </g>
   );
 }
 
@@ -382,20 +362,27 @@ export function SimpleSvgTower({
             style={towerIsPixelPng ? { imageRendering: 'pixelated' } : undefined}
           />
           {muzzleFlash > 0.18 ? (
-            <circle
-              cx="0"
-              cy={typeId === 'mage' ? -46 : -36}
-              r={7 + muzzleFlash * 8}
-              fill={muzzleColor}
-              opacity={(muzzleFlash * 0.72).toFixed(2)}
-            />
+            <g shapeRendering="crispEdges" transform={`translate(0, ${typeId === 'mage' ? -46 : -36})`}>
+              <rect
+                x={-(4 + Math.round(muzzleFlash * 6))}
+                y={-(4 + Math.round(muzzleFlash * 6))}
+                width={(4 + Math.round(muzzleFlash * 6)) * 2}
+                height={(4 + Math.round(muzzleFlash * 6)) * 2}
+                fill={muzzleColor}
+                opacity={(muzzleFlash * 0.78).toFixed(2)}
+              />
+              <rect x="-4" y="-4" width="8" height="8" fill="#fff7e2" opacity={(muzzleFlash * 0.9).toFixed(2)} />
+            </g>
           ) : null}
         </g>
 
         {/* Custom Hero Defender standing guard right beside the tower base */}
         {customHeroHref ? (
           <g transform={`translate(${(27 - recoilShift).toFixed(2)}, 43)`}>
-            <ellipse cx="0" cy="1" rx="17" ry="5.5" fill="rgba(22, 26, 16, 0.42)" />
+            <g shapeRendering="crispEdges">
+              <rect x="-14" y="-3" width="28" height="6" fill="rgba(22, 26, 16, 0.36)" />
+              <rect x="-10" y="-5" width="20" height="10" fill="rgba(22, 26, 16, 0.24)" />
+            </g>
             <g transform={`translate(0, ${idleBobY.toFixed(2)}) scale(${facing}, 1)`}>
               <image
                 href={customHeroHref}

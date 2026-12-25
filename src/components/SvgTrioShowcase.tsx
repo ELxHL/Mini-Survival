@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
-  Crown,
-  Heart,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  X,
-} from 'lucide-react';
 import { GAME_ASSETS } from '../game/assetManifest';
 import { CAMPAIGN_CHAPTERS } from '../game/campaignEnhancer';
+import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
+import {
+  PixelArrowLeft,
+  PixelChevronLeft,
+  PixelChevronRight,
+  PixelClose,
+  PixelCrown,
+  PixelHeart,
+  PixelPause,
+  PixelPlay,
+  PixelPlus,
+  PixelRefresh,
+  PixelTarget,
+  PixelVolumeOff,
+  PixelVolumeOn,
+} from './PixelIcons';
 import {
   BOSS_STAGES,
   REAL_STAGES,
@@ -59,7 +60,7 @@ interface SvgTrioShowcaseProps {
   onOpenLegacyMap: () => void;
 }
 
-const INK = '#2a221d';
+const INK = '#251b18';
 const SHORT_NAMES = ['Cung', 'Bom', 'Phép'] as const;
 
 // Tuned display size per AI enemy archetype (slime small, goblin nimble, orc sturdy, golem heavy)
@@ -207,20 +208,26 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               width={TRIO_ARENA_W}
               height={TRIO_ARENA_H}
               preserveAspectRatio="none"
+              style={{ imageRendering: 'pixelated' }}
             />
           )}
 
-          {/* Subtle range circle around currently selected tower */}
+          {/* Crisp pixel-stepped tower range ring with dark outlines for biome clarity */}
           {showRange ? (
-            <circle
-              cx={activeSlot.x}
-              cy={activeSlot.y + 18}
-              r={activeRange}
-              fill="rgba(255, 255, 255, 0.08)"
-              stroke={activeTower.rarity === 'common' ? 'rgba(255, 255, 255, 0.85)' : activeRar.borderColor}
-              strokeWidth="2.6"
-              strokeDasharray="9 8"
-            />
+            <g shapeRendering="crispEdges" pointerEvents="none">
+              {Array.from({ length: 36 }).map((_, i) => {
+                const ang = (i / 36) * Math.PI * 2;
+                const px = Math.round((activeSlot.x + Math.cos(ang) * activeRange) / 4) * 4;
+                const py = Math.round((activeSlot.y + 18 + Math.sin(ang) * activeRange) / 4) * 4;
+                const col = activeTower.rarity === 'common' ? '#fff7e2' : activeRar.color;
+                return (
+                  <g key={`rng-${i}`} opacity={i % 2 === 0 ? '0.92' : '0.58'}>
+                    <rect x={px - 4} y={py - 4} width="8" height="8" fill={INK} />
+                    <rect x={px - 2} y={py - 2} width="4" height="4" fill={col} />
+                  </g>
+                );
+              })}
+            </g>
           ) : null}
 
           {/* Clean Start Marker & Waving Goal Flag */}
@@ -236,34 +243,40 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             </>
           ) : null}
 
-          {/* Clean stone tower pads seated inside clearings (skipped on maps with built-in mounds) */}
+          {/* Crisp cobblestone pixel-art tower pads seated inside clearings */}
           {!layout.map.hidePads
             ? sim.activeSlots.map((slot) => (
                 <image
                   key={`pad-${slot.typeId}`}
-                  href={GAME_ASSETS.arena.towerPad}
+                  href={PIXEL_TOWER_PAD_URI}
                   x={slot.x - 52}
                   y={slot.y + 16}
                   width="104"
-                  height="54"
+                  height="52"
                   preserveAspectRatio="xMidYMid meet"
-                  opacity="0.96"
+                  style={{ imageRendering: 'pixelated' }}
                 />
               ))
             : null}
 
-          {/* Crisp selection ring framing selected tower pad */}
-          <ellipse
-            cx={activeSlot.x}
-            cy={activeSlot.y + 43}
-            rx="57"
-            ry="22"
-            fill="none"
-            stroke={activeTower.rarity === 'common' ? '#fffdf5' : activeRar.color}
-            strokeWidth="3"
-            strokeDasharray="10 6"
-            opacity="0.94"
-          />
+          {/* Crisp pixel corner selection brackets around active tower pad */}
+          <g transform={`translate(${activeSlot.x}, ${activeSlot.y + 42})`} shapeRendering="crispEdges" pointerEvents="none">
+            {(() => {
+              const selCol = activeTower.rarity === 'common' ? '#fff7e2' : activeRar.color;
+              return (
+                <>
+                  <rect x="-56" y="-22" width="14" height="4" fill={selCol} />
+                  <rect x="-56" y="-22" width="4" height="12" fill={selCol} />
+                  <rect x="42" y="-22" width="14" height="4" fill={selCol} />
+                  <rect x="52" y="-22" width="4" height="12" fill={selCol} />
+                  <rect x="-56" y="18" width="14" height="4" fill={selCol} />
+                  <rect x="-56" y="10" width="4" height="12" fill={selCol} />
+                  <rect x="42" y="18" width="14" height="4" fill={selCol} />
+                  <rect x="52" y="10" width="4" height="12" fill={selCol} />
+                </>
+              );
+            })()}
+          </g>
 
           {/* True depth sorting: enemies north of tower bases render BEHIND towers */}
           {(() => {
@@ -292,39 +305,38 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 : undefined;
               const href = customEnemyHref || GAME_ASSETS.enemies[e.colorKey];
               const isFlashing = e.hitFlash > 0.22;
+              const shW = Math.round((sz.w * 0.65 * pose.shadowScale) / 4) * 4;
 
               return (
                 <g key={e.id} transform={`translate(${(e.x + pose.offsetX).toFixed(1)}, ${e.y.toFixed(1)})`} opacity={pose.opacity.toFixed(2)}>
                   {e.isBoss ? (
-                    <ellipse
-                      cx="0"
-                      cy="8"
-                      rx={(42 + Math.sin(sim.elapsed * 5) * 4).toFixed(1)}
-                      ry="14"
-                      fill="none"
-                      stroke="#fbbf24"
-                      strokeWidth="3"
-                      opacity="0.72"
-                    />
+                    <g shapeRendering="crispEdges">
+                      {Array.from({ length: 12 }).map((_, bi) => {
+                        const ba = (bi / 12) * Math.PI * 2 + sim.elapsed * 1.4;
+                        const bx = Math.round((Math.cos(ba) * 42) / 4) * 4;
+                        const by = Math.round((8 + Math.sin(ba) * 14) / 4) * 4;
+                        return <rect key={`ba-${bi}`} x={bx - 2} y={by - 2} width="4" height="4" fill="#f0b848" />;
+                      })}
+                    </g>
                   ) : null}
-                  <ellipse
-                    cx="0"
-                    cy="8"
-                    rx={(sz.w * 0.35 * pose.shadowScale).toFixed(1)}
-                    ry={(6.8 * mult * pose.shadowScale).toFixed(1)}
-                    fill="rgba(22, 26, 16, 0.42)"
-                  />
+                  {/* Crisp stepped pixel contact shadow */}
+                  <g shapeRendering="crispEdges">
+                    <rect x={-shW / 2 + 4} y={4} width={Math.max(8, shW - 8)} height={8} fill="rgba(22, 26, 16, 0.36)" />
+                    <rect x={-shW / 2} y={6} width={Math.max(12, shW)} height={4} fill="rgba(22, 26, 16, 0.28)" />
+                  </g>
                   <g
                     transform={`translate(0, ${(8 + pose.offsetY).toFixed(1)}) rotate(${(dir * pose.tiltDeg).toFixed(1)}) scale(${(dir * pose.scaleX).toFixed(3)}, ${pose.scaleY.toFixed(3)})`}
                   >
                     {e.colorKey === 'violet' ? (
-                      <circle
-                        cx={-sz.w * 0.22}
-                        cy={-sz.h * 0.62}
-                        r={(e.isBoss ? 18 : 10) + pose.crystalPulse * (e.isBoss ? 6 : 4)}
-                        fill={e.isBoss ? '#f59e0b' : '#c084fc'}
-                        opacity={(0.2 + pose.crystalPulse * 0.18).toFixed(2)}
-                      />
+                      <g shapeRendering="crispEdges" opacity={(0.26 + pose.crystalPulse * 0.2).toFixed(2)}>
+                        <rect
+                          x={-sz.w * 0.22 - (e.isBoss ? 14 : 8)}
+                          y={-sz.h * 0.62 - (e.isBoss ? 14 : 8)}
+                          width={e.isBoss ? 28 : 16}
+                          height={e.isBoss ? 28 : 16}
+                          fill={e.isBoss ? '#f0b848' : '#a68fd0'}
+                        />
+                      </g>
                     ) : null}
                     <image
                       href={href}
@@ -340,55 +352,53 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                       }
                     />
                     {e.isBoss ? (
-                      <g transform={`translate(0, ${(-sz.h + 6).toFixed(1)})`}>
-                        <polygon
-                          points="-13,4 -16,-10 -6,-2 0,-13 6,-2 16,-10 13,4"
-                          fill="#facc15"
-                          stroke={INK}
-                          strokeWidth="2.4"
-                          strokeLinejoin="round"
-                        />
-                        <circle cx="0" cy="-1" r="2.6" fill="#ef4444" stroke={INK} strokeWidth="1.2" />
+                      <g transform={`translate(0, ${(-sz.h + 4).toFixed(1)})`} shapeRendering="crispEdges">
+                        <rect x="-14" y="-8" width="4" height="12" fill="#f0b848" stroke={INK} strokeWidth="2" />
+                        <rect x="-10" y="-4" width="20" height="8" fill="#e6a83a" stroke={INK} strokeWidth="2" />
+                        <rect x="-4" y="-12" width="8" height="10" fill="#f0b848" stroke={INK} strokeWidth="2" />
+                        <rect x="10" y="-8" width="4" height="12" fill="#f0b848" stroke={INK} strokeWidth="2" />
+                        <rect x="-2" y="-14" width="4" height="4" fill="#fff3b0" />
+                        <rect x="-2" y="-2" width="4" height="4" fill="#c23b3b" />
                       </g>
                     ) : null}
                   </g>
                   {e.isBoss || e.hp < e.maxHp ? (
-                    <g transform={`translate(0, ${sz.hpY})`}>
+                    <g transform={`translate(0, ${sz.hpY})`} shapeRendering="crispEdges">
                       {e.isBoss ? (
                         <>
                           <text
                             x="0"
-                            y="-5"
+                            y="-6"
                             textAnchor="middle"
-                            fontSize="10.5"
-                            fontWeight="900"
-                            fill="#fde047"
+                            fontSize="13"
+                            fill="#fff3b0"
                             stroke={INK}
-                            strokeWidth="3"
+                            strokeWidth="3.5"
                             paintOrder="stroke"
+                            style={{ fontFamily: 'Tiny5, monospace' }}
                           >
                             BOSS
                           </text>
-                          <rect x="-32" y="0" width="64" height="8" rx="4" fill="rgba(26, 16, 14, 0.88)" stroke="#f59e0b" strokeWidth="1.4" />
+                          <rect x="-34" y="-2" width="68" height="12" fill={INK} />
+                          <rect x="-32" y="0" width="64" height="8" fill="#4a3832" />
                           <rect
                             x="-30"
-                            y="1.6"
-                            width={Math.max(2, 60 * hpPct)}
-                            height="4.8"
-                            rx="2.4"
-                            fill={hpPct > 0.35 ? '#ef4444' : '#f59e0b'}
+                            y="2"
+                            width={Math.max(4, Math.round((60 * hpPct) / 2) * 2)}
+                            height="4"
+                            fill={hpPct > 0.35 ? '#c23b3b' : '#e6a83a'}
                           />
                         </>
                       ) : (
                         <>
-                          <rect x="-17" y="0" width="34" height="5.5" rx="2.7" fill="rgba(26, 20, 16, 0.78)" />
+                          <rect x="-18" y="-1" width="36" height="8" fill={INK} />
+                          <rect x="-16" y="1" width="32" height="4" fill="#4a3832" />
                           <rect
-                            x="-15.5"
-                            y="1.2"
-                            width={Math.max(2, 31 * hpPct)}
-                            height="3.1"
-                            rx="1.6"
-                            fill={hpPct > 0.42 ? '#6ee77b' : '#f87171'}
+                            x="-16"
+                            y="1"
+                            width={Math.max(2, Math.round((32 * hpPct) / 2) * 2)}
+                            height="4"
+                            fill={hpPct > 0.42 ? '#6ca651' : '#d15654'}
                           />
                         </>
                       )}
@@ -480,12 +490,12 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                         x="0"
                         y="60"
                         textAnchor="middle"
-                        fontSize="12"
-                        fontWeight="800"
-                        fill={selectedIdx === idx ? '#fef08a' : '#ffffff'}
+                        fontSize="14"
+                        fill={selectedIdx === idx ? '#fff3b0' : '#f5efe6'}
                         stroke={INK}
-                        strokeWidth="3.4"
+                        strokeWidth="3.5"
                         paintOrder="stroke"
+                        style={{ fontFamily: 'Tiny5, monospace' }}
                       >
                         {TOWER_DEFS[tower.typeId].name}
                       </text>
@@ -586,89 +596,122 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 );
               })}
 
-              {/* Crisp Bomb Explosions, Magic Rune Bursts, Golem Stomps, Spawn Puffs & Death Rings */}
+              {/* Crisp Pixel-Art Bomb Explosions, Magic Rune Bursts, Golem Stomps & Spawn Puffs */}
               {sim.blasts.map((b) => {
                 const t = Math.min(1, b.age / b.duration);
-                const r = b.radius * (0.35 + t * 0.8);
+                const r = Math.max(4, Math.round((b.radius * (0.35 + t * 0.8)) / 4) * 4);
                 const op = Math.max(0, 1 - t);
                 if (b.kind === 'explosion') {
+                  const outer = b.rarity === 'legendary' ? '#e6a83a' : '#d45c34';
                   return (
-                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
-                      <circle cx="0" cy="0" r={r} fill={b.rarity === 'legendary' ? '#fde047' : '#fb923c'} opacity="0.48" />
-                      <circle cx="0" cy="0" r={r * 0.68} fill="none" stroke="#fef08a" strokeWidth="4" />
-                      <circle cx="0" cy="0" r={r * 0.36} fill="#fff7ed" />
+                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op} shapeRendering="crispEdges">
+                      <rect x={-r} y={-r + 4} width={r * 2} height={r * 2 - 8} fill={outer} opacity="0.52" />
+                      <rect x={-r + 4} y={-r} width={r * 2 - 8} height={r * 2} fill={outer} opacity="0.52" />
+                      <rect x={-r * 0.65} y={-r * 0.65} width={r * 1.3} height={r * 1.3} fill="none" stroke="#fff3b0" strokeWidth="4" />
+                      <rect x={-r * 0.35} y={-r * 0.35} width={r * 0.7} height={r * 0.7} fill="#fff7e2" />
                     </g>
                   );
                 }
                 if (b.kind === 'magic') {
-                  const stroke = b.rarity === 'legendary' ? '#fde047' : b.rarity === 'epic' ? '#d8b4fe' : '#38bdf8';
+                  const stroke = b.rarity === 'legendary' ? '#fff3b0' : b.rarity === 'epic' ? '#c9b3eb' : '#5cc4d8';
                   return (
-                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
-                      <circle cx="0" cy="0" r={r} fill="none" stroke={stroke} strokeWidth="3.5" />
-                      <circle cx="0" cy="0" r={r * 0.45} fill="#ffffff" opacity="0.72" />
+                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op} shapeRendering="crispEdges">
+                      <rect x={-r} y={-r} width={r * 2} height={r * 2} fill="none" stroke={stroke} strokeWidth="4" />
+                      <rect x={-r * 0.4} y={-r * 0.4} width={r * 0.8} height={r * 0.8} fill="#e6fcff" opacity="0.82" />
                     </g>
                   );
                 }
                 if (b.kind === 'stomp') {
+                  const rw = Math.round((r * 1.1) / 4) * 4;
+                  const rh = Math.max(8, Math.round((r * 0.36) / 4) * 4);
                   return (
-                    <ellipse
+                    <rect
                       key={b.id}
-                      cx={b.x}
-                      cy={b.y}
-                      rx={r * 1.1}
-                      ry={r * 0.36}
+                      x={b.x - rw}
+                      y={b.y - rh}
+                      width={rw * 2}
+                      height={rh * 2}
                       fill="none"
-                      stroke={b.color ?? '#cbd5e1'}
-                      strokeWidth="2.6"
+                      stroke={b.color ?? '#bdb5a6'}
+                      strokeWidth="4"
                       opacity={op * 0.78}
+                      shapeRendering="crispEdges"
                     />
                   );
                 }
                 if (b.kind === 'death') {
+                  const col = b.color ?? '#fff3b0';
                   return (
-                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op}>
-                      <circle cx="0" cy="0" r={r * 1.05} fill={b.color ?? '#fde047'} opacity="0.28" />
-                      <circle cx="0" cy="0" r={r * 0.85} fill="none" stroke={b.color ?? '#ffffff'} strokeWidth="3.4" />
+                    <g key={b.id} transform={`translate(${b.x}, ${b.y})`} opacity={op} shapeRendering="crispEdges">
+                      <rect x={-r} y={-r} width={r * 2} height={r * 2} fill={col} opacity="0.24" />
+                      <rect x={-r * 0.8} y={-r * 0.8} width={r * 1.6} height={r * 1.6} fill="none" stroke={col} strokeWidth="4" />
                     </g>
                   );
                 }
                 if (b.kind === 'spawn') {
                   return (
-                    <circle
+                    <rect
                       key={b.id}
-                      cx={b.x}
-                      cy={b.y}
-                      r={r * 0.9}
-                      fill={b.color ?? '#f5e6c8'}
-                      opacity={op * 0.52}
+                      x={b.x - r * 0.7}
+                      y={b.y - r * 0.7}
+                      width={r * 1.4}
+                      height={r * 1.4}
+                      fill={b.color ?? '#efe3c8'}
+                      opacity={op * 0.56}
+                      shapeRendering="crispEdges"
                     />
                   );
                 }
-                return <circle key={b.id} cx={b.x} cy={b.y} r={r * 0.65} fill="none" stroke="#fffdf5" strokeWidth="2.4" opacity={op} />;
+                return (
+                  <rect
+                    key={b.id}
+                    x={b.x - r * 0.5}
+                    y={b.y - r * 0.5}
+                    width={r}
+                    height={r}
+                    fill="none"
+                    stroke="#fff7e2"
+                    strokeWidth="3"
+                    opacity={op}
+                    shapeRendering="crispEdges"
+                  />
+                );
               })}
 
-              {/* Crisp impact & footstep dust particles */}
+              {/* Crisp square pixel impact & dust particles */}
               {sim.particles.map((pt, i) => {
                 const t = Math.min(1, pt.life / pt.maxLife);
-                return <circle key={`pt-${i}`} cx={pt.x} cy={pt.y} r={Math.max(1, pt.size * (1 - t * 0.45))} fill={pt.color} opacity={Math.max(0, 1 - t)} />;
+                const sz = Math.max(3, Math.round(pt.size * 1.6 * (1 - t * 0.35)));
+                return (
+                  <rect
+                    key={`pt-${i}`}
+                    x={Math.round(pt.x - sz / 2)}
+                    y={Math.round(pt.y - sz / 2)}
+                    width={sz}
+                    height={sz}
+                    fill={pt.color}
+                    opacity={Math.max(0, 1 - t)}
+                    shapeRendering="crispEdges"
+                  />
+                );
               })}
 
-              {/* Floating damage & +gold pops */}
+              {/* Crisp pixel floating damage & +gold pops */}
               {sim.pops.map((pop) => {
                 const t = Math.min(1, pop.life / pop.maxLife);
                 return (
                   <text
                     key={pop.id}
-                    x={pop.x}
-                    y={pop.y}
+                    x={Math.round(pop.x)}
+                    y={Math.round(pop.y)}
                     textAnchor="middle"
-                    fontSize="14.5"
-                    fontWeight="800"
+                    fontSize="17"
                     fill={pop.color}
                     stroke={INK}
-                    strokeWidth="3.4"
+                    strokeWidth="3.5"
                     paintOrder="stroke"
                     opacity={Math.max(0, 1 - t * t)}
+                    style={{ fontFamily: 'Tiny5, monospace' }}
                   >
                     {pop.text}
                   </text>
@@ -677,33 +720,35 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         </svg>
 
         {!sim.hasPath ? (
-          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0]/92 px-3 py-1.5 text-center text-xs font-extrabold text-[#2a221d] shadow-[0_2px_0_#2a221d]">
+          <div className="pixel-panel pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 px-3 py-1.5 text-center text-xs text-[#251b18]">
             Màn chưa có lối đi
           </div>
         ) : null}
 
-        {/* Soft top edge readability gradient */}
+        {/* Subtle dark top bar backing strip for pixel label contrast */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/38 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-[#251b18]/28"
         />
       </div>
 
-      {/* Top Play HUD */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-2 py-1.5 sm:items-center sm:gap-2 sm:px-5 sm:py-2.5">
-        <div className="pointer-events-auto flex flex-col leading-tight">
-          <div className="flex items-baseline gap-2">
-            <h1 className="whitespace-nowrap font-display text-base font-extrabold tracking-tight text-white drop-shadow-[0_1.5px_0_#2a221d] sm:text-xl">
+      {/* Top Medieval Pixel-Art HUD */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-2 py-1.5 sm:items-center sm:gap-2 sm:px-4 sm:py-2">
+        <div className="pixel-panel pointer-events-auto flex flex-col px-2.5 py-1 leading-none">
+          <div className="flex items-center gap-2">
+            <h1 className="whitespace-nowrap text-base tracking-wide text-[#251b18] sm:text-xl">
               {activeDef.name}
             </h1>
             <span
-              className="whitespace-nowrap text-xs font-bold drop-shadow-[0_1px_0_#2a221d] sm:text-sm"
-              style={{ color: activeTower.rarity === 'common' ? '#f1f5f9' : activeRar.color }}
+              className="pixel-chip whitespace-nowrap px-1.5 py-0.5 text-[11px] text-[#251b18] sm:text-xs"
+              style={{
+                backgroundColor: activeTower.rarity === 'common' ? '#d9cbb0' : activeRar.color,
+              }}
             >
               {activeRar.label} · Cấp {activeTower.level}
             </span>
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums text-white/95 drop-shadow-[0_1px_0_#2a221d] sm:text-xs">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-[#4a3832] sm:text-xs">
             <span>ST {activeStats.damage}</span>
             {activeStats.arrowsPerShot ? (
               <>
@@ -720,18 +765,18 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             <span aria-hidden="true">·</span>
             <span>{activeStats.fireRate}/s</span>
             {isBossStage ? (
-              <span className="ml-1 inline-flex items-center gap-1 rounded-md border border-[#2a221d] bg-[#facc15] px-1.5 py-0 text-[10px] font-black text-[#2a221d]">
-                <Crown className="h-3 w-3 text-[#b91c1c]" aria-hidden="true" />
+              <span className="pixel-chip ml-1 inline-flex items-center gap-1 bg-[#e6a83a] px-1.5 py-0.5 text-[10px] text-[#251b18]">
+                <PixelCrown className="h-3 w-3" color="#c23b3b" />
                 <span>{layout.stageCfg.bossTitle ?? 'BOSS'}</span>
               </span>
             ) : (
-              <span className="hidden text-white/85 sm:inline">· {layout.map.label}</span>
+              <span className="hidden text-[#6e5648] sm:inline">· {layout.map.label}</span>
             )}
           </div>
         </div>
 
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-1.5">
-          {/* Live Player HP Badge (subtracts when enemies cross the Goal Flag; click to refill) */}
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+          {/* Crisp Pixel HP Badge */}
           <button
             type="button"
             onClick={() => {
@@ -741,31 +786,28 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             }}
             aria-label={`Máu cờ bảo vệ ${sim.playerHp} trên ${sim.maxPlayerHp}`}
             title={sim.playerHp < sim.maxPlayerHp ? 'Bấm để hồi đầy máu' : 'Máu cờ bảo vệ'}
-            className={`inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border-2 border-[#2a221d] px-2.5 text-xs font-extrabold tabular-nums shadow-[0_2px_0_#2a221d] transition-transform whitespace-nowrap ${
+            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 px-2.5 text-sm tabular-nums whitespace-nowrap ${
               sim.castleFlash > 0.25
-                ? 'scale-105 bg-[#ef4444] text-white'
+                ? 'pixel-btn-danger'
                 : sim.playerHp <= 5
-                  ? 'bg-[#fee2e2] text-[#991b1b]'
-                  : 'bg-[#fffaf0] text-[#2a221d]'
+                  ? 'pixel-btn bg-[#f5c4bc] text-[#731d1d]'
+                  : 'pixel-btn'
             }`}
           >
-            <Heart
-              className={`h-3.5 w-3.5 ${sim.castleFlash > 0.25 ? 'fill-white text-white' : 'fill-[#ef4444] text-[#ef4444]'}`}
-              aria-hidden="true"
-            />
+            <PixelHeart className="h-4 w-4" color={sim.castleFlash > 0.25 ? '#fff5e6' : '#c23b3b'} />
             <span>{sim.playerHp}</span>
           </button>
 
-          {/* Compact Stage Selector: ‹ Màn X/50 › */}
-          <div className="flex h-9 items-center overflow-hidden rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] text-[#2a221d] shadow-[0_2px_0_#2a221d]">
+          {/* Compact Pixel Stage Selector: ‹ Màn X/50 › */}
+          <div className="pixel-btn flex h-9 items-center overflow-hidden p-0">
             <button
               type="button"
               onClick={() => handleSwitchStage(sim.stage - 1)}
               disabled={sim.stage <= 1}
               aria-label="Màn trước"
-              className="inline-flex h-full w-7 cursor-pointer items-center justify-center hover:bg-[#ede4d3] disabled:cursor-not-allowed disabled:opacity-35"
+              className="inline-flex h-full w-7 cursor-pointer items-center justify-center border-r-2 border-[#251b18] hover:bg-[#decfa9] disabled:cursor-not-allowed disabled:opacity-35"
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              <PixelChevronLeft className="h-3.5 w-3" />
             </button>
             <button
               type="button"
@@ -775,11 +817,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               }}
               aria-label="Chọn màn chơi 1 đến 50"
               aria-expanded={stageMenuOpen}
-              className={`inline-flex h-full cursor-pointer items-center gap-1 px-2 text-xs font-extrabold tabular-nums whitespace-nowrap ${
-                isBossStage ? 'bg-[#fef08a] text-[#991b1b]' : 'hover:bg-[#ede4d3]'
+              className={`inline-flex h-full cursor-pointer items-center gap-1 px-2.5 text-sm tabular-nums whitespace-nowrap ${
+                isBossStage ? 'bg-[#e6a83a] text-[#251b18]' : 'hover:bg-[#decfa9]'
               }`}
             >
-              {isBossStage ? <Crown className="h-3.5 w-3.5 text-[#b91c1c]" aria-hidden="true" /> : null}
+              {isBossStage ? <PixelCrown className="h-3.5 w-3.5" color="#c23b3b" /> : null}
               <span>Màn {sim.stage}/{REAL_TOTAL_STAGES}</span>
             </button>
             <button
@@ -787,9 +829,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               onClick={() => handleSwitchStage(sim.stage + 1)}
               disabled={sim.stage >= REAL_TOTAL_STAGES}
               aria-label="Màn tiếp theo"
-              className="inline-flex h-full w-7 cursor-pointer items-center justify-center hover:bg-[#ede4d3] disabled:cursor-not-allowed disabled:opacity-35"
+              className="inline-flex h-full w-7 cursor-pointer items-center justify-center border-l-2 border-[#251b18] hover:bg-[#decfa9] disabled:cursor-not-allowed disabled:opacity-35"
             >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <PixelChevronRight className="h-3.5 w-3" />
             </button>
           </div>
 
@@ -797,9 +839,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             type="button"
             onClick={() => setSoundOn((v) => !v)}
             aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}
-            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] text-[#2a221d] shadow-[0_2px_0_#2a221d]"
+            className="pixel-btn inline-flex h-9 w-9 cursor-pointer items-center justify-center"
           >
-            {soundOn ? <Volume2 className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
+            {soundOn ? <PixelVolumeOn className="h-4 w-4" /> : <PixelVolumeOff className="h-4 w-4" />}
           </button>
 
           <button
@@ -808,18 +850,18 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               playHudClickSound(soundOn, 'soft');
               onOpenLegacyMap();
             }}
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#2a221d] bg-[#fffaf0] px-2.5 text-xs font-bold text-[#2a221d] shadow-[0_2px_0_#2a221d] whitespace-nowrap shrink-0 sm:px-3"
+            className="pixel-btn inline-flex h-9 cursor-pointer items-center gap-1.5 px-2.5 text-xs whitespace-nowrap shrink-0 sm:px-3 sm:text-sm"
           >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <PixelArrowLeft className="h-3.5 w-4" />
             <span className="hidden sm:inline">Bản đồ cũ</span>
           </button>
         </div>
       </header>
 
-      {/* 50-Stage Campaign Grid Picker Modal (highlighting BOSS 20, 35, 50) */}
+      {/* 50-Stage Campaign Pixel Grid Picker Modal */}
       {stageMenuOpen ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#17100e]/70 p-3"
           onClick={() => setStageMenuOpen(false)}
         >
           <div
@@ -827,28 +869,28 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             aria-modal="true"
             aria-label="Chọn màn chơi 1 đến 50"
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88dvh] w-full max-w-lg flex-col rounded-2xl border-2 border-[#2a221d] bg-[#fffaf0] p-3 text-[#2a221d] shadow-[0_6px_0_#2a221d] sm:p-4"
+            className="pixel-panel flex max-h-[88dvh] w-full max-w-lg flex-col p-3 text-[#251b18] sm:p-4"
           >
-            <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="mb-2.5 flex items-center justify-between gap-2 border-b-2 border-[#251b18] pb-2">
               <div>
-                <h2 className="font-display text-base font-extrabold leading-tight sm:text-lg">
+                <h2 className="text-lg leading-tight sm:text-xl">
                   Chọn Màn (1–{REAL_TOTAL_STAGES})
                 </h2>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#6c5b50]">
-                  Màn Boss: <span className="font-extrabold text-[#b91c1c]">{BOSS_STAGES.join(' · ')}</span>
+                <p className="mt-0.5 text-xs text-[#6e5648]">
+                  Màn Boss: <span className="text-[#c23b3b]">{BOSS_STAGES.join(' · ')}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setStageMenuOpen(false)}
                 aria-label="Đóng bảng chọn màn"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border-2 border-[#2a221d] bg-[#ede4d3] text-[#2a221d]"
+                className="pixel-btn inline-flex h-8 w-8 cursor-pointer items-center justify-center"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <PixelClose className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="mb-2 flex flex-wrap gap-1.5">
+            <div className="mb-2.5 flex flex-wrap gap-1.5">
               {BOSS_STAGES.map((bs) => {
                 const cfg = REAL_STAGES[bs - 1];
                 return (
@@ -856,13 +898,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     key={`jump-boss-${bs}`}
                     type="button"
                     onClick={() => handleSwitchStage(bs)}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border-2 border-[#2a221d] px-2.5 py-1 text-[11px] font-extrabold transition-transform active:scale-95 ${
-                      sim.stage === bs
-                        ? 'bg-[#b91c1c] text-white'
-                        : 'bg-[#facc15] text-[#2a221d] hover:brightness-105'
+                    className={`inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs ${
+                      sim.stage === bs ? 'pixel-btn-danger' : 'pixel-btn-gold'
                     }`}
                   >
-                    <Crown className="h-3 w-3" aria-hidden="true" />
+                    <PixelCrown className="h-3.5 w-3.5" color={sim.stage === bs ? '#fff3b0' : '#c23b3b'} />
                     <span>BOSS {bs}</span>
                     <span className="hidden opacity-85 sm:inline">· {cfg.bossTitle}</span>
                   </button>
@@ -870,14 +910,14 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               })}
             </div>
 
-            <div className="space-y-2.5 overflow-y-auto pr-0.5">
+            <div className="space-y-2.5 overflow-y-auto pr-1">
               {CAMPAIGN_CHAPTERS.map((chap) => {
                 const chapterStages = REAL_STAGES.slice(chap.startStage - 1, chap.endStage);
                 return (
                   <section key={chap.id}>
-                    <div className="mb-1 flex items-baseline justify-between gap-2 text-[11px] font-extrabold text-[#4b3d33]">
+                    <div className="mb-1 flex items-baseline justify-between gap-2 text-xs text-[#3f312b]">
                       <span>{chap.index}. {chap.label}</span>
-                      <span className="font-mono text-[10px] font-bold text-[#7c6a5c] tabular-nums">
+                      <span className="text-[11px] text-[#6e5648] tabular-nums">
                         Màn {chap.startStage}–{chap.endStage}
                       </span>
                     </div>
@@ -890,16 +930,16 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                             type="button"
                             onClick={() => handleSwitchStage(st.stage)}
                             aria-label={`Vào màn ${st.stage}: ${st.name}`}
-                            className={`relative flex h-9 cursor-pointer flex-col items-center justify-center rounded-lg border font-mono text-xs font-extrabold tabular-nums transition-colors ${
+                            className={`relative flex h-9 cursor-pointer flex-col items-center justify-center text-xs tabular-nums ${
                               selected
-                                ? 'border-[#2a221d] bg-[#2a221d] text-[#fef08a] shadow-xs'
+                                ? 'pixel-btn-dark'
                                 : st.isBoss
-                                  ? 'border-[#b91c1c] bg-[#fef08a] text-[#991b1b] hover:bg-[#fde047]'
-                                  : 'border-[#d4c7b0] bg-[#f4ecde] text-[#2a221d] hover:border-[#2a221d] hover:bg-[#ede4d3]'
+                                  ? 'pixel-btn-gold'
+                                  : 'pixel-btn'
                             }`}
                           >
                             {st.isBoss ? (
-                              <Crown className="h-2.5 w-2.5 leading-none text-[#b91c1c]" aria-hidden="true" />
+                              <PixelCrown className="h-2.5 w-3" color={selected ? '#fff3b0' : '#c23b3b'} />
                             ) : null}
                             <span className={st.isBoss ? 'text-[10px] leading-none' : ''}>{st.stage}</span>
                           </button>
@@ -914,11 +954,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
         </div>
       ) : null}
 
-      {/* Bottom Play Controls */}
+      {/* Bottom Medieval Pixel-Art Control Dock */}
       <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center px-2 pb-1.5 sm:pb-2.5">
-        <div className="pointer-events-auto flex max-w-[98vw] flex-col items-center gap-1 rounded-2xl border-2 border-[#2a221d] bg-[#fffaf0]/95 p-1 shadow-[0_3px_0_#2a221d] sm:p-1.5">
-          <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
-            <div role="group" aria-label="Chọn tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
+        <div className="pixel-panel pointer-events-auto flex max-w-[98vw] flex-col items-center gap-1.5 p-1.5 sm:p-2">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <div role="group" aria-label="Chọn tháp" className="pixel-inset flex items-center gap-1 p-0.5">
               {SHORT_NAMES.map((label, idx) => (
                 <button
                   key={label}
@@ -927,8 +967,10 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     setSelectedIdx(idx);
                     playHudClickSound(soundOn, 'soft');
                   }}
-                  className={`cursor-pointer whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-extrabold transition-colors sm:px-2.5 sm:py-1 sm:text-xs ${
-                    selectedIdx === idx ? 'bg-[#2a221d] text-white' : 'text-[#5b4c42] hover:text-[#2a221d]'
+                  className={`pixel-chip cursor-pointer whitespace-nowrap px-2.5 py-0.5 text-xs sm:px-3 sm:py-1 sm:text-sm ${
+                    selectedIdx === idx
+                      ? 'bg-[#3f312b] text-[#fff3b0]'
+                      : 'border-transparent bg-transparent text-[#3f312b] hover:bg-[#e3d3b4]'
                   }`}
                 >
                   {label}
@@ -936,7 +978,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               ))}
             </div>
 
-            <div role="group" aria-label="Độ hiếm tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
+            <div role="group" aria-label="Độ hiếm tháp" className="pixel-inset flex items-center gap-0.5 p-0.5">
               {RARITY_ORDER.map((rid) => {
                 const r = TOWER_RARITIES[rid];
                 const active = activeTower.rarity === rid;
@@ -945,12 +987,14 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     key={rid}
                     type="button"
                     onClick={() => handleSetRarity(rid)}
-                    className={`cursor-pointer whitespace-nowrap rounded-lg px-2 py-0.5 text-[10.5px] font-extrabold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
-                      active ? 'text-[#1c1917] shadow-xs' : 'text-[#5b4c42] hover:text-[#1c1917]'
+                    className={`pixel-chip cursor-pointer whitespace-nowrap px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs ${
+                      active
+                        ? 'text-[#251b18]'
+                        : 'border-transparent bg-transparent text-[#4a3832] hover:bg-[#e3d3b4]'
                     }`}
                     style={
                       active
-                        ? { backgroundColor: r.color, boxShadow: `0 0 0 1.5px ${r.borderColor} inset` }
+                        ? { backgroundColor: r.color, borderColor: '#251b18' }
                         : undefined
                     }
                   >
@@ -961,15 +1005,17 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
-            <div role="group" aria-label="Cấp độ tháp" className="flex items-center gap-0.5 rounded-xl bg-[#ede4d3] p-0.5">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <div role="group" aria-label="Cấp độ tháp" className="pixel-inset flex items-center gap-0.5 p-0.5">
               {([1, 2, 3] as const).map((lv) => (
                 <button
                   key={lv}
                   type="button"
                   onClick={() => handleSetLevel(lv)}
-                  className={`cursor-pointer whitespace-nowrap rounded-lg px-2 py-0.5 text-[10.5px] font-extrabold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
-                    activeTower.level === lv ? 'bg-[#479662] text-white' : 'text-[#5b4c42] hover:text-[#2a221d]'
+                  className={`pixel-chip cursor-pointer whitespace-nowrap px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs ${
+                    activeTower.level === lv
+                      ? 'bg-[#4d8a4b] text-[#fff7e2]'
+                      : 'border-transparent bg-transparent text-[#3f312b] hover:bg-[#e3d3b4]'
                   }`}
                 >
                   Cấp {lv}
@@ -984,13 +1030,13 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 playHudClickSound(soundOn, 'soft');
               }}
               aria-label={paused ? 'Tiếp tục' : 'Tạm dừng'}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border border-[#cbbda7] bg-[#f4ecde] px-2 text-[10.5px] font-bold text-[#2a221d] whitespace-nowrap shrink-0 sm:h-7 sm:text-[11px]"
+              className="pixel-btn inline-flex h-7 cursor-pointer items-center gap-1.5 px-2 text-xs whitespace-nowrap shrink-0 sm:h-8"
             >
-              {paused ? <Play className="h-3 w-3" aria-hidden="true" /> : <Pause className="h-3 w-3" aria-hidden="true" />}
+              {paused ? <PixelPlay className="h-3 w-2.5" /> : <PixelPause className="h-3 w-2.5" />}
               <span className="hidden sm:inline">{paused ? 'Chạy' : 'Dừng'}</span>
             </button>
 
-            <div role="group" aria-label="Tốc độ" className="flex items-center gap-0.5 rounded-lg bg-[#ede4d3] p-0.5">
+            <div role="group" aria-label="Tốc độ" className="pixel-inset flex items-center gap-0.5 p-0.5">
               {([0.35, 1, 2] as const).map((sp) => (
                 <button
                   key={sp}
@@ -999,8 +1045,10 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                     setSpeed(sp);
                     playHudClickSound(soundOn, 'soft');
                   }}
-                  className={`cursor-pointer whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums sm:text-[10.5px] ${
-                    speed === sp ? 'bg-white text-[#2a221d] shadow-xs' : 'text-[#6c5b50]'
+                  className={`pixel-chip cursor-pointer whitespace-nowrap px-1.5 py-0.5 text-[11px] tabular-nums sm:text-xs ${
+                    speed === sp
+                      ? 'bg-[#fff7e2] text-[#251b18]'
+                      : 'border-transparent bg-transparent text-[#5a463a]'
                   }`}
                 >
                   {sp}×
@@ -1011,9 +1059,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
             <button
               type="button"
               onClick={handleSpawnWave}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border border-[#2a221d] bg-[#f2b144] px-2 text-[10.5px] font-extrabold text-[#2a221d] whitespace-nowrap shrink-0 sm:h-7 sm:text-[11px]"
+              className="pixel-btn-gold inline-flex h-7 cursor-pointer items-center gap-1.5 px-2.5 text-xs whitespace-nowrap shrink-0 sm:h-8"
             >
-              <Plus className="h-3 w-3" aria-hidden="true" />
+              <PixelPlus className="h-3 w-3" />
               <span>Thả đợt</span>
             </button>
 
@@ -1021,9 +1069,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               type="button"
               onClick={handleRebuild}
               aria-label="Phát lại hoạt ảnh xây tháp"
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border border-[#cbbda7] bg-[#f4ecde] px-2 text-[10.5px] font-bold text-[#2a221d] whitespace-nowrap shrink-0 sm:h-7 sm:text-[11px]"
+              className="pixel-btn inline-flex h-7 cursor-pointer items-center gap-1.5 px-2 text-xs whitespace-nowrap shrink-0 sm:h-8"
             >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <PixelRefresh className="h-3 w-3" />
               <span className="hidden sm:inline">Xây lại</span>
             </button>
 
@@ -1035,11 +1083,11 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               }}
               aria-pressed={showRange}
               aria-label={showRange ? 'Ẩn tầm bắn' : 'Hiện tầm bắn'}
-              className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[10.5px] font-bold whitespace-nowrap shrink-0 sm:h-7 sm:text-[11px] ${
-                showRange ? 'border-[#2a221d] bg-[#2a221d] text-white' : 'border-[#cbbda7] bg-[#f4ecde] text-[#6c5b50]'
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 px-2 text-xs whitespace-nowrap shrink-0 sm:h-8 ${
+                showRange ? 'pixel-btn-dark' : 'pixel-btn'
               }`}
             >
-              <Compass className="h-3 w-3" aria-hidden="true" />
+              <PixelTarget className="h-3 w-3" />
               <span className="hidden md:inline">Tầm bắn</span>
             </button>
           </div>
