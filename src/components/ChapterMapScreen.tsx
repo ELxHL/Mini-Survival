@@ -139,10 +139,10 @@ export function ChapterMapScreen({
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {/* Crisp Medieval Pixel Top HUD */}
         <header
-          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[48px] items-center justify-between gap-2 px-2.5 sm:h-[56px] sm:px-4"
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[40px] items-center justify-between gap-2 px-2.5 sm:h-[48px] sm:px-4"
           style={{
-            backgroundColor: 'rgba(23, 16, 14, 0.38)',
-            borderBottom: '2px solid rgba(37, 27, 24, 0.72)',
+            backgroundColor: 'rgba(23, 16, 14, 0.48)',
+            borderBottom: '2px solid rgba(37, 27, 24, 0.8)',
           }}
         >
           <div className="pointer-events-auto flex items-center gap-1.5">

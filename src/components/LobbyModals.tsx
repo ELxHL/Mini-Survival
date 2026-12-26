@@ -90,11 +90,11 @@ export function LobbyModal({
       onClick={onClose}
     >
       <div
-        className="pixel-panel flex max-h-[90dvh] w-[min(95vw,600px)] flex-col overflow-hidden"
+        className="pixel-panel flex max-h-[92dvh] w-[min(96vw,680px)] flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#251b18] bg-[#e2d2b0] px-3 py-2 sm:px-4 sm:py-2.5">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#251b18] bg-[#e2d2b0] px-3 py-1.5 sm:px-4 sm:py-2.5">
           <div className="flex items-center gap-2">
             {kind === 'upgrade' ? (
               <PixelArrowUp className="h-4 w-4" color="#376b36" />
@@ -113,7 +113,7 @@ export function LobbyModal({
           <div className="flex items-center gap-2">
             {kind !== 'settings' ? (
               <span className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-0.5 text-xs text-[#9ce4ff]">
-                <PixelGem className="h-3 w-3" />
+                <PixelGem className="h-3.5 w-3.5" />
                 <span className="tabular-nums">{meta.gems}</span>
               </span>
             ) : null}
@@ -126,15 +126,15 @@ export function LobbyModal({
               aria-label="Đóng"
               className="pixel-btn-dark flex h-7 w-7 cursor-pointer items-center justify-center"
             >
-              <PixelClose className="h-3 w-3" color="#fff9e8" />
+              <PixelClose className="h-3.5 w-3.5" color="#fff9e8" />
             </button>
           </div>
         </div>
 
         {/* Scrollable Content Body (never clips even on mobile landscape) */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-3.5">
+        <div className="flex-1 overflow-y-auto px-3 py-2 sm:px-4 sm:py-3">
           {kind === 'upgrade' ? (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {UPGRADE_BRANCH_LIST.map((branch) => {
                 const def = META_UPGRADE_DEFS[branch];
                 const lv = meta.upgradeLevels[branch] ?? 0;

@@ -1,0 +1,1040 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getEnemyBitmap64,
+  getEnemyBitmapInfo64,
+  getPropBitmap64,
+  getTowerBaseBitmap64,
+  getTowerCharBitmap64,
+  getTowerPadBitmap64,
+  warmupStageBitmaps64,
+} from '../game/canvasSpriteCache';
+import {
+  WAVE_CALL_COOLDOWN_SEC,
+  type StageWavePlan,
+} from '../game/campaignWaves';
+import { getOrBakeStageCanvas } from '../game/modularMapBaker';
+import type { ModularBridge, ModularMapData, ModularProp } from '../game/modularMapGen';
+import {
+  getEnemySpriteSize,
+  resolveEnemyAnimFrame,
+  type PixelEnemyKey,
+} from '../game/pixelSprites';
+import { resolveTowerAnimFrame } from '../game/pixelTowers';
+import { getResolvedMapLayout } from '../game/realCampaignData';
+type ResolvedMapLayout = ReturnType<typeof getResolvedMapLayout>;
+import { samplePolylineAt, type PolylineMetrics } from '../game/roadMotion';
+import { resolveAnimatedFrameIndex } from '../game/spriteStudioStore';
+import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
+import { TOWER_DEFS, type BuiltTower, type TowerTypeId } from '../game/towerData';
+
+const INK = '#251b18';
+
+export interface LiveEnemy {
+  id: number;
+  progress: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  hitFlash: number;
+  enemyKey: PixelEnemyKey;
+  rewardGold: number;
+  hpDamage: number;
+  isBoss?: boolean;
+  bossName?: string;
+  state: 'walk' | 'attack';
+  attackAge: number;
+}
+
+export interface ActiveProjectile {
+  id: number;
+  kind: TowerTypeId;
+  level: 1 | 2 | 3;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  targetId: number | null;
+  x: number;
+  y: number;
+  angleDeg: number;
+  progress: number;
+  duration: number;
+  damage: number;
+  splashRadius: number;
+}
+
+export interface BlastEffect {
+  id: number;
+  kind: 'explosion' | 'magic' | 'spark';
+  x: number;
+  y: number;
+  radius: number;
+  age: number;
+  duration: number;
+}
+
+export interface DamagePop {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  age: number;
+  duration: number;
+}
+
+export interface DyingEnemy {
+  id: number;
+  x: number;
+  y: number;
+  enemyKey: PixelEnemyKey;
+  isBoss?: boolean;
+  age: number;
+  duration: number;
+}
+
+export interface TowerAnimState {
+  facing: 1 | -1;
+  aimAngleDeg: number;
+  shotPulse: number;
+  fireFlashTimer: number;
+  attackProgress: number;
+  attackAnimAge: number;
+  attackAnimDuration: number;
+  drawProgress: number;
+}
+
+export interface BattleSimState {
+  elapsed: number;
+  nextId: number;
+  enemies: LiveEnemy[];
+  dyingEnemies: DyingEnemy[];
+  projectiles: ActiveProjectile[];
+  blasts: BlastEffect[];
+  pops: DamagePop[];
+  cooldowns: Record<number, number>;
+  towerAnims: Record<number, TowerAnimState>;
+  spawnQueue: Array<{ enemyKey: PixelEnemyKey; hpMult: number; speedMult: number; rewardGold: number; delay: number; isBoss?: boolean; bossName?: string }>;
+  spawnTimer: number;
+  waveCooldown: number;
+  lastCooldownDisplay: number;
+  flagHitFlash: number;
+  bannerTimer: number;
+}
+
+export interface RangeOverlayData {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rangeVal: number;
+  label: string;
+  theme: { fill: string; ring: string; badgeBg: string; badgeText: string };
+}
+
+interface BattlefieldCanvasProps {
+  stage: number;
+  layout: ResolvedMapLayout;
+  wavePlan: StageWavePlan;
+  roadMetrics: PolylineMetrics;
+  simRef: React.MutableRefObject<BattleSimState>;
+  towers: Record<number, BuiltTower>;
+  selectedSlotIdx: number | null;
+  rangeOverlay: RangeOverlayData | null;
+  isPaused: boolean;
+  showWaveCallButton: boolean;
+  waveCanCall: boolean;
+  waveLockedByCooldown: boolean;
+  waveCooldownRemaining: number;
+  nextWaveNumber: number;
+  earlyBonus: number;
+  callBtnX: number;
+  callBtnY: number;
+  spawnAngleDeg: number;
+  onSelectSlot: (idx: number) => void;
+  onDeselect: () => void;
+  onCallNextWave: () => void;
+}
+
+function drawBridge(ctx: CanvasRenderingContext2D, br: ModularBridge): void {
+  const halfW = br.width * 0.5;
+  ctx.save();
+  ctx.translate(Math.round(br.x), Math.round(br.y));
+  ctx.rotate((br.angleDeg * Math.PI) / 180);
+
+  if (br.kind === 'stone') {
+    ctx.fillStyle = 'rgba(22, 18, 14, 0.42)';
+    ctx.fillRect(-halfW + 4, -30, br.width, 68);
+    ctx.fillStyle = INK;
+    ctx.fillRect(-halfW - 2, -36, br.width + 4, 72);
+    ctx.fillStyle = '#616066';
+    ctx.fillRect(-halfW + 2, -32, br.width - 4, 64);
+    ctx.fillStyle = '#a8a092';
+    ctx.fillRect(-halfW + 4, -30, br.width - 8, 60);
+    ctx.fillStyle = '#6f6a64';
+    for (const px of [-26, -8, 10, 28]) ctx.fillRect(px, -30, 4, 60);
+    ctx.fillStyle = INK;
+    ctx.fillRect(-halfW - 6, -44, br.width + 12, 16);
+    ctx.fillRect(-halfW - 6, 28, br.width + 12, 16);
+    ctx.fillStyle = '#7a7266';
+    ctx.fillRect(-halfW - 4, -42, br.width + 8, 12);
+    ctx.fillStyle = '#5e5954';
+    ctx.fillRect(-halfW - 4, 30, br.width + 8, 12);
+    for (const px of [-halfW - 2, -4, halfW - 6]) {
+      ctx.fillStyle = INK;
+      ctx.fillRect(px - 2, -48, 14, 18);
+      ctx.fillRect(px - 2, 26, 14, 18);
+      ctx.fillStyle = '#bdb5a6';
+      ctx.fillRect(px, -46, 10, 14);
+      ctx.fillStyle = '#8d8882';
+      ctx.fillRect(px, 28, 10, 14);
+    }
+  } else {
+    ctx.fillStyle = 'rgba(22, 18, 14, 0.40)';
+    ctx.fillRect(-halfW + 4, -30, br.width, 68);
+    ctx.fillStyle = INK;
+    ctx.fillRect(-halfW - 2, -36, br.width + 4, 72);
+    ctx.fillStyle = '#6b4528';
+    ctx.fillRect(-halfW + 2, -32, br.width - 4, 64);
+    const planks = [-34, -22, -10, 2, 14, 26];
+    planks.forEach((px, i) => {
+      ctx.fillStyle = i % 2 === 0 ? '#96683c' : '#7d5430';
+      ctx.fillRect(px, -30, 10, 60);
+      ctx.fillStyle = '#3f281b';
+      ctx.fillRect(px, -30, 2, 60);
+      ctx.fillStyle = '#c4945a';
+      ctx.fillRect(px + 2, -26, 2, 2);
+      ctx.fillRect(px + 2, 22, 2, 2);
+    });
+    ctx.fillStyle = INK;
+    ctx.fillRect(-halfW - 6, -44, br.width + 12, 14);
+    ctx.fillRect(-halfW - 6, 30, br.width + 12, 14);
+    ctx.fillStyle = '#6b4528';
+    ctx.fillRect(-halfW - 4, -42, br.width + 8, 10);
+    ctx.fillStyle = '#4f331d';
+    ctx.fillRect(-halfW - 4, 32, br.width + 8, 10);
+    for (const px of [-halfW - 2, -4, halfW - 6]) {
+      ctx.fillStyle = INK;
+      ctx.fillRect(px - 2, -48, 12, 16);
+      ctx.fillRect(px - 2, 28, 12, 16);
+      ctx.fillStyle = '#c4945a';
+      ctx.fillRect(px, -46, 8, 12);
+      ctx.fillStyle = '#855a31';
+      ctx.fillRect(px, 30, 8, 12);
+    }
+  }
+  ctx.restore();
+}
+
+function drawProp(
+  ctx: CanvasRenderingContext2D,
+  prop: ModularProp,
+  shadowRgba: string,
+  elapsed: number,
+): void {
+  const frameCount = prop.id === 'windmill' || prop.id === 'campfire' || prop.id === 'lanternPost' ? 2 : 1;
+  const fps = prop.id === 'campfire' ? 6 : prop.id === 'windmill' ? 3 : 2;
+  const frameIdx =
+    frameCount > 1 ? resolveAnimatedFrameIndex(elapsed + prop.swaySeed * 0.17, frameCount, fps) : 0;
+  const bmp = getPropBitmap64(prop.id, frameIdx, prop.isGroundDetail);
+
+  const rx = Math.round(prop.x);
+  const ry = Math.round(prop.y);
+
+  if (!prop.isGroundDetail) {
+    const shW = Math.round((prop.w * 0.56) / 2) * 2;
+    const shH = Math.max(8, Math.round((prop.h * 0.16) / 2) * 2);
+    ctx.fillStyle = shadowRgba;
+    ctx.fillRect(rx - shW / 2 + 4, ry - shH / 2 + 3, shW - 8, shH);
+    ctx.fillRect(rx - shW / 2, ry - shH / 2 + 5, shW, Math.max(4, shH - 4));
+  }
+
+  // Keep 64×64 crisp pixel ratio proportional to prop's real dimensions
+  const drawSize = Math.max(prop.w, prop.h) * 1.12;
+  const dx = Math.round(-drawSize / 2);
+  const dy = prop.isGroundDetail ? Math.round(-drawSize * 0.56) : Math.round(-drawSize + 8);
+
+  if (prop.flipX) {
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(-1, 1);
+    ctx.drawImage(bmp, dx, dy, drawSize, drawSize);
+    ctx.restore();
+  } else {
+    ctx.drawImage(bmp, rx + dx, ry + dy, drawSize, drawSize);
+  }
+}
+
+function drawStreamRipples(
+  ctx: CanvasRenderingContext2D,
+  map: ModularMapData,
+  elapsed: number,
+): void {
+  const pts = map.streamPoints;
+  if (!pts || pts.length < 2) return;
+  const isLava = map.biome.streamKind === 'lava';
+  const color = isLava ? '#fff0a0' : '#d9f4ff';
+  const count = Math.max(6, Math.min(18, Math.floor(pts.length * 0.6)));
+  const speed = isLava ? 0.08 : 0.13;
+
+  ctx.fillStyle = color;
+  for (let i = 0; i < count; i++) {
+    const u = (i / count + elapsed * speed) % 1;
+    const idx = Math.min(pts.length - 1, Math.floor(u * (pts.length - 1)));
+    const pt = pts[idx];
+    const snapX = Math.round((pt.x + ((i % 3) - 1) * 10) / 2) * 2;
+    const snapY = Math.round(pt.y / 2) * 2;
+    ctx.globalAlpha = 0.62;
+    ctx.fillRect(snapX - 6, snapY - 2, 12, 3);
+    ctx.globalAlpha = 0.36;
+    ctx.fillRect(snapX - 2, snapY - 5, 4, 3);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawStartMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angleDeg: number,
+): void {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.rotate((angleDeg * Math.PI) / 180);
+  ctx.fillStyle = INK;
+  ctx.fillRect(-16, -12, 32, 24);
+  ctx.fillStyle = '#c73f3a';
+  ctx.fillRect(-12, -8, 24, 16);
+  ctx.fillStyle = '#fff9e8';
+  ctx.fillRect(-6, -4, 4, 8);
+  ctx.fillRect(-2, -2, 4, 4);
+  ctx.fillRect(2, -1, 4, 2);
+  ctx.restore();
+}
+
+function drawGoalFlag(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  elapsed: number,
+  hitFlash: number,
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const flutter = Math.round(Math.sin(elapsed * 5.2) * 2);
+
+  // Blocky contact shadow
+  ctx.fillStyle = 'rgba(22, 18, 14, 0.34)';
+  ctx.fillRect(rx - 14, ry + 1, 28, 6);
+  // Stone plinth
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 12, ry - 4, 24, 10);
+  ctx.fillStyle = '#8d8882';
+  ctx.fillRect(rx - 10, ry - 2, 20, 6);
+  // Pole
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 4, ry - 64, 8, 62);
+  ctx.fillStyle = '#c4945a';
+  ctx.fillRect(rx - 2, ry - 62, 4, 58);
+  // Gold finial
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 6, ry - 70, 12, 10);
+  ctx.fillStyle = '#f5cc58';
+  ctx.fillRect(rx - 4, ry - 68, 8, 6);
+  // Banner
+  const flagBg = hitFlash > 0.25 ? '#fff2cc' : '#c93b34';
+  const flagTrim = hitFlash > 0.25 ? '#ff5e4d' : '#7d1f1b';
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx + 2, ry - 62, 34, 26 + Math.abs(flutter));
+  ctx.fillStyle = flagBg;
+  ctx.fillRect(rx + 4, ry - 58, 28, 18 + Math.max(0, flutter));
+  ctx.fillStyle = flagTrim;
+  ctx.fillRect(rx + 4, ry - 42, 28, 3);
+  // Shield heart emblem on flag
+  ctx.fillStyle = '#fff9e8';
+  ctx.fillRect(rx + 12, ry - 54, 4, 6);
+  ctx.fillRect(rx + 18, ry - 54, 4, 6);
+  ctx.fillRect(rx + 12, ry - 50, 10, 4);
+  ctx.fillRect(rx + 14, ry - 46, 6, 3);
+}
+
+function drawSkullWaveButton(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  canCall: boolean,
+  lockedByCooldown: boolean,
+  cooldownRemaining: number,
+  nextWaveNumber: number,
+  earlyBonus: number,
+  waveCooldownFloat: number,
+  elapsed: number,
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const wavePulse = Math.sin(elapsed * 5.2) * 0.5 + 0.5;
+
+  if (canCall) {
+    const pad = Math.round(wavePulse * 6);
+    ctx.strokeStyle = '#ffdf6b';
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.88 - wavePulse * 0.5;
+    ctx.strokeRect(rx - 32 - pad, ry - 32 - pad, 64 + pad * 2, 64 + pad * 2);
+    ctx.globalAlpha = 1;
+  }
+
+  // Beveled 56×56 crimson / slate shield
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 28, ry - 28, 56, 56);
+  ctx.fillStyle = canCall ? '#c93b34' : '#4b403c';
+  ctx.fillRect(rx - 24, ry - 24, 48, 48);
+
+  if (lockedByCooldown) {
+    const pct = Math.max(0, Math.min(1, 1 - waveCooldownFloat / WAVE_CALL_COOLDOWN_SEC));
+    const fillH = Math.round(48 * pct);
+    if (fillH > 0) {
+      ctx.fillStyle = '#853830';
+      ctx.fillRect(rx - 24, ry + 24 - fillH, 48, fillH);
+    }
+  }
+
+  ctx.fillStyle = canCall ? '#f07268' : '#73645e';
+  ctx.fillRect(rx - 24, ry - 24, 48, 5);
+  ctx.fillStyle = canCall ? '#7d1f1b' : '#2e2522';
+  ctx.fillRect(rx - 24, ry + 19, 48, 5);
+
+  // Crisp 64px-style pixel skull
+  ctx.globalAlpha = canCall ? 1 : 0.72;
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 10, ry - 16, 20, 4);
+  ctx.fillRect(rx - 14, ry - 12, 28, 14);
+  ctx.fillRect(rx - 8, ry + 2, 16, 8);
+  ctx.fillStyle = '#fff3d6';
+  ctx.fillRect(rx - 10, ry - 12, 20, 12);
+  ctx.fillRect(rx - 12, ry - 10, 24, 8);
+  ctx.fillStyle = '#fffdf5';
+  ctx.fillRect(rx - 10, ry - 12, 20, 3);
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 8, ry - 6, 5, 5);
+  ctx.fillRect(rx + 3, ry - 6, 5, 5);
+  if (canCall) {
+    ctx.fillStyle = '#ff5e4d';
+    ctx.fillRect(rx - 6, ry - 4, 2, 2);
+    ctx.fillRect(rx + 5, ry - 4, 2, 2);
+  }
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 2, ry, 4, 3);
+  ctx.fillStyle = '#e8d8b5';
+  ctx.fillRect(rx - 6, ry + 3, 12, 5);
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 3, ry + 4, 2, 4);
+  ctx.fillRect(rx + 1, ry + 4, 2, 4);
+  ctx.globalAlpha = 1;
+
+  // Label plaque (crisp high-contrast text without muddy faux-bold)
+  ctx.fillStyle = INK;
+  ctx.fillRect(rx - 44, ry + 30, 88, 22);
+  ctx.fillStyle = canCall ? '#eab242' : '#43352f';
+  ctx.fillRect(rx - 41, ry + 33, 82, 16);
+  ctx.font = '13px "Tiny5", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = canCall ? INK : '#fff3d6';
+  ctx.fillText(canCall ? `Đợt ${nextWaveNumber}` : `Chờ ${cooldownRemaining}s`, rx, ry + 41.5);
+
+  if (earlyBonus > 0) {
+    ctx.fillStyle = INK;
+    ctx.fillRect(rx - 26, ry - 48, 52, 16);
+    ctx.fillStyle = '#376b36';
+    ctx.fillRect(rx - 24, ry - 46, 48, 12);
+    ctx.font = 'bold 11px "Tiny5", monospace';
+    ctx.fillStyle = '#f4ffd6';
+    ctx.fillText(`+${earlyBonus}v`, rx, ry - 40);
+  }
+}
+
+export function BattlefieldCanvas({
+  stage,
+  layout,
+  wavePlan,
+  roadMetrics,
+  simRef,
+  towers,
+  selectedSlotIdx,
+  rangeOverlay,
+  isPaused,
+  showWaveCallButton,
+  waveCanCall,
+  waveLockedByCooldown,
+  waveCooldownRemaining,
+  nextWaveNumber,
+  earlyBonus,
+  callBtnX,
+  callBtnY,
+  spawnAngleDeg,
+  onSelectSlot,
+  onDeselect,
+  onCallNextWave,
+}: BattlefieldCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [drawBox, setDrawBox] = useState<{ left: number; top: number; width: number; height: number }>({
+    left: 0,
+    top: 0,
+    width: TRIO_ARENA_W,
+    height: TRIO_ARENA_H,
+  });
+
+  // Live props kept in refs so the 60fps canvas loop NEVER tears down or restarts
+  const stateRef = useRef({
+    layout,
+    roadMetrics,
+    towers,
+    selectedSlotIdx,
+    rangeOverlay,
+    isPaused,
+    showWaveCallButton,
+    waveCanCall,
+    waveLockedByCooldown,
+    waveCooldownRemaining,
+    nextWaveNumber,
+    earlyBonus,
+    callBtnX,
+    callBtnY,
+    spawnAngleDeg,
+  });
+  stateRef.current = {
+    layout,
+    roadMetrics,
+    towers,
+    selectedSlotIdx,
+    rangeOverlay,
+    isPaused,
+    showWaveCallButton,
+    waveCanCall,
+    waveLockedByCooldown,
+    waveCooldownRemaining,
+    nextWaveNumber,
+    earlyBonus,
+    callBtnX,
+    callBtnY,
+    spawnAngleDeg,
+  };
+
+  // Pre-baked 500×280 terrain canvas + fallback image
+  const bakedTerrain = useMemo(() => {
+    if (!layout.modular || typeof document === 'undefined') return null;
+    return getOrBakeStageCanvas(layout.modular, `stage-${stage}`);
+  }, [layout.modular, stage]);
+
+  const terrainRef = useRef<HTMLCanvasElement | null>(bakedTerrain);
+  terrainRef.current = bakedTerrain;
+
+  const { groundProps, standingProps } = useMemo(() => {
+    const props = layout.modular?.props ?? [];
+    const ground: ModularProp[] = [];
+    const standing: ModularProp[] = [];
+    for (const p of props) {
+      if (p.isGroundDetail) ground.push(p);
+      else standing.push(p);
+    }
+    standing.sort((a, b) => a.y - b.y);
+    return { groundProps: ground, standingProps: standing };
+  }, [layout.modular]);
+
+  const propsRef = useRef({ groundProps, standingProps });
+  propsRef.current = { groundProps, standingProps };
+
+  // Pre-warm 64×64 bitmaps whenever stage changes (eliminates first-wave stutter!)
+  useEffect(() => {
+    const propIds = layout.modular ? layout.modular.props.map((p) => p.id) : [];
+    const enemyKeys = new Set<PixelEnemyKey>();
+    for (const w of wavePlan.waves) {
+      for (const g of w.groups) enemyKeys.add(g.enemyKey);
+    }
+    warmupStageBitmaps64(propIds, Array.from(enemyKeys));
+  }, [layout.modular, wavePlan]);
+
+  // Fit 1000:560 battlefield tightly inside container without distortion or clipping
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const cw = el.clientWidth;
+      const ch = el.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+      const targetAspect = TRIO_ARENA_W / TRIO_ARENA_H;
+      const curAspect = cw / ch;
+      let width = cw;
+      let height = ch;
+      if (curAspect > targetAspect) {
+        height = ch;
+        width = Math.round(ch * targetAspect);
+      } else {
+        width = cw;
+        height = Math.round(cw / targetAspect);
+      }
+      const left = Math.round((cw - width) / 2);
+      const top = Math.round((ch - height) / 2);
+      setDrawBox({ left, top, width, height });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Dedicated zero-lag 60fps canvas render loop (decoupled from React setState!)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let rafId = 0;
+
+    const render = () => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+      const st = stateRef.current;
+      const s = simRef.current;
+      const mod = st.layout.modular;
+      const padBmp = getTowerPadBitmap64();
+
+      ctx.imageSmoothingEnabled = false;
+
+      // 1. Crisp 500×280 baked terrain blit (1 GPU call, < 0.2ms!)
+      if (terrainRef.current) {
+        ctx.drawImage(terrainRef.current, 0, 0, TRIO_ARENA_W, TRIO_ARENA_H);
+      } else {
+        ctx.fillStyle = st.layout.map.backdropHex;
+        ctx.fillRect(0, 0, TRIO_ARENA_W, TRIO_ARENA_H);
+      }
+
+      // 2. Animated pixel river/lava ripples
+      if (mod?.streamPoints) {
+        drawStreamRipples(ctx, mod, s.elapsed);
+      }
+
+      // 3. Wooden / stone pixel bridges + memoized ground details
+      if (mod) {
+        for (const br of mod.bridges) drawBridge(ctx, br);
+        for (const prop of propsRef.current.groundProps) {
+          drawProp(ctx, prop, mod.biome.shadowRgba, s.elapsed);
+        }
+      }
+
+      // 4. High-contrast tower firing range ring (fill & dashed ring under actors)
+      const ro = st.rangeOverlay;
+      if (ro) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(ro.cx, ro.cy, ro.rx, ro.ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = ro.theme.fill;
+        ctx.fill();
+        ctx.setLineDash([14, 10]);
+        ctx.lineWidth = 6.5;
+        ctx.strokeStyle = 'rgba(37, 27, 24, 0.72)';
+        ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = ro.theme.ring;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // 5. Spawn chevron + Goal flag
+      drawStartMarker(ctx, st.layout.spawnPt.x, st.layout.spawnPt.y, st.spawnAngleDeg);
+      drawGoalFlag(ctx, st.layout.exitPt.x, st.layout.exitPt.y, s.elapsed, s.flagHitFlash);
+
+      // 6. Memoized Y-sorted standing props (zero per-frame filter/sort allocation!)
+      for (const p of propsRef.current.standingProps) {
+        drawProp(ctx, p, 'rgba(22, 26, 16, 0.28)', s.elapsed);
+      }
+
+      // 7. Crisp 64×64 sandstone tower pads + split unflipped base + 50-frame rotating defender
+      const plusBob = Math.round(Math.sin(s.elapsed * 4.5) * 2.5);
+      st.layout.towerSlots.forEach((slot, idx) => {
+        const sx = Math.round(slot.x);
+        const sy = Math.round(slot.y);
+        const isSelected = st.selectedSlotIdx === idx;
+        const built = st.towers[idx] ?? null;
+        const anim = s.towerAnims[idx];
+
+        // Stepped blocky pad shadow
+        ctx.fillStyle = 'rgba(22, 26, 16, 0.30)';
+        ctx.fillRect(sx - 36, sy + 10, 72, 14);
+        ctx.fillRect(sx - 42, sy + 14, 84, 6);
+
+        // 64×64 crisp sandstone pad
+        ctx.drawImage(padBmp, sx - 44, sy - 22, 88, 56);
+
+        if (isSelected) {
+          ctx.fillStyle = INK;
+          ctx.fillRect(sx - 44, sy - 18, 12, 4);
+          ctx.fillRect(sx - 44, sy - 18, 4, 12);
+          ctx.fillRect(sx + 32, sy - 18, 12, 4);
+          ctx.fillRect(sx + 40, sy - 18, 4, 12);
+          ctx.fillRect(sx - 44, sy + 22, 12, 4);
+          ctx.fillRect(sx - 44, sy + 14, 4, 12);
+          ctx.fillRect(sx + 32, sy + 22, 12, 4);
+          ctx.fillRect(sx + 40, sy + 14, 4, 12);
+          ctx.fillStyle = '#fff2b5';
+          ctx.fillRect(sx - 42, sy - 16, 10, 2);
+          ctx.fillRect(sx - 42, sy - 16, 2, 10);
+          ctx.fillRect(sx + 32, sy - 16, 10, 2);
+          ctx.fillRect(sx + 40, sy - 16, 2, 10);
+          ctx.fillRect(sx - 42, sy + 22, 10, 2);
+          ctx.fillRect(sx - 42, sy + 14, 2, 10);
+          ctx.fillRect(sx + 32, sy + 22, 10, 2);
+          ctx.fillRect(sx + 40, sy + 14, 2, 10);
+        }
+
+        if (!built) {
+          const py = sy - 8 + plusBob;
+          ctx.fillStyle = INK;
+          ctx.fillRect(sx - 12, py - 12, 24, 24);
+          ctx.fillStyle = isSelected ? '#ffdf6b' : '#eab242';
+          ctx.fillRect(sx - 10, py - 10, 20, 20);
+          ctx.fillStyle = '#fff4bd';
+          ctx.fillRect(sx - 10, py - 10, 20, 2);
+          ctx.fillStyle = '#9e6718';
+          ctx.fillRect(sx - 10, py + 8, 20, 2);
+          ctx.fillStyle = INK;
+          ctx.fillRect(sx - 2, py - 6, 4, 12);
+          ctx.fillRect(sx - 6, py - 2, 12, 4);
+        } else {
+          const baseIdx = Math.floor(s.elapsed * 4) % 4;
+          const isFiringFrame = Boolean(anim && anim.fireFlashTimer > 0);
+          const attackProg = anim?.attackProgress ?? -1;
+          const drawProg = anim?.drawProgress ?? 0;
+          const isAttacking = attackProg >= 0 || isFiringFrame || drawProg > 0.04;
+          const frameIdx = resolveTowerAnimFrame(s.elapsed, isFiringFrame, drawProg, 10, attackProg);
+
+          const baseBmp = getTowerBaseBitmap64(built.typeId, baseIdx);
+          const charBmp = getTowerCharBitmap64(
+            built.typeId,
+            isAttacking ? 'attack' : 'idle',
+            frameIdx,
+          );
+
+          // Crisp 64×64 tower rendered at 104×104 arena units (super readable!)
+          const twSize = 104;
+          const twX = sx - twSize / 2;
+          const twY = sy - twSize + 18;
+          ctx.drawImage(baseBmp, twX, twY, twSize, twSize);
+
+          const facing = anim?.facing ?? 1;
+          if (facing === -1) {
+            ctx.save();
+            ctx.translate(sx, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(charBmp, -twSize / 2, twY, twSize, twSize);
+            ctx.restore();
+          } else {
+            ctx.drawImage(charBmp, twX, twY, twSize, twSize);
+          }
+
+          // Crisp 3-star upgrade badge below tower
+          ctx.fillStyle = INK;
+          ctx.fillRect(sx - 22, sy + 15, 44, 14);
+          ctx.fillStyle = '#362924';
+          ctx.fillRect(sx - 20, sy + 17, 40, 10);
+          for (let lvl = 1; lvl <= 3; lvl++) {
+            const lx = sx + (lvl - 2) * 12;
+            const filled = lvl <= built.level;
+            ctx.fillStyle = filled ? '#f5cc58' : '#5e524d';
+            ctx.fillRect(lx - 1, sy + 19, 2, 6);
+            ctx.fillRect(lx - 3, sy + 21, 6, 2);
+            ctx.fillStyle = filled ? '#fff4bd' : '#7a6d67';
+            ctx.fillRect(lx - 1, sy + 21, 2, 2);
+          }
+        }
+      });
+
+      // 8. 50-frame 64×64 enemies sorted by Y (zero CSS filter lag!)
+      const activeEnemies = s.enemies
+        .map((en) => {
+          const p = samplePolylineAt(st.roadMetrics, en.progress);
+          return { en, x: Math.round(p.x), y: Math.round(p.y) };
+        })
+        .sort((a, b) => a.y - b.y);
+
+      for (const { en, x, y } of activeEnemies) {
+        const hpPct = Math.max(0, Math.min(1, en.hp / en.maxHp));
+        const animKey = st.isPaused ? 'idle' : en.state === 'attack' ? 'attack' : 'walk';
+        const frameIdx = resolveEnemyAnimFrame(
+          animKey,
+          animKey === 'attack' ? en.attackAge / 0.52 : s.elapsed + en.id * 0.13,
+          animKey === 'idle' ? 8 : 12,
+        );
+        const size = Math.round(getEnemySpriteSize(en.enemyKey, en.isBoss) * 1.18);
+        const { canvas: bmp, headTopFrac } = getEnemyBitmapInfo64(
+          en.enemyKey,
+          animKey,
+          frameIdx,
+          en.hitFlash > 0.25,
+        );
+        const drawY = y - size + 8;
+        const headY = Math.round(drawY + headTopFrac * size);
+
+        ctx.fillStyle = 'rgba(22, 18, 14, 0.34)';
+        ctx.fillRect(x - (en.isBoss ? 20 : 14), y + 2, en.isBoss ? 40 : 28, 6);
+
+        ctx.drawImage(bmp, x - size / 2, drawY, size, size);
+
+        if (en.isBoss) {
+          ctx.fillStyle = INK;
+          ctx.fillRect(x - 8, headY - 12, 16, 6);
+          ctx.fillStyle = '#f5cc58';
+          ctx.fillRect(x - 6, headY - 14, 4, 4);
+          ctx.fillRect(x + 2, headY - 14, 4, 4);
+          ctx.fillStyle = '#fff3b0';
+          ctx.fillRect(x - 2, headY - 16, 4, 6);
+          ctx.fillStyle = '#b87b16';
+          ctx.fillRect(x - 6, headY - 10, 12, 2);
+        }
+
+        const bw = en.isBoss ? 48 : 34;
+        const barY = en.isBoss ? headY - 24 : headY - 10;
+        ctx.fillStyle = INK;
+        ctx.fillRect(x - bw / 2, barY, bw, 6);
+        ctx.fillStyle = en.isBoss ? '#f5cc58' : hpPct > 0.45 ? '#70c466' : '#d9534f';
+        ctx.fillRect(x - bw / 2 + 2, barY + 2, Math.max(2, Math.round((bw - 4) * hpPct)), 2);
+      }
+
+      // Dying enemies (5-frame crumble)
+      for (const d of s.dyingEnemies) {
+        const frameIdx = resolveEnemyAnimFrame('die', d.age / d.duration);
+        const size = Math.round(getEnemySpriteSize(d.enemyKey, d.isBoss) * 1.18);
+        const bmp = getEnemyBitmap64(d.enemyKey, 'die', frameIdx);
+        ctx.globalAlpha = Math.max(0, 1 - Math.pow(d.age / d.duration, 2));
+        ctx.drawImage(bmp, Math.round(d.x - size / 2), Math.round(d.y - size + 8), size, size);
+      }
+      ctx.globalAlpha = 1;
+
+      // 9. Crisp projectiles
+      for (const pr of s.projectiles) {
+        const px = Math.round(pr.x);
+        const py = Math.round(pr.y);
+        if (pr.kind === 'archer') {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate((pr.angleDeg * Math.PI) / 180);
+          ctx.fillStyle = '#694224';
+          ctx.fillRect(-14, -1.5, 22, 3);
+          ctx.fillStyle = '#fff9e8';
+          ctx.fillRect(8, -3.5, 4, 7);
+          ctx.fillStyle = '#d4f56b';
+          ctx.fillRect(12, -1.5, 3, 3);
+          ctx.fillStyle = '#e05850';
+          ctx.fillRect(-16, -3.5, 4, 7);
+          ctx.restore();
+        } else if (pr.kind === 'cannon') {
+          ctx.fillStyle = INK;
+          ctx.fillRect(px - 9, py - 9, 18, 18);
+          ctx.fillStyle = '#3a404a';
+          ctx.fillRect(px - 7, py - 7, 14, 14);
+          ctx.fillStyle = '#9aa6b5';
+          ctx.fillRect(px - 5, py - 5, 5, 5);
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillRect(px + 2, py - 10, 5, 5);
+        } else {
+          ctx.fillStyle = '#1e74ab';
+          ctx.fillRect(px - 7, py - 7, 14, 14);
+          ctx.fillStyle = '#91ecff';
+          ctx.fillRect(px - 5, py - 5, 10, 10);
+          ctx.fillStyle = '#f5feff';
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+      }
+
+      // 10. Explosions & AoE splash shockwaves
+      for (const b of s.blasts) {
+        const t = Math.min(1, b.age / b.duration);
+        const sz = Math.max(4, Math.round(b.radius * (0.45 + t * 0.6)));
+        ctx.globalAlpha = Math.max(0, 1 - t);
+        const bx = Math.round(b.x);
+        const by = Math.round(b.y);
+        if (b.kind === 'explosion') {
+          ctx.beginPath();
+          ctx.ellipse(
+            bx,
+            by,
+            Math.round(b.radius * (0.65 + t * 0.4)),
+            Math.round(b.radius * 0.72 * (0.65 + t * 0.4)),
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fillStyle = 'rgba(242, 120, 46, 0.24)';
+          ctx.fill();
+          ctx.strokeStyle = '#ffdf6b';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.fillStyle = '#f2782e';
+          ctx.fillRect(bx - sz * 0.75, by - sz * 0.45, sz * 1.5, sz * 0.9);
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillRect(bx - sz * 0.45, by - sz * 0.75, sz * 0.9, sz * 1.5);
+          ctx.fillStyle = '#fff9e6';
+          ctx.fillRect(bx - sz * 0.22, by - sz * 0.22, sz * 0.44, sz * 0.44);
+        } else if (b.kind === 'magic') {
+          ctx.strokeStyle = '#91ecff';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(bx - sz, by - sz, sz * 2, sz * 2);
+          ctx.fillStyle = '#f5feff';
+          ctx.fillRect(bx - sz * 0.4, by - sz * 0.4, sz * 0.8, sz * 0.8);
+        } else {
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillRect(bx - sz / 2, by - sz / 2, sz, sz);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // 11. Range label badge drawn above props/towers so trees never obscure it
+      if (ro) {
+        const bx = Math.max(96, Math.min(TRIO_ARENA_W - 96, Math.round(ro.cx)));
+        const topY = ro.cy - ro.ry;
+        const botY = ro.cy + ro.ry;
+        const by = Math.round(topY < 56 ? Math.min(TRIO_ARENA_H - 42, botY) : topY);
+        ctx.fillStyle = INK;
+        ctx.fillRect(bx - 76, by - 13, 152, 26);
+        ctx.fillStyle = ro.theme.badgeBg;
+        ctx.fillRect(bx - 74, by - 11, 148, 22);
+        ctx.strokeStyle = ro.theme.ring;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx - 72, by - 9, 144, 18);
+        ctx.font = 'bold 12px "Tiny5", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ro.theme.badgeText;
+        ctx.fillText(ro.label, bx, by + 0.5);
+      }
+
+      // 12. Wave-call skull button
+      if (st.showWaveCallButton) {
+        drawSkullWaveButton(
+          ctx,
+          st.callBtnX,
+          st.callBtnY,
+          st.waveCanCall,
+          st.waveLockedByCooldown,
+          st.waveCooldownRemaining,
+          st.nextWaveNumber,
+          st.earlyBonus,
+          s.waveCooldown,
+          s.elapsed,
+        );
+      }
+
+      // 12. Crisp damage / gold floating pops
+      ctx.font = 'bold 16px "Tiny5", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = INK;
+      for (const pop of s.pops) {
+        const t = Math.min(1, pop.age / pop.duration);
+        const py = Math.round(pop.y - t * 24);
+        const px = Math.round(pop.x);
+        ctx.globalAlpha = Math.max(0, 1 - t * 0.9);
+        ctx.strokeText(pop.text, px, py);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(pop.text, px, py);
+      }
+      ctx.globalAlpha = 1;
+
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [simRef]);
+
+  return (
+    <div
+      ref={containerRef}
+      onClick={onDeselect}
+      className="relative min-h-0 flex-1 w-full overflow-hidden"
+    >
+      {/* Crisp 1000×560 pixel battlefield canvas (GPU accelerated, zero React DOM churn!) */}
+      <div
+        style={{
+          left: drawBox.left,
+          top: drawBox.top,
+          width: drawBox.width,
+          height: drawBox.height,
+        }}
+        className="absolute"
+      >
+        <canvas
+          ref={canvasRef}
+          width={TRIO_ARENA_W}
+          height={TRIO_ARENA_H}
+          data-testid="battlefield-canvas"
+          className="pixelated block h-full w-full"
+          style={{ imageRendering: 'pixelated' }}
+        />
+
+        {/* Minimal accessible hit-target overlay ONLY for tower pads (4..6 buttons) & skull call button */}
+        {layout.towerSlots.map((slot, idx) => {
+          const built = towers[idx] ?? null;
+          const leftPct = (slot.x / TRIO_ARENA_W) * 100;
+          const topPct = (slot.y / TRIO_ARENA_H) * 100;
+          return (
+            <button
+              key={`pad-${idx}`}
+              type="button"
+              data-tower-slot={idx}
+              aria-label={
+                built
+                  ? `${TOWER_DEFS[built.typeId].name} cấp ${built.level} tại ô ${idx + 1}`
+                  : `Ô đặt tháp số ${idx + 1}`
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectSlot(idx);
+              }}
+              style={{
+                left: `${leftPct}%`,
+                top: `${topPct}%`,
+                width: '9.4%',
+                height: '15%',
+              }}
+              className="absolute -translate-x-1/2 -translate-y-[62%] cursor-pointer bg-transparent outline-none focus-visible:outline-2 focus-visible:outline-[#ffdf6b]"
+            />
+          );
+        })}
+
+        {showWaveCallButton ? (
+          <button
+            type="button"
+            data-wave-call={nextWaveNumber}
+            data-wave-ready={waveCanCall ? 'true' : 'false'}
+            aria-disabled={!waveCanCall}
+            aria-label={
+              waveCanCall
+                ? `Gọi đợt ${nextWaveNumber}`
+                : `Đợt ${nextWaveNumber} đang hồi ${waveCooldownRemaining} giây`
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onCallNextWave();
+            }}
+            style={{
+              left: `${(callBtnX / TRIO_ARENA_W) * 100}%`,
+              top: `${(callBtnY / TRIO_ARENA_H) * 100}%`,
+              width: '8.8%',
+              height: '17%',
+            }}
+            className={`absolute -translate-x-1/2 -translate-y-[44%] bg-transparent outline-none focus-visible:outline-2 focus-visible:outline-[#ffdf6b] ${
+              waveCanCall ? 'cursor-pointer' : 'cursor-not-allowed'
+            }`}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
