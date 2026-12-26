@@ -8,11 +8,21 @@ import {
   flattenWaveSpawns,
   getEarlyCallBonus,
   getStageWavePlan,
+  loadStageStars,
   saveStageStar,
   selectTowerTargets,
   type QueuedSpawn,
 } from '../game/campaignWaves';
 import { TOTAL_STAGES } from '../game/chapterMapData';
+import {
+  applyMetaToTowerStats,
+  computeStageGemReward,
+  getEffectiveStartingGold,
+  loadPlayerMeta,
+  savePlayerMeta,
+  updatePlayerSettings,
+  type PlayerMetaState,
+} from '../game/playerMetaStore';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
 import {
   PIXEL_ENEMY_ANIMS,
@@ -32,6 +42,7 @@ import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
   TOWER_DEFS,
   TOWER_LIST,
+  TOWER_RARITIES,
   buildTowerOnSlot,
   getSellRefund,
   getTowerBuildCost,
@@ -52,6 +63,7 @@ import {
   PixelClose,
   PixelCoin,
   PixelCrown,
+  PixelGem,
   PixelHeart,
   PixelPause,
   PixelPlay,
@@ -60,6 +72,8 @@ import {
   PixelSword,
   PixelTarget,
   PixelTrash,
+  PixelVolumeOff,
+  PixelVolumeOn,
 } from './PixelIcons';
 import { TowerUnit } from './TowerUnit';
 
@@ -155,6 +169,8 @@ type MatchOutcome = 'playing' | 'victory' | 'defeat';
 
 interface StagePreviewScreenProps {
   stage: number;
+  meta?: PlayerMetaState;
+  onUpdateMeta?: (next: PlayerMetaState) => void;
   onChangeStage: (nextStage: number) => void;
   onBackToMap: () => void;
 }
@@ -180,24 +196,27 @@ const RANGE_THEMES: Record<TowerTypeId, { fill: string; ring: string; badgeBg: s
   },
 };
 
-/**
- * Full Playable 50-Stage Pixel-Art Tower Defense Campaign Screen.
- * - Story-aligned wave rosters for Đồng Xanh (1-16), Thung Lũng Sông (17-34), Cao Nguyên Pháo Đài (35-50).
- * - Clickable animated pixel-art Wave Call Button positioned right at the enemy spawn point.
- * - Distinct tower balance (max Lv 3, Common tier):
- *   - Tháp Cung: Far range, medium damage, fast fire rate.
- *   - Tháp Pháo: Short range, high damage, AoE splash explosion.
- *   - Tháp Phép: Medium range, balanced damage & fire rate.
- * - Strict distinct multi-target rule: Lv 1 -> max 1, Lv 2 -> max 2, Lv 3 -> max 3 targets in range.
- *   (1 enemy in range = 1 shot even at Lv 3.)
- * - 50-frame enemy animations (idle 15, walk 15, attack 15, die 5) + split-layer rotating towers.
- * - Victory (1-3 stars persisted in localStorage) & Defeat screens.
- */
 export function StagePreviewScreen({
   stage,
+  meta: externalMeta,
+  onUpdateMeta,
   onChangeStage,
   onBackToMap,
 }: StagePreviewScreenProps) {
+  const [localMeta, setLocalMeta] = useState<PlayerMetaState>(() => externalMeta ?? loadPlayerMeta());
+  const meta = externalMeta ?? localMeta;
+  const applyMetaUpdate = useCallback(
+    (next: PlayerMetaState) => {
+      if (onUpdateMeta) {
+        onUpdateMeta(next);
+      } else {
+        setLocalMeta(next);
+        savePlayerMeta(next);
+      }
+    },
+    [onUpdateMeta],
+  );
+
   const wavePlan = useMemo(() => getStageWavePlan(stage), [stage]);
   const layout = useMemo(() => getResolvedMapLayout(stage), [stage]);
   const activeModular = layout.modular ?? null;
@@ -206,18 +225,21 @@ export function StagePreviewScreen({
 
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [previewTypeId, setPreviewTypeId] = useState<TowerTypeId | null>(null);
-  const [gold, setGold] = useState<number>(wavePlan.startingGold);
+  const [gold, setGold] = useState<number>(() =>
+    getEffectiveStartingGold(wavePlan.startingGold, meta),
+  );
   const [hp, setHp] = useState<number>(wavePlan.maxHp);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [speedMult, setSpeedMult] = useState<1 | 2>(1);
+  const [speedMult, setSpeedMult] = useState<1 | 2>(() => meta.settings.defaultSpeed);
   const [currentWave, setCurrentWave] = useState<number>(0); // 0 = before Wave 1
   const [waveCooldown, setWaveCooldown] = useState<number>(0);
   const [queuePending, setQueuePending] = useState<number>(0);
   const [kills, setKills] = useState<number>(0);
   const [outcome, setOutcome] = useState<MatchOutcome>('playing');
   const [earnedStars, setEarnedStars] = useState<1 | 2 | 3>(3);
-  const [waveBanner, setWaveBanner] = useState<string | null>(wavePlan.storyIntro);
+  const [earnedGems, setEarnedGems] = useState<number>(0);
+  const [waveBanner, setWaveBanner] = useState<string | null>(null);
   const [simSnap, setSimSnap] = useState<SimFrameSnapshot>({
     elapsed: 0,
     enemies: [],
@@ -263,6 +285,10 @@ export function StagePreviewScreen({
   hpRef.current = hp;
   const killsRef = useRef(kills);
   killsRef.current = kills;
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+  const applyMetaRef = useRef(applyMetaUpdate);
+  applyMetaRef.current = applyMetaUpdate;
 
   const simRef = useRef<{
     elapsed: number;
@@ -300,10 +326,11 @@ export function StagePreviewScreen({
 
   const resetStageState = useCallback(
     (plan: ReturnType<typeof getStageWavePlan>) => {
+      const m = metaRef.current;
       setSelectedSlotIdx(null);
       setPreviewTypeId(null);
       setTowers({});
-      setGold(plan.startingGold);
+      setGold(getEffectiveStartingGold(plan.startingGold, m));
       setHp(plan.maxHp);
       hpRef.current = plan.maxHp;
       setCurrentWave(0);
@@ -312,10 +339,11 @@ export function StagePreviewScreen({
       setQueuePending(0);
       setKills(0);
       killsRef.current = 0;
+      setEarnedGems(0);
       setOutcome('playing');
       outcomeRef.current = 'playing';
       setIsPaused(false);
-      setWaveBanner(plan.storyIntro);
+      setWaveBanner(null);
       const s = simRef.current;
       s.enemies = [];
       s.dyingEnemies = [];
@@ -329,7 +357,7 @@ export function StagePreviewScreen({
       s.waveCooldown = 0;
       s.lastCooldownDisplay = 0;
       s.flagHitFlash = 0;
-      s.bannerTimer = 4.5;
+      s.bannerTimer = 3.5;
     },
     [],
   );
@@ -366,7 +394,7 @@ export function StagePreviewScreen({
     const wasActive = s.enemies.length > 0 || s.spawnQueue.length > 0;
     const bonus = curr > 0 && wasActive ? getEarlyCallBonus(nextWaveNum) : 0;
 
-    playHudClickSound(true, 'shield');
+    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
     if (bonus > 0) {
       setGold((g) => g + bonus);
       s.pops.push({
@@ -549,7 +577,11 @@ export function StagePreviewScreen({
           const slot = slots[slotIdx];
           if (!tower || !slot) continue;
 
-          const stats = getTowerStatsAtLevel(tower.typeId, tower.level, 'common');
+          const stats = applyMetaToTowerStats(
+            getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity),
+            tower.typeId,
+            metaRef.current,
+          );
           const firePeriod = 1 / stats.fireRate;
           s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
 
@@ -804,9 +836,17 @@ export function StagePreviewScreen({
           s.spawnQueue.length === 0 &&
           s.enemies.length === 0
         ) {
+          const prevStars = loadStageStars();
+          const isFirstClear = !prevStars[wavePlanRef.current.stage];
           const stars = computeVictoryStars(hpRef.current, wavePlanRef.current.maxHp);
           saveStageStar(wavePlanRef.current.stage, stars);
+          const gemReward = computeStageGemReward(wavePlanRef.current.stage, stars, isFirstClear);
           setEarnedStars(stars);
+          setEarnedGems(gemReward);
+          applyMetaRef.current({
+            ...metaRef.current,
+            gems: metaRef.current.gems + gemReward,
+          });
           outcomeRef.current = 'victory';
           setOutcome('victory');
           setWaveBanner(null);
@@ -834,7 +874,6 @@ export function StagePreviewScreen({
 
   const selectedSlot = selectedSlotIdx !== null ? layout.towerSlots[selectedSlotIdx] : null;
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
-  const builtCount = Object.keys(towers).length;
   const totalWaves = wavePlan.waves.length;
   const waveCallStatus = evaluateWaveCallStatus({
     outcome,
@@ -850,11 +889,15 @@ export function StagePreviewScreen({
   const earlyBonus =
     waveCallStatus.canCall && currentWave > 0 && isWaveActive ? getEarlyCallBonus(nextWaveNumber) : 0;
 
-  // High-contrast range ring for selected / previewed tower
+  // High-contrast range ring for selected / previewed tower (reflecting equipped rarity + Lobby upgrades)
   const rangeOverlay = useMemo(() => {
     if (!selectedSlot) return null;
     if (selectedTower) {
-      const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, 'common');
+      const stats = applyMetaToTowerStats(
+        getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity),
+        selectedTower.typeId,
+        meta,
+      );
       return {
         cx: selectedSlot.x,
         cy: selectedSlot.y,
@@ -866,7 +909,12 @@ export function StagePreviewScreen({
       };
     }
     const showType = previewTypeId ?? 'archer';
-    const previewStats = getTowerStatsAtLevel(showType, 1, 'common');
+    const eqRarity = meta.equippedRarity[showType] ?? 'common';
+    const previewStats = applyMetaToTowerStats(
+      getTowerStatsAtLevel(showType, 1, eqRarity),
+      showType,
+      meta,
+    );
     return {
       cx: selectedSlot.x,
       cy: selectedSlot.y,
@@ -876,13 +924,14 @@ export function StagePreviewScreen({
       label: `${TOWER_DEFS[showType].name} · Tầm ${previewStats.range}`,
       theme: RANGE_THEMES[showType],
     };
-  }, [selectedSlot, selectedTower, previewTypeId]);
+  }, [selectedSlot, selectedTower, previewTypeId, meta]);
 
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
-    const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, 'common');
+    const eqRarity = meta.equippedRarity[typeId] ?? 'common';
+    const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, eqRarity);
     if (!res.ok) return;
-    playHudClickSound(true, 'shield');
+    playHudClickSound(meta.settings.soundEnabled, 'shield');
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
@@ -892,7 +941,7 @@ export function StagePreviewScreen({
     if (selectedSlotIdx === null) return;
     const res = upgradeTowerOnSlot(gold, towers, selectedSlotIdx);
     if (!res.ok) return;
-    playHudClickSound(true, 'shield');
+    playHudClickSound(meta.settings.soundEnabled, 'shield');
     setGold(res.gold);
     setTowers(res.towers);
   };
@@ -901,14 +950,14 @@ export function StagePreviewScreen({
     if (selectedSlotIdx === null) return;
     const res = sellTowerOnSlot(gold, towers, selectedSlotIdx);
     if (!res.ok) return;
-    playHudClickSound(true, 'soft');
+    playHudClickSound(meta.settings.soundEnabled, 'soft');
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
   };
 
   const handleRestart = () => {
-    playHudClickSound(true, 'soft');
+    playHudClickSound(meta.settings.soundEnabled, 'soft');
     resetStageState(wavePlan);
   };
 
@@ -928,22 +977,9 @@ export function StagePreviewScreen({
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Slim Crisp Floating Top Pixel HUD */}
-      <header className="pointer-events-none absolute inset-x-0 top-1.5 z-[1100] flex h-[38px] items-center justify-between gap-1 px-2 sm:top-2 sm:h-[42px] sm:px-3.5">
+      {/* Decluttered Slim Floating Top HUD (Gold, Hearts | Stage·Wave | Speed, Pause Menu) */}
+      <header className="pointer-events-none absolute inset-x-0 top-1.5 z-[1100] flex h-[36px] items-center justify-between gap-1 px-2 sm:top-2 sm:h-[40px] sm:px-3.5">
         <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
-          <button
-            type="button"
-            aria-label="Bản đồ"
-            onClick={() => {
-              playHudClickSound(true, 'soft');
-              onBackToMap();
-            }}
-            className="pixel-btn inline-flex h-[30px] cursor-pointer items-center gap-1 px-2 text-xs sm:h-[34px] sm:px-3 sm:text-sm"
-          >
-            <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
-            <span className="hidden sm:inline">Bản đồ</span>
-          </button>
-
           <div className="pixel-panel-dark flex h-[30px] items-center gap-1 px-2 text-xs text-[#ffdf6b] sm:h-[34px] sm:gap-1.5 sm:px-2.5 sm:text-sm">
             <PixelCoin className="h-3.5 w-3.5" />
             <span className="tabular-nums">{gold}</span>
@@ -974,18 +1010,13 @@ export function StagePreviewScreen({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
-          <div className="pixel-chip hidden h-[30px] items-center gap-1 bg-[#3b302b] px-2 text-xs text-[#fff3b0] md:flex sm:h-[34px] sm:px-2.5">
-            <PixelSword className="h-3 w-3" />
-            <span className="tabular-nums">{kills}</span>
-          </div>
-
           <button
             type="button"
             data-speed-toggle
             aria-pressed={speedMult === 2}
             aria-label={speedMult === 2 ? 'Tốc độ x2 (nhấn để về x1)' : 'Bật tốc độ x2'}
             onClick={() => {
-              playHudClickSound(true, 'soft');
+              playHudClickSound(meta.settings.soundEnabled, 'soft');
               setSpeedMult((v) => (v === 1 ? 2 : 1));
             }}
             className={`${
@@ -997,11 +1028,12 @@ export function StagePreviewScreen({
 
           <button
             type="button"
+            data-pause-menu
             onClick={() => {
-              playHudClickSound(true, 'soft');
+              playHudClickSound(meta.settings.soundEnabled, 'soft');
               setIsPaused((v) => !v);
             }}
-            aria-label={isPaused ? 'Tiếp tục' : 'Tạm dừng'}
+            aria-label={isPaused ? 'Tiếp tục' : 'Menu tạm dừng'}
             className={`${
               isPaused ? 'pixel-btn-gold' : 'pixel-btn-dark'
             } flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]`}
@@ -1011,15 +1043,6 @@ export function StagePreviewScreen({
             ) : (
               <PixelPause className="h-3 w-3" color="#fff9e8" />
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRestart}
-            aria-label="Chơi lại màn này"
-            className="pixel-btn-dark flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]"
-          >
-            <PixelRefresh className="h-3.5 w-3.5" color="#fff9e8" />
           </button>
         </div>
       </header>
@@ -1172,7 +1195,7 @@ export function StagePreviewScreen({
                 }
                 onClick={(e) => {
                   e.stopPropagation();
-                  playHudClickSound(true, isSelected ? 'soft' : 'shield');
+                  playHudClickSound(meta.settings.soundEnabled, isSelected ? 'soft' : 'shield');
                   setSelectedSlotIdx(isSelected ? null : idx);
                   setPreviewTypeId(null);
                 }}
@@ -1564,182 +1587,257 @@ export function StagePreviewScreen({
         </svg>
       </div>
 
-      {/* Bottom Tower Build / Upgrade Dock */}
-      <footer
-        className="pointer-events-none absolute inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-      >
-        {selectedSlotIdx !== null && !selectedTower ? (
-          <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2">
-            <span className="pixel-chip hidden bg-[#d9cbb0] px-2 py-0.5 text-[11px] text-[#251b18] lg:inline-block">
-              Phổ biến
-            </span>
+      {/* Bottom Tower Build / Upgrade Dock (ONLY shown when a tower or build pad is actively selected) */}
+      {selectedSlotIdx !== null ? (
+        <footer
+          className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          {!selectedTower ? (
+            <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2">
+              {TOWER_LIST.map((def) => {
+                const eqRarity = meta.equippedRarity[def.id] ?? 'common';
+                const rarityDef = TOWER_RARITIES[eqRarity];
+                const cost = getTowerBuildCost(def.id, eqRarity);
+                const stats1 = applyMetaToTowerStats(
+                  getTowerStatsAtLevel(def.id, 1, eqRarity),
+                  def.id,
+                  meta,
+                );
+                const affordable = gold >= cost;
+                const isPreviewing = previewTypeId === def.id;
 
-            {TOWER_LIST.map((def) => {
-              const cost = getTowerBuildCost(def.id, 'common');
-              const stats1 = getTowerStatsAtLevel(def.id, 1, 'common');
-              const affordable = gold >= cost;
-              const isPreviewing = previewTypeId === def.id;
+                return (
+                  <button
+                    key={def.id}
+                    type="button"
+                    disabled={!affordable}
+                    onMouseEnter={() => setPreviewTypeId(def.id)}
+                    onMouseLeave={() => setPreviewTypeId(null)}
+                    onFocus={() => setPreviewTypeId(def.id)}
+                    onClick={() => handleBuild(def.id)}
+                    aria-label={`Dựng ${def.name} giá ${cost} vàng`}
+                    className={`${
+                      isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
+                    } flex shrink-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-2.5 sm:py-1.5`}
+                  >
+                    <span className="h-10 w-8 shrink-0 sm:h-11 sm:w-9">
+                      <TowerUnit typeId={def.id} level={1} rarity={eqRarity} compact />
+                    </span>
+                    <div className="flex flex-col leading-tight">
+                      <span className="flex items-center gap-1 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
+                        <span>{def.name}</span>
+                        {eqRarity !== 'common' ? (
+                          <span
+                            className="hidden border border-[#251b18] px-1 text-[9px] sm:inline-block"
+                            style={{ backgroundColor: '#362924', color: rarityDef.color }}
+                          >
+                            {rarityDef.shortLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="hidden items-center gap-2 whitespace-nowrap text-[10px] text-[#59463f] md:flex">
+                        <span className="inline-flex items-center gap-0.5">
+                          <PixelSword className="h-2.5 w-2.5" />
+                          {stats1.damage}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <PixelTarget className="h-2.5 w-2.5" />
+                          {stats1.range}
+                        </span>
+                        {def.id === 'cannon' ? (
+                          <span className="text-[#8c4b18]">Nổ lan</span>
+                        ) : def.id === 'archer' ? (
+                          <span className="text-[#376b36]">Xa</span>
+                        ) : (
+                          <span className="text-[#1e5b8a]">Vừa</span>
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#8a5b10]">
+                        <PixelCoin className="h-3 w-3" />
+                        {cost}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSlotIdx(null);
+                  setPreviewTypeId(null);
+                }}
+                aria-label="Đóng bảng dựng tháp"
+                className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
+              >
+                <PixelClose className="h-3 w-3" color="#fff9e8" />
+              </button>
+            </div>
+          ) : (
+            (() => {
+              const def = TOWER_DEFS[selectedTower.typeId];
+              const rarityDef = TOWER_RARITIES[selectedTower.rarity];
+              const stats = applyMetaToTowerStats(
+                getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity),
+                selectedTower.typeId,
+                meta,
+              );
+              const upgradeCost = getUpgradeCost(selectedTower);
+              const refund = getSellRefund(selectedTower);
+              const canUpgrade = upgradeCost !== null && gold >= upgradeCost;
 
               return (
-                <button
-                  key={def.id}
-                  type="button"
-                  disabled={!affordable}
-                  onMouseEnter={() => setPreviewTypeId(def.id)}
-                  onMouseLeave={() => setPreviewTypeId(null)}
-                  onFocus={() => setPreviewTypeId(def.id)}
-                  onClick={() => handleBuild(def.id)}
-                  aria-label={`Dựng ${def.name} giá ${cost} vàng`}
-                  className={`${
-                    isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
-                  } flex shrink-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-2.5 sm:py-1.5`}
-                >
-                  <span className="h-10 w-8 shrink-0 sm:h-11 sm:w-9">
-                    <TowerUnit typeId={def.id} level={1} rarity="common" compact />
+                <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-2 px-2.5 py-1.5 sm:gap-3 sm:px-3.5 sm:py-2">
+                  <span className="h-10 w-8 shrink-0 sm:h-12 sm:w-10">
+                    <TowerUnit
+                      typeId={selectedTower.typeId}
+                      level={selectedTower.level}
+                      rarity={selectedTower.rarity}
+                      compact
+                    />
                   </span>
                   <div className="flex flex-col leading-tight">
-                    <span className="whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
-                      {def.name}
+                    <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
+                      <span>
+                        {def.name} · Cấp {selectedTower.level}/3
+                      </span>
+                      <span
+                        className="pixel-chip hidden px-1.5 py-[1px] text-[10px] sm:inline-block"
+                        style={{ backgroundColor: '#362924', color: rarityDef.color }}
+                      >
+                        {rarityDef.shortLabel}
+                      </span>
                     </span>
-                    <span className="hidden items-center gap-2 whitespace-nowrap text-[10px] text-[#59463f] md:flex">
+                    <span className="flex flex-wrap items-center gap-2 whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
                       <span className="inline-flex items-center gap-0.5">
-                        <PixelSword className="h-2.5 w-2.5" />
-                        {stats1.damage}
+                        <PixelSword className="h-3 w-3" />
+                        ST {stats.damage}
                       </span>
                       <span className="inline-flex items-center gap-0.5">
-                        <PixelTarget className="h-2.5 w-2.5" />
-                        {stats1.range}
+                        <PixelTarget className="h-3 w-3" />
+                        Tầm {stats.range}
                       </span>
-                      {def.id === 'cannon' ? (
-                        <span className="text-[#8c4b18]">Nổ lan</span>
-                      ) : def.id === 'archer' ? (
-                        <span className="text-[#376b36]">Xa</span>
-                      ) : (
-                        <span className="text-[#1e5b8a]">Vừa</span>
-                      )}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#8a5b10]">
-                      <PixelCoin className="h-3 w-3" />
-                      {cost}
+                      <span className="inline-flex items-center gap-0.5">
+                        <PixelBolt className="h-3 w-2.5" color="#c9841c" />
+                        {stats.fireRate}/s
+                      </span>
+                      {selectedTower.typeId === 'cannon' && stats.splashRadius ? (
+                        <span className="hidden text-[#8c4b18] sm:inline">
+                          Nổ {stats.splashRadius}
+                        </span>
+                      ) : null}
                     </span>
                   </div>
-                </button>
+
+                  {upgradeCost !== null ? (
+                    <button
+                      type="button"
+                      disabled={!canUpgrade}
+                      onClick={handleUpgrade}
+                      className="pixel-btn-green inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm"
+                    >
+                      <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
+                      <span className="whitespace-nowrap">Nâng ({upgradeCost})</span>
+                    </button>
+                  ) : (
+                    <span className="pixel-chip whitespace-nowrap bg-[#eab242] px-2 py-1 text-xs text-[#251b18]">
+                      Tối đa
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSell}
+                    className="pixel-btn-danger inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs sm:px-3 sm:text-sm"
+                  >
+                    <PixelTrash className="h-3 w-3" color="#fff9e8" />
+                    <span className="whitespace-nowrap">+{refund}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSlotIdx(null)}
+                    aria-label="Đóng thông tin tháp"
+                    className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
+                  >
+                    <PixelClose className="h-3 w-3" color="#fff9e8" />
+                  </button>
+                </div>
               );
-            })}
+            })()
+          )}
+        </footer>
+      ) : null}
+
+      {/* Clean Pause / Battle Menu Modal (Tiếp tục, Chơi lại, Âm thanh, Về bản đồ) */}
+      {isPaused && outcome === 'playing' ? (
+        <div
+          className="fixed inset-0 z-[1280] flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(20, 14, 12, 0.72)' }}
+          onClick={() => setIsPaused(false)}
+        >
+          <div
+            className="pixel-panel flex w-[min(90vw,340px)] flex-col gap-2.5 px-5 py-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-xl text-[#251b18]">TẠM DỪNG</h2>
+            <p className="text-xs text-[#695348]">
+              Màn {wavePlan.stage} · {wavePlan.chapterName}
+            </p>
 
             <button
               type="button"
               onClick={() => {
-                setSelectedSlotIdx(null);
-                setPreviewTypeId(null);
+                playHudClickSound(meta.settings.soundEnabled, 'shield');
+                setIsPaused(false);
               }}
-              aria-label="Đóng bảng dựng tháp"
-              className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
+              className="pixel-btn-green inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 text-sm"
             >
-              <PixelClose className="h-3 w-3" color="#fff9e8" />
+              <PixelPlay className="h-3.5 w-3.5" color="#fff9e8" />
+              <span>Tiếp tục</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="pixel-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 text-xs sm:text-sm"
+            >
+              <PixelRefresh className="h-3.5 w-3.5" color="#251b18" />
+              <span>Chơi lại màn này</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const nextSound = !meta.settings.soundEnabled;
+                if (nextSound) playHudClickSound(true, 'soft');
+                applyMetaUpdate(updatePlayerSettings(meta, { soundEnabled: nextSound }));
+              }}
+              className="pixel-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 text-xs sm:text-sm"
+            >
+              {meta.settings.soundEnabled ? (
+                <PixelVolumeOn className="h-3.5 w-3.5" color="#376b36" />
+              ) : (
+                <PixelVolumeOff className="h-3.5 w-3.5" color="#a83630" />
+              )}
+              <span>Âm thanh: {meta.settings.soundEnabled ? 'Bật' : 'Tắt'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playHudClickSound(meta.settings.soundEnabled, 'soft');
+                onBackToMap();
+              }}
+              className="pixel-btn-dark inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 text-xs sm:text-sm"
+            >
+              <PixelArrowLeft className="h-3 w-3.5" color="#fff9e8" />
+              <span>Về bản đồ</span>
             </button>
           </div>
-        ) : selectedSlotIdx !== null && selectedTower ? (
-          (() => {
-            const def = TOWER_DEFS[selectedTower.typeId];
-            const stats = getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, 'common');
-            const upgradeCost = getUpgradeCost(selectedTower);
-            const refund = getSellRefund(selectedTower);
-            const canUpgrade = upgradeCost !== null && gold >= upgradeCost;
-
-            return (
-              <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-2 px-2.5 py-1.5 sm:gap-3 sm:px-3.5 sm:py-2">
-                <span className="h-10 w-8 shrink-0 sm:h-12 sm:w-10">
-                  <TowerUnit
-                    typeId={selectedTower.typeId}
-                    level={selectedTower.level}
-                    rarity="common"
-                    compact
-                  />
-                </span>
-                <div className="flex flex-col leading-tight">
-                  <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
-                    <span>
-                      {def.name} · Cấp {selectedTower.level}/3
-                    </span>
-                    <span className="pixel-chip hidden bg-[#d9cbb0] px-1.5 py-[1px] text-[10px] text-[#251b18] sm:inline-block">
-                      {stats.maxTargets} mục tiêu
-                    </span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
-                    <span className="inline-flex items-center gap-0.5">
-                      <PixelSword className="h-3 w-3" />
-                      ST {stats.damage}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5">
-                      <PixelTarget className="h-3 w-3" />
-                      Tầm {stats.range}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5">
-                      <PixelBolt className="h-3 w-2.5" color="#c9841c" />
-                      {stats.fireRate}/s
-                    </span>
-                    {selectedTower.typeId === 'cannon' && stats.splashRadius ? (
-                      <span className="hidden text-[#8c4b18] sm:inline">
-                        Nổ {stats.splashRadius}
-                      </span>
-                    ) : null}
-                  </span>
-                </div>
-
-                {upgradeCost !== null ? (
-                  <button
-                    type="button"
-                    disabled={!canUpgrade}
-                    onClick={handleUpgrade}
-                    className="pixel-btn-green inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm"
-                  >
-                    <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
-                    <span className="whitespace-nowrap">Nâng ({upgradeCost})</span>
-                  </button>
-                ) : (
-                  <span className="pixel-chip whitespace-nowrap bg-[#eab242] px-2 py-1 text-xs text-[#251b18]">
-                    Tối đa
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleSell}
-                  className="pixel-btn-danger inline-flex shrink-0 cursor-pointer items-center gap-1 px-2 py-1.5 text-xs sm:px-3 sm:text-sm"
-                >
-                  <PixelTrash className="h-3 w-3" color="#fff9e8" />
-                  <span className="whitespace-nowrap">+{refund}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedSlotIdx(null)}
-                  aria-label="Đóng thông tin tháp"
-                  className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
-                >
-                  <PixelClose className="h-3 w-3" color="#fff9e8" />
-                </button>
-              </div>
-            );
-          })()
-        ) : (
-          <div className="pixel-panel-dark pointer-events-auto max-w-[94vw] px-3.5 py-1 text-xs text-[#fff9e8] sm:px-4 sm:py-1.5 sm:text-sm">
-            <span className="block truncate text-center">
-              {currentWave === 0
-                ? builtCount === 0
-                  ? 'Chạm ô (+) dựng tháp rồi nhấn nút đầu lâu Đợt 1 ở đầu đường'
-                  : 'Nhấn nút đầu lâu Đợt 1 ở đầu đường để gọi quái'
-                : showWaveCallButton
-                  ? waveCallStatus.lockedByCooldown
-                    ? `Đợi ${waveCallStatus.cooldownRemaining}s hoặc hạ hết quái để gọi Đợt ${nextWaveNumber}`
-                    : `Nhấn đầu lâu Đợt ${nextWaveNumber}${earlyBonus > 0 ? ` để gọi sớm (+${earlyBonus} vàng)` : ''}`
-                  : `Đợt cuối ${totalWaves}/${totalWaves} · Giữ vững lá cờ!`}
-            </span>
-          </div>
-        )}
-      </footer>
+        </div>
+      ) : null}
 
       {/* Victory / Defeat Medieval Pixel Modal */}
       {outcome !== 'playing' ? (
@@ -1758,7 +1856,7 @@ export function StagePreviewScreen({
                   <PixelCrown className="h-5 w-6" color="#f5cc58" />
                 </div>
 
-                {/* 3 Earned Pixel Stars */}
+                {/* 3 Earned Pixel Stars + Gem Reward */}
                 <div className="flex items-center justify-center gap-2 py-1" aria-label={`Đạt ${earnedStars} sao`}>
                   {[1, 2, 3].map((idx) => (
                     <PixelStar
@@ -1768,6 +1866,13 @@ export function StagePreviewScreen({
                     />
                   ))}
                 </div>
+
+                {earnedGems > 0 ? (
+                  <div className="pixel-panel-dark inline-flex items-center gap-1.5 px-3 py-1 text-xs text-[#9ce4ff]">
+                    <PixelGem className="h-3.5 w-3.5" />
+                    <span>+{earnedGems} Ngọc</span>
+                  </div>
+                ) : null}
 
                 <p className="text-xs leading-relaxed text-[#59463f] sm:text-sm">
                   {wavePlan.victoryEpilogue}
@@ -1819,7 +1924,7 @@ export function StagePreviewScreen({
               <button
                 type="button"
                 onClick={() => {
-                  playHudClickSound(true, 'soft');
+                  playHudClickSound(meta.settings.soundEnabled, 'soft');
                   onBackToMap();
                 }}
                 className="pixel-btn-dark inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 text-xs sm:text-sm"
@@ -1832,7 +1937,7 @@ export function StagePreviewScreen({
                 <button
                   type="button"
                   onClick={() => {
-                    playHudClickSound(true, 'shield');
+                    playHudClickSound(meta.settings.soundEnabled, 'shield');
                     onChangeStage(stage + 1);
                   }}
                   className="pixel-btn-green inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 text-xs sm:text-sm"

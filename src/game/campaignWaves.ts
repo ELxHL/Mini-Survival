@@ -653,3 +653,14 @@ export function saveStageStar(stage: number, stars: 1 | 2 | 3): Record<number, n
   }
   return next;
 }
+
+export function clearCampaignProgress(): void {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(STARS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors cleanly
+    }
+  }
+}
+

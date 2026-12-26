@@ -574,16 +574,16 @@ function getSignatureProps(biomeId: ModularBiomeId): readonly AssetPropId[] {
     case 'snow':
       return ['snowPine', 'snowPine', 'crystalCluster', 'rock'];
     case 'swamp':
-      return ['swampWillow', 'swampWillow', 'logStump', 'lilyPond', 'crystalCluster'];
+      return ['swampWillow', 'swampWillow', 'fernsReeds', 'lilyPond', 'crystalCluster'];
     case 'volcanic':
       return ['lavaRock', 'lavaRock', 'crystalCluster', 'obelisk'];
     case 'blossom':
-      return ['treeBlossom', 'treeBlossom', 'logStump', 'crystalCluster'];
+      return ['treeBlossom', 'treeBlossom', 'wishingWell', 'flowersTuft'];
     case 'autumn':
-      return ['autumnTree', 'autumnTree', 'logStump', 'pumpkinPatch'];
+      return ['autumnTree', 'autumnTree', 'windmill', 'pumpkinPatch'];
     case 'meadow':
     default:
-      return ['treeOak', 'logStump', 'treePine', 'bushDaisy'];
+      return ['treeOak', 'treePine', 'windmill', 'bushDaisy'];
   }
 }
 
@@ -694,38 +694,42 @@ function placeRichScenery(
 
   // Pass 1: Guaranteed biome signature assets (ensures new props visibly star in their biomes!)
   for (const sigId of getSignatureProps(biomeId)) {
-    tryAdd(sigId, 46, false, [0.88, 1.15]);
+    if (tryAdd(sigId, 52, false, [0.9, 1.12])) {
+      if (palette.landmarkProps.includes(sigId)) {
+        usedLandmarks.add(sigId);
+      }
+    }
   }
 
-  // Pass 2: 2–3 distinct focal landmarks (cottages, windmills, ruins, obelisks, wishing wells, lanterns)
-  const landmarkTarget = stage === 20 || stage === 35 || stage === 50 ? 4 : 3;
+  // Pass 2: 2 crisp focal landmarks (cottages, windmills, ruins, obelisks, wishing wells)
+  const landmarkTarget = stage === 20 || stage === 35 || stage === 50 ? 3 : 2;
   let landmarkAdded = 0;
-  for (let tries = 0; tries < 28 && landmarkAdded < landmarkTarget; tries++) {
+  for (let tries = 0; tries < 24 && landmarkAdded < landmarkTarget; tries++) {
     const id = palette.landmarkProps[Math.floor(rng() * palette.landmarkProps.length)];
     if (usedLandmarks.has(id)) continue;
-    if (tryAdd(id, 62, true, [0.84, 1.06])) {
+    if (tryAdd(id, 78, true, [0.9, 1.08])) {
       usedLandmarks.add(id);
       landmarkAdded++;
     }
   }
 
-  // Pass 3: Lush perimeter & pocket trees / boulders / crystal spires (9–11 pieces)
-  const treeTarget = 10 + (stage % 3);
+  // Pass 3: Lush perimeter groves of crisp multi-shaded trees (8–9 pieces)
+  const treeTarget = 8 + (stage % 2);
   for (let i = 0; i < treeTarget; i++) {
     const id = palette.treeProps[Math.floor(rng() * palette.treeProps.length)];
-    tryAdd(id, 48, true, [0.78, 1.12]);
+    tryAdd(id, 62, true, [0.86, 1.1]);
   }
 
-  // Pass 4: Cozy ground details & resource clusters (ensuring >= 18 rich props total)
-  const detailTarget = 8 + (stage % 2);
+  // Pass 4: Cozy flower/stone ground details framing turf without clutter
+  const detailTarget = 5 + (stage % 2);
   for (let i = 0; i < detailTarget; i++) {
     const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
     const meta = PROP_META[id];
-    tryAdd(id, meta.isGroundDetail ? 36 : 42, false, meta.isGroundDetail ? [0.72, 1.02] : [0.72, 0.98]);
+    tryAdd(id, meta.isGroundDetail ? 44 : 52, false, meta.isGroundDetail ? [0.76, 1.02] : [0.78, 0.98]);
   }
-  for (let extra = 0; extra < 10 && placed.length < 18; extra++) {
+  for (let extra = 0; extra < 8 && placed.length < 15; extra++) {
     const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
-    tryAdd(id, 34, false, [0.7, 0.95]);
+    tryAdd(id, 42, false, [0.76, 0.96]);
   }
 
   return placed.sort((a, b) => a.y - b.y);

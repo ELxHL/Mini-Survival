@@ -121,13 +121,13 @@ export interface PropCatalogItem {
 
 export const PROP_CATALOG: readonly PropCatalogItem[] = [
   // Cây & hoa (13)
-  { id: 'treeOak', label: 'Cây sồi', category: 'nature', w: 78, h: 86 },
-  { id: 'treeBlossom', label: 'Cây hoa', category: 'nature', w: 74, h: 84 },
-  { id: 'treePine', label: 'Cây thông', category: 'nature', w: 64, h: 88 },
-  { id: 'snowPine', label: 'Thông tuyết', category: 'nature', w: 72, h: 92 },
-  { id: 'autumnTree', label: 'Cây phong vàng', category: 'nature', w: 76, h: 84 },
-  { id: 'swampWillow', label: 'Liễu đầm lầy', category: 'nature', w: 86, h: 92 },
-  { id: 'cactusSaguaro', label: 'Xương rồng', category: 'nature', w: 58, h: 78 },
+  { id: 'treeOak', label: 'Cây sồi', category: 'nature', w: 84, h: 92 },
+  { id: 'treeBlossom', label: 'Cây hoa', category: 'nature', w: 84, h: 92 },
+  { id: 'treePine', label: 'Cây thông', category: 'nature', w: 74, h: 96 },
+  { id: 'snowPine', label: 'Thông tuyết', category: 'nature', w: 74, h: 96 },
+  { id: 'autumnTree', label: 'Cây phong vàng', category: 'nature', w: 84, h: 92 },
+  { id: 'swampWillow', label: 'Liễu đầm lầy', category: 'nature', w: 92, h: 98 },
+  { id: 'cactusSaguaro', label: 'Xương rồng', category: 'nature', w: 62, h: 82 },
   { id: 'logStump', label: 'Gốc cây nấm', category: 'nature', w: 66, h: 54 },
   { id: 'bushDaisy', label: 'Bụi hoa cúc', category: 'nature', w: 72, h: 46, isGroundDetail: true },
   { id: 'flowersTuft', label: 'Khóm hoa dại', category: 'nature', w: 58, h: 38, isGroundDetail: true },

@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SINGLE_DRAW_COST,
+  TRIPLE_DRAW_COST,
+  applyMetaToTowerStats,
+  computeStageGemReward,
+  createDefaultPlayerMeta,
+  drawTowerCards,
+  equipTowerRarity,
+  getEffectiveStartingGold,
+  getMetaUpgradeCost,
+  upgradeMetaBranch,
+} from './playerMetaStore';
+import { getTowerStatsAtLevel } from './towerData';
+
+test('default meta starts with Common towers equipped and affordable starter gems', () => {
+  const meta = createDefaultPlayerMeta();
+  assert.equal(meta.gems, 400);
+  assert.equal(meta.equippedRarity.archer, 'common');
+  assert.equal(meta.equippedRarity.cannon, 'common');
+  assert.equal(meta.equippedRarity.mage, 'common');
+  assert.deepEqual(meta.unlockedRarities.archer, ['common']);
+});
+
+test('upgrading meta branches deducts gems and strengthens towers and starting gold', () => {
+  let meta = createDefaultPlayerMeta();
+  const cost = getMetaUpgradeCost('archer', 0);
+  assert.ok(cost !== null && cost > 0);
+
+  const up = upgradeMetaBranch(meta, 'archer');
+  assert.equal(up.ok, true);
+  meta = up.meta;
+  assert.equal(meta.upgradeLevels.archer, 1);
+  assert.equal(meta.gems, 400 - cost);
+
+  const base = getTowerStatsAtLevel('archer', 1, 'common');
+  const boosted = applyMetaToTowerStats(base, 'archer', meta);
+  assert.ok(boosted.damage > base.damage);
+  assert.equal(boosted.range, base.range + 5);
+
+  const eco = upgradeMetaBranch(meta, 'economy');
+  assert.equal(eco.ok, true);
+  assert.equal(getEffectiveStartingGold(230, eco.meta), 250);
+});
+
+test('card draw unlocks higher rarities, auto-equips upgrades, and refunds duplicates', () => {
+  const meta = createDefaultPlayerMeta();
+  // Seeded rng yielding roll 0.99 (legendary) on draw
+  let step = 0;
+  const values = [0.05, 0.99];
+  const single = drawTowerCards(meta, 1, () => values[step++ % values.length]);
+  assert.equal(single.ok, true);
+  assert.equal(single.drawn.length, 1);
+  assert.equal(single.drawn[0].towerId, 'archer');
+  assert.equal(single.drawn[0].rarity, 'legendary');
+  assert.equal(single.drawn[0].isNewUnlock, true);
+  assert.equal(single.meta.gems, 400 - SINGLE_DRAW_COST);
+  assert.ok(single.meta.unlockedRarities.archer.includes('legendary'));
+  assert.equal(single.meta.equippedRarity.archer, 'legendary');
+
+  // Switch back to common cleanly
+  const swapped = equipTowerRarity(single.meta, 'archer', 'common');
+  assert.equal(swapped.equippedRarity.archer, 'common');
+
+  // Duplicate pull refunds gems
+  let step2 = 0;
+  const dup = drawTowerCards(single.meta, 1, () => values[step2++ % values.length]);
+  assert.equal(dup.ok, true);
+  assert.equal(dup.drawn[0].isNewUnlock, false);
+  assert.ok(dup.drawn[0].duplicateGems > 0);
+
+  // 3-card bundle deducts TRIPLE_DRAW_COST and guarantees 3 pulls
+  const triple = drawTowerCards({ ...meta, gems: 1000 }, 3, () => 0.45);
+  assert.equal(triple.ok, true);
+  assert.equal(triple.drawn.length, 3);
+  assert.equal(triple.meta.gems <= 1000 - TRIPLE_DRAW_COST + 300, true);
+});
+
+test('stage victory rewards gems proportional to stage and stars', () => {
+  const first3 = computeStageGemReward(1, 3, true);
+  const repeat1 = computeStageGemReward(1, 1, false);
+  assert.ok(first3 > repeat1);
+});

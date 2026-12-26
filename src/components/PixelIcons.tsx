@@ -355,4 +355,58 @@ export function PixelMap({ className = 'h-3.5 w-3.5', color = '#251b18' }: IconP
   );
 }
 
+export function PixelGem({ className = 'h-3.5 w-3.5', color = '#4ec4f7' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="2" y="0" width="5" height="1" fill="#251b18" />
+      <rect x="1" y="1" width="1" height="1" fill="#251b18" />
+      <rect x="7" y="1" width="1" height="1" fill="#251b18" />
+      <rect x="0" y="2" width="1" height="2" fill="#251b18" />
+      <rect x="8" y="2" width="1" height="2" fill="#251b18" />
+      <rect x="1" y="4" width="1" height="1" fill="#251b18" />
+      <rect x="7" y="4" width="1" height="1" fill="#251b18" />
+      <rect x="2" y="5" width="1" height="1" fill="#251b18" />
+      <rect x="6" y="5" width="1" height="1" fill="#251b18" />
+      <rect x="3" y="6" width="1" height="1" fill="#251b18" />
+      <rect x="5" y="6" width="1" height="1" fill="#251b18" />
+      <rect x="4" y="7" width="1" height="1" fill="#251b18" />
+      <rect x="2" y="1" width="5" height="1" fill="#b8f2ff" />
+      <rect x="1" y="2" width="7" height="2" fill={color} />
+      <rect x="2" y="4" width="5" height="1" fill={color} />
+      <rect x="3" y="5" width="3" height="1" fill="#207ab8" />
+      <rect x="4" y="6" width="1" height="1" fill="#207ab8" />
+      <rect x="2" y="2" width="2" height="1" fill="#ffffff" />
+    </svg>
+  );
+}
+
+export function PixelCard({ className = 'h-3.5 w-3.5', color = '#e898f5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 10" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="1" y="0" width="7" height="10" fill="#251b18" />
+      <rect x="2" y="1" width="5" height="8" fill="#fff7e2" />
+      <rect x="3" y="2" width="3" height="6" fill={color} />
+      <rect x="4" y="3" width="1" height="4" fill="#fff9e8" />
+      <rect x="3" y="4" width="3" height="2" fill="#fff9e8" />
+    </svg>
+  );
+}
+
+export function PixelGear({ className = 'h-3.5 w-3.5', color = '#251b18' }: IconProps) {
+  return (
+    <svg viewBox="0 0 9 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="0" width="3" height="2" fill={color} />
+      <rect x="3" y="7" width="3" height="2" fill={color} />
+      <rect x="0" y="3" width="2" height="3" fill={color} />
+      <rect x="7" y="3" width="2" height="3" fill={color} />
+      <rect x="1" y="1" width="2" height="2" fill={color} />
+      <rect x="6" y="1" width="2" height="2" fill={color} />
+      <rect x="1" y="6" width="2" height="2" fill={color} />
+      <rect x="6" y="6" width="2" height="2" fill={color} />
+      <rect x="2" y="2" width="5" height="5" fill={color} />
+      <rect x="3" y="3" width="3" height="3" fill="#fff9e8" />
+    </svg>
+  );
+}
+
 
