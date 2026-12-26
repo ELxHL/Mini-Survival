@@ -834,7 +834,7 @@ export function StagePreviewScreen({
     resetStageState(wavePlan);
   };
 
-  const callBtnX = Math.max(54, Math.min(TRIO_ARENA_W - 54, Math.round(spawn.x)));
+  const callBtnX = Math.max(58, Math.min(TRIO_ARENA_W - 58, Math.round(spawn.x)));
   const callBtnY = Math.max(72, Math.min(TRIO_ARENA_H - 96, Math.round(spawn.y - 44)));
 
   return (

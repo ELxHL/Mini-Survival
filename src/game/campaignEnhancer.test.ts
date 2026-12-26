@@ -112,7 +112,47 @@ test('all 50 stages are richly populated with non-overlapping props including al
           Math.hypot(p.x - slot.x, p.y - (slot.y + 24)) >= 84,
           `Stage ${s} prop ${p.id} crowds tower slot (${slot.x},${slot.y})`,
         );
+        assert.ok(
+          Math.hypot(p.x - slot.x, p.y - slot.y) >= 76,
+          `Stage ${s} prop ${p.id} overlaps tower pad center (${slot.x},${slot.y})`,
+        );
       }
+
+      // Check real rendered bounding box stays strictly inside 1000x560 canvas
+      const mp = mod.props.find((item) => item.id === p.id && item.x === Math.round(p.x) && item.y === Math.round(p.y));
+      assert.ok(mp, `Stage ${s} prop ${p.id} missing from ModularMapData`);
+      const drawSize = Math.max(mp.w, mp.h) * 1.12;
+      const halfDraw = drawSize * 0.5;
+      const topY = mp.isGroundDetail ? mp.y - drawSize * 0.56 : mp.y - drawSize + 8;
+      const botY = mp.isGroundDetail ? mp.y + drawSize * 0.44 : mp.y + 10;
+      assert.ok(
+        mp.x - halfDraw >= 0 && mp.x + halfDraw <= 1000 && topY >= 0 && botY <= 560,
+        `Stage ${s} prop ${p.id} clips past canvas edge`,
+      );
+    }
+
+    // Strict zero prop-on-prop overlap across all 50 stages
+    for (let i = 0; i < mod.props.length; i++) {
+      for (let j = i + 1; j < mod.props.length; j++) {
+        const a = mod.props[i];
+        const b = mod.props[j];
+        const minDist = (a.w + b.w) * 0.42;
+        assert.ok(
+          Math.hypot(a.x - b.x, a.y - b.y) >= minDist,
+          `Stage ${s} props ${a.id} and ${b.id} overlap (${Math.round(Math.hypot(a.x - b.x, a.y - b.y))} < ${Math.round(minDist)})`,
+        );
+      }
+    }
+
+    // Đồng Xanh (1..16, including Stage 6 blossom) uses warm dirt village trails
+    if (s <= 16) {
+      assert.equal(st.roadKind, 'dirt', `Stage ${s} (Đồng Xanh) should use dirt village trail`);
+    }
+    if (st.biomeId === 'blossom') {
+      assert.ok(
+        st.props.every((p) => p.id !== 'crystalCluster' && p.id !== 'treeOak'),
+        `Stage ${s} blossom biome should stay pure without clashing crystals or green oaks`,
+      );
     }
   }
 

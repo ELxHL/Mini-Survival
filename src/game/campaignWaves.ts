@@ -213,13 +213,13 @@ export function getStageWavePlan(rawStage: number): StageWavePlan {
           ? 390 + (stage - 17) * 16
           : 580 + (stage - 35) * 20;
 
-  // Sturdier enemy HP curve so Common towers require proper coverage & upgrades
+  // Balanced enemy HP curve: tactical with Common/Uncommon, brisk & satisfying with Rare/Epic/Legendary
   const hpScaleBase =
     stage <= 16
-      ? 1.0 + (stage - 1) * 0.065
+      ? 1.0 + (stage - 1) * 0.05
       : stage <= 34
-        ? 1.48 + (stage - 17) * 0.07
-        : 2.15 + (stage - 35) * 0.085;
+        ? 1.38 + (stage - 17) * 0.055
+        : 1.95 + (stage - 35) * 0.065;
   const speedScaleBase =
     stage <= 16
       ? 0.96 + (stage - 1) * 0.01
@@ -231,7 +231,7 @@ export function getStageWavePlan(rawStage: number): StageWavePlan {
 
   for (let w = 1; w <= waveCount; w++) {
     const waveFrac = w / waveCount;
-    const hpMult = Number((hpScaleBase * (1 + (w - 1) * 0.14)).toFixed(2));
+    const hpMult = Number((hpScaleBase * (1 + (w - 1) * 0.11)).toFixed(2));
     const speedMult = Number((speedScaleBase * (1 + (w - 1) * 0.02)).toFixed(2));
     const groups: WaveSpawnGroup[] = [];
     let title = `Đợt ${w}`;
@@ -455,7 +455,7 @@ export function getStageWavePlan(rawStage: number): StageWavePlan {
         enemyKey: bossMeta.key,
         count: 1,
         interval: 1.6,
-        hpMult: Number((hpMult * (stage === 50 ? 4.6 : 3.4)).toFixed(2)),
+        hpMult: Number((hpMult * (stage === 50 ? 3.8 : 3.0)).toFixed(2)),
         speedMult: Number((speedMult * 0.72).toFixed(2)),
         rewardGold: stage === 50 ? 320 : 150,
         isBoss: true,

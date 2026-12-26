@@ -967,7 +967,7 @@ export function BattlefieldCanvas({
           width: drawBox.width,
           height: drawBox.height,
         }}
-        className="absolute"
+        className="absolute overflow-hidden border-2 border-[#251b18] shadow-[0_6px_0_rgba(24,18,14,0.34)]"
       >
         <canvas
           ref={canvasRef}

@@ -75,7 +75,7 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     patchHexA: 'rgba(176, 224, 96, 0.14)',
     patchHexB: 'rgba(56, 98, 32, 0.14)',
     treeProps: ['treeOak', 'treeOak', 'treePine'],
-    detailProps: ['bushDaisy', 'flowersTuft', 'shrubStones', 'rock', 'fernsReeds', 'mushrooms'],
+    detailProps: ['bushDaisy', 'flowersTuft', 'shrubStones', 'rock', 'fernsReeds', 'mushrooms', 'logStump'],
     landmarkProps: ['cottageHut', 'windmill', 'fence', 'lanternPost', 'signpostLogs', 'wishingWell', 'haystack'],
   },
   blossom: {
@@ -101,9 +101,9 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(30, 32, 22, 0.32)',
     patchHexA: 'rgba(255, 198, 214, 0.18)',
     patchHexB: 'rgba(66, 108, 60, 0.12)',
-    treeProps: ['treeBlossom', 'treeBlossom', 'treeOak'],
-    detailProps: ['flowersTuft', 'bushDaisy', 'rock', 'lilyPond', 'stoneBench', 'crystalCluster'],
-    landmarkProps: ['lanternPost', 'wishingWell', 'stoneBench', 'ruin', 'cottageHut', 'signpostLogs'],
+    treeProps: ['treeBlossom'],
+    detailProps: ['flowersTuft', 'bushDaisy', 'lilyPond', 'stoneBench', 'rock'],
+    landmarkProps: ['lanternPost', 'wishingWell', 'stoneBench', 'signpostLogs'],
   },
   autumn: {
     id: 'autumn',
@@ -127,7 +127,7 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(38, 22, 10, 0.36)',
     patchHexA: 'rgba(235, 142, 48, 0.14)',
     patchHexB: 'rgba(88, 52, 22, 0.14)',
-    treeProps: ['autumnTree', 'autumnTree', 'treeOak'],
+    treeProps: ['autumnTree'],
     detailProps: ['pumpkinPatch', 'haystack', 'mushrooms', 'shrubStones', 'rock', 'logStump'],
     landmarkProps: ['cottageHut', 'windmill', 'fence', 'signpostLogs', 'lanternPost', 'wishingWell'],
   },
@@ -153,9 +153,9 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(54, 30, 10, 0.32)',
     patchHexA: 'rgba(255, 224, 152, 0.18)',
     patchHexB: 'rgba(148, 78, 32, 0.14)',
-    treeProps: ['cactusSaguaro', 'cactusSaguaro', 'rock', 'ruin'],
-    detailProps: ['cactusSaguaro', 'rock', 'shrubStones', 'campfire', 'crystalCluster'],
-    landmarkProps: ['scoutTent', 'obelisk', 'ruin', 'signpostLogs', 'lanternPost', 'wishingWell'],
+    treeProps: ['cactusSaguaro', 'cactusSaguaro', 'rock'],
+    detailProps: ['cactusSaguaro', 'rock', 'shrubStones', 'campfire'],
+    landmarkProps: ['scoutTent', 'obelisk', 'ruin', 'signpostLogs', 'lanternPost'],
   },
   snow: {
     id: 'snow',
@@ -179,9 +179,9 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(30, 48, 68, 0.28)',
     patchHexA: 'rgba(255, 255, 255, 0.24)',
     patchHexB: 'rgba(124, 162, 192, 0.16)',
-    treeProps: ['snowPine', 'snowPine', 'snowPine', 'crystalCluster'],
+    treeProps: ['snowPine'],
     detailProps: ['crystalCluster', 'rock', 'shrubStones', 'campfire'],
-    landmarkProps: ['lanternPost', 'obelisk', 'ruin', 'scoutTent', 'signpostLogs', 'cottageHut'],
+    landmarkProps: ['lanternPost', 'obelisk', 'ruin', 'scoutTent', 'signpostLogs'],
   },
   swamp: {
     id: 'swamp',
@@ -205,7 +205,7 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(10, 20, 12, 0.42)',
     patchHexA: 'rgba(102, 164, 92, 0.16)',
     patchHexB: 'rgba(24, 48, 28, 0.2)',
-    treeProps: ['swampWillow', 'swampWillow', 'treePine'],
+    treeProps: ['swampWillow'],
     detailProps: ['fernsReeds', 'mushrooms', 'lilyPond', 'shrubStones', 'rock', 'crystalCluster'],
     landmarkProps: ['ruin', 'obelisk', 'lanternPost', 'wishingWell', 'campfire'],
   },
@@ -231,8 +231,8 @@ export const BIOME_PALETTES: Record<ModularBiomeId, BiomePalette> = {
     shadowRgba: 'rgba(18, 8, 6, 0.44)',
     patchHexA: 'rgba(255, 132, 48, 0.12)',
     patchHexB: 'rgba(36, 22, 20, 0.2)',
-    treeProps: ['lavaRock', 'lavaRock', 'crystalCluster', 'rock', 'ruin'],
-    detailProps: ['lavaRock', 'rock', 'campfire', 'crystalCluster', 'shrubStones'],
+    treeProps: ['lavaRock', 'lavaRock', 'rock'],
+    detailProps: ['lavaRock', 'rock', 'campfire', 'shrubStones'],
     landmarkProps: ['obelisk', 'ruin', 'lanternPost', 'campfire', 'scoutTent'],
   },
 };
@@ -664,7 +664,7 @@ export function placeRoadsideTowerSlots(
 
   // Build dense pool of roadside normal-offset candidates along both lanes
   const pool: Array<{ pt: Point2D; dRoad: number; dStream: number; hits: number }> = [];
-  const tryPush = (rawX: number, rawY: number, minRoad = 55, maxRoad = 92, minStream = 48) => {
+  const tryPush = (rawX: number, rawY: number, minRoad = 60, maxRoad = 94, minStream = 50) => {
     const pt = { x: Math.round(rawX), y: Math.round(rawY) };
     if (!inSafeBounds(pt)) return;
     const dRoad = getRoadDist(pt);
@@ -688,7 +688,7 @@ export function placeRoadsideTowerSlots(
       const len = Math.hypot(tx, ty) || 1;
       const nx = -ty / len;
       const ny = tx / len;
-      for (const offset of [60, 68, 76, 84, -60, -68, -76, -84]) {
+      for (const offset of [64, 72, 80, 88, -64, -72, -80, -88]) {
         tryPush(lane[i].x + nx * offset, lane[i].y + ny * offset);
       }
     }
@@ -697,7 +697,7 @@ export function placeRoadsideTowerSlots(
   // Fallback coarse interior grid sweep in case tight curves create pockets
   for (let gx = 128; gx <= 872; gx += 26) {
     for (let gy = 114; gy <= 418; gy += 26) {
-      tryPush(gx, gy, 54, 94, 46);
+      tryPush(gx, gy, 58, 96, 48);
     }
   }
 

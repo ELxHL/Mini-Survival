@@ -70,7 +70,17 @@ test('5 rarity tiers strictly ascend with Phổ biến as weakest and Huyền th
     assert.ok(
       getTowerBuildCost('archer', RARITY_ORDER[i]) > getTowerBuildCost('archer', RARITY_ORDER[i - 1]),
     );
+    const prevDpsPerGold = (prev.damage * prev.fireRate) / getTowerBuildCost('archer', RARITY_ORDER[i - 1]);
+    const currDpsPerGold = (curr.damage * curr.fireRate) / getTowerBuildCost('archer', RARITY_ORDER[i]);
+    assert.ok(
+      currDpsPerGold > prevDpsPerGold,
+      `Rarity ${RARITY_ORDER[i]} must deliver strictly better DPS per gold than ${RARITY_ORDER[i - 1]}`,
+    );
   }
+  const epicArcherLv1 = getTowerStatsAtLevel('archer', 1, 'epic');
+  const epicArcherLv3 = getTowerStatsAtLevel('archer', 3, 'epic');
+  assert.ok(epicArcherLv1.damage >= 40, `Epic Archer Lv1 should hit >= 40 dmg, got ${epicArcherLv1.damage}`);
+  assert.ok(epicArcherLv3.damage >= 100, `Epic Archer Lv3 should hit >= 100 dmg, got ${epicArcherLv3.damage}`);
 });
 
 test('building, upgrading to level 3, and selling with rarity computes gold and refunds accurately', () => {

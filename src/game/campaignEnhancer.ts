@@ -570,13 +570,13 @@ function buildGeometry(
 function getSignatureProps(biomeId: ModularBiomeId): readonly AssetPropId[] {
   switch (biomeId) {
     case 'desert':
-      return ['cactusSaguaro', 'cactusSaguaro', 'crystalCluster', 'ruin'];
+      return ['cactusSaguaro', 'cactusSaguaro', 'ruin'];
     case 'snow':
       return ['snowPine', 'snowPine', 'crystalCluster', 'rock'];
     case 'swamp':
-      return ['swampWillow', 'swampWillow', 'fernsReeds', 'lilyPond', 'crystalCluster'];
+      return ['swampWillow', 'swampWillow', 'fernsReeds', 'lilyPond'];
     case 'volcanic':
-      return ['lavaRock', 'lavaRock', 'crystalCluster', 'obelisk'];
+      return ['lavaRock', 'lavaRock', 'obelisk'];
     case 'blossom':
       return ['treeBlossom', 'treeBlossom', 'wishingWell', 'flowersTuft'];
     case 'autumn':
@@ -623,61 +623,96 @@ function placeRichScenery(
   const usedLandmarks = new Set<AssetPropId>();
   let propIdx = 0;
 
-  const canPlace = (x: number, y: number, w: number, minGap: number, isGroundDetail: boolean): boolean => {
-    if (x < 34 || x > MOD_MAP_W - 34 || y < 56 || y > MOD_MAP_H - 76) return false;
-    // Keep top HUD bars legible
-    if (y < 92 && (x < 250 || x > 740)) return false;
-    // Keep start dot & goal flag unobstructed
-    if (Math.hypot(x - spawnPt.x, y - spawnPt.y) < 74) return false;
-    if (Math.hypot(x - exitPt.x, y - exitPt.y) < 82) return false;
-    // Keep tower sprites AND their text labels ("Tháp Cung", "Tháp Pháo", "Tháp Phép") strictly unobstructed
+  const canPlace = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    minGap: number,
+    isGroundDetail: boolean,
+  ): boolean => {
+    const drawSize = Math.max(w, h) * 1.12;
+    const halfDraw = drawSize * 0.5;
+    const topY = isGroundDetail ? y - drawSize * 0.56 : y - drawSize + 8;
+    const botY = isGroundDetail ? y + drawSize * 0.44 : y + 10;
+
+    // Strictly keep EVERY pixel of the drawn sprite inside the 1000×560 frame with breathing room
+    if (x - halfDraw < 14 || x + halfDraw > MOD_MAP_W - 14) return false;
+    if (topY < 14 || botY > MOD_MAP_H - 14 || y > 520) return false;
+
+    // Keep top HUD title / resources clear of tall sprites
+    if (topY < 46 && (x < 220 || x > 780)) return false;
+
+    // Keep start chevron, skull wave button & goal flag unobstructed
+    if (Math.hypot(x - spawnPt.x, y - spawnPt.y) < 88) return false;
+    if (Math.hypot(x - spawnPt.x, y - (spawnPt.y - 44)) < 76) return false;
+    if (Math.hypot(x - exitPt.x, y - exitPt.y) < 88) return false;
+
+    // Keep tower pads, sprites & level stars strictly clear
     for (const s of towerSlots) {
-      if (Math.hypot(x - s.x, y - (s.y + 24)) < 88) return false;
-      if (!isGroundDetail && Math.abs(x - s.x) < 68 && y > s.y - 6 && y < s.y + 122) return false;
+      if (Math.hypot(x - s.x, y - s.y) < 80) return false;
+      if (Math.hypot(x - s.x, y - (s.y + 24)) < 90) return false;
+      if (!isGroundDetail && Math.abs(x - s.x) < 64 && y > s.y - 8 && y < s.y + 112) return false;
     }
+
     // Keep bridges clear
     for (const br of bridges) {
-      if (Math.hypot(x - br.x, y - br.y) < 72) return false;
+      if (Math.hypot(x - br.x, y - br.y) < 78) return false;
     }
+
+    // Keep roads & rivers/lava channels cleanly framed (no clipping!)
     const p = { x, y };
-    if (minDistToPolyline(p, lowerSample) < 52 + w * 0.14) return false;
-    if (upperSample && minDistToPolyline(p, upperSample) < 52 + w * 0.14) return false;
-    if (streamSample && minDistToPolyline(p, streamSample) < 46 + w * 0.12) return false;
+    if (minDistToPolyline(p, lowerSample) < 52 + w * 0.16) return false;
+    if (upperSample && minDistToPolyline(p, upperSample) < 52 + w * 0.16) return false;
+    if (streamSample && minDistToPolyline(p, streamSample) < 48 + w * 0.15) return false;
+
+    // Strictly prevent prop-on-prop overlap across all 50 stages
     for (const other of placed) {
-      const ow = PROP_META[other.id].w * other.scale;
-      if (Math.hypot(x - other.x, y - other.y) < Math.max(minGap, (w + ow) * 0.34)) return false;
+      const om = PROP_META[other.id];
+      const ow = om.w * other.scale;
+      const minBoxDist = (w + ow) * 0.45 + 6;
+      if (Math.hypot(x - other.x, y - other.y) < Math.max(minGap, minBoxDist)) return false;
     }
     return true;
   };
 
   const tryAdd = (id: AssetPropId, minGap: number, preferEdge: boolean, scaleRange: [number, number]): boolean => {
     const meta = PROP_META[id];
-    for (let attempt = 0; attempt < 135; attempt++) {
+    for (let attempt = 0; attempt < 220; attempt++) {
       const scale = Number((scaleRange[0] + rng() * (scaleRange[1] - scaleRange[0])).toFixed(2));
       const w = Math.round(meta.w * scale);
+      const h = Math.round(meta.h * scale);
+      const drawSize = Math.max(w, h) * 1.12;
+      const padX = Math.ceil(drawSize * 0.5) + 16;
+      const minY = meta.isGroundDetail ? Math.ceil(drawSize * 0.56) + 16 : Math.ceil(drawSize) + 10;
+      const maxY = meta.isGroundDetail
+        ? Math.min(520, MOD_MAP_H - Math.ceil(drawSize * 0.44) - 16)
+        : 520;
+      if (padX >= MOD_MAP_W - padX || minY >= maxY) continue;
+
       let x: number;
       let y: number;
-      if (preferEdge && rng() < 0.78) {
+      if (preferEdge && rng() < 0.72) {
         const band = Math.floor(rng() * 4);
         if (band === 0) {
-          x = 48 + rng() * (MOD_MAP_W - 96);
-          y = 58 + rng() * 98;
+          x = padX + rng() * (MOD_MAP_W - padX * 2);
+          y = minY + rng() * Math.max(20, Math.min(96, (maxY - minY) * 0.28));
         } else if (band === 1) {
-          x = 48 + rng() * (MOD_MAP_W - 96);
-          y = 396 + rng() * 82;
+          x = padX + rng() * (MOD_MAP_W - padX * 2);
+          y = maxY - rng() * Math.max(20, Math.min(92, (maxY - minY) * 0.28));
         } else if (band === 2) {
-          x = 36 + rng() * 170;
-          y = 88 + rng() * 380;
+          x = padX + rng() * Math.min(180, (MOD_MAP_W - padX * 2) * 0.3);
+          y = minY + rng() * (maxY - minY);
         } else {
-          x = 794 + rng() * 170;
-          y = 88 + rng() * 380;
+          x = MOD_MAP_W - padX - rng() * Math.min(180, (MOD_MAP_W - padX * 2) * 0.3);
+          y = minY + rng() * (maxY - minY);
         }
       } else {
-        x = 46 + rng() * (MOD_MAP_W - 92);
-        y = 76 + rng() * (MOD_MAP_H - 166);
+        x = padX + rng() * (MOD_MAP_W - padX * 2);
+        y = minY + rng() * (maxY - minY);
       }
 
-      if (canPlace(x, y, w, minGap, Boolean(meta.isGroundDetail))) {
+      if (canPlace(x, y, w, h, minGap, Boolean(meta.isGroundDetail))) {
         placed.push({
           uid: `c${stage}-p${propIdx++}`,
           id,
@@ -692,44 +727,44 @@ function placeRichScenery(
     return false;
   };
 
-  // Pass 1: Guaranteed biome signature assets (ensures new props visibly star in their biomes!)
+  // Pass 1: Guaranteed biome signature assets (clean, iconic, properly spaced)
   for (const sigId of getSignatureProps(biomeId)) {
-    if (tryAdd(sigId, 52, false, [0.9, 1.12])) {
+    if (tryAdd(sigId, 66, false, [0.84, 0.98])) {
       if (palette.landmarkProps.includes(sigId)) {
         usedLandmarks.add(sigId);
       }
     }
   }
 
-  // Pass 2: 2 crisp focal landmarks (cottages, windmills, ruins, obelisks, wishing wells)
-  const landmarkTarget = stage === 20 || stage === 35 || stage === 50 ? 3 : 2;
+  // Pass 2: 2 crisp focal landmarks (avoid cramming too many unrelated buildings)
+  const landmarkTarget = stage === 20 || stage === 35 || stage === 50 ? 2 : 1;
   let landmarkAdded = 0;
   for (let tries = 0; tries < 24 && landmarkAdded < landmarkTarget; tries++) {
     const id = palette.landmarkProps[Math.floor(rng() * palette.landmarkProps.length)];
     if (usedLandmarks.has(id)) continue;
-    if (tryAdd(id, 78, true, [0.9, 1.08])) {
+    if (tryAdd(id, 84, true, [0.84, 0.96])) {
       usedLandmarks.add(id);
       landmarkAdded++;
     }
   }
 
-  // Pass 3: Lush perimeter groves of crisp multi-shaded trees (8–9 pieces)
-  const treeTarget = 8 + (stage % 2);
+  // Pass 3: Airy, balanced perimeter groves of biome trees (7–8 pieces, zero overlap)
+  const treeTarget = 7 + (stage % 2);
   for (let i = 0; i < treeTarget; i++) {
     const id = palette.treeProps[Math.floor(rng() * palette.treeProps.length)];
-    tryAdd(id, 62, true, [0.86, 1.1]);
+    tryAdd(id, 72, true, [0.8, 0.96]);
   }
 
-  // Pass 4: Cozy flower/stone ground details framing turf without clutter
+  // Pass 4: Cozy flower/stone ground details framing open turf without clutter
   const detailTarget = 5 + (stage % 2);
   for (let i = 0; i < detailTarget; i++) {
     const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
     const meta = PROP_META[id];
-    tryAdd(id, meta.isGroundDetail ? 44 : 52, false, meta.isGroundDetail ? [0.76, 1.02] : [0.78, 0.98]);
+    tryAdd(id, meta.isGroundDetail ? 56 : 62, false, meta.isGroundDetail ? [0.74, 0.94] : [0.74, 0.90]);
   }
-  for (let extra = 0; extra < 8 && placed.length < 15; extra++) {
+  for (let extra = 0; extra < 16 && placed.length < 15; extra++) {
     const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
-    tryAdd(id, 42, false, [0.76, 0.96]);
+    tryAdd(id, 52, false, [0.72, 0.88]);
   }
 
   return placed.sort((a, b) => a.y - b.y);
@@ -746,7 +781,6 @@ export function getEnhancedCampaignStage(stage: number): CustomStageData {
   const isBoss = s === 20 || s === 35 || s === 50;
   const rng = mulberry32(s * 1597334677 + 3812015801);
   const biomeId = STAGE_BIOMES[s - 1];
-  const palette = BIOME_PALETTES[biomeId];
   const archetype: ArchetypeId =
     s === 20
       ? 'boss-swamp'
@@ -760,12 +794,14 @@ export function getEnhancedCampaignStage(stage: number): CustomStageData {
   const flipY = !isBoss && ((s + Math.floor(s / 3)) % 2 === 0);
 
   const geom = buildGeometry(s, archetype, flipY, rng);
-  // Zone-coherent road surface: plains favor dirt trails, river valley mixes dirt/stone, highland fortress is stone
+  // Zone-coherent road surface:
+  // - 1..16 Đồng Xanh (including Stage 6 blossom!): warm natural dirt village trails
+  // - 17..34 Thung Lũng Sông: stone for swamp/boss, warm dirt for meadow/blossom/autumn
+  // - 35..50 Cao Nguyên Pháo Đài: stone fortress roads
   const isStoneRoad =
     isBoss ||
     s >= 35 ||
-    (s >= 17 && (biomeId === 'swamp' || s % 2 === 0)) ||
-    (s <= 16 && s % 6 === 0);
+    (s >= 17 && biomeId === 'swamp');
   const streamKind: 'water' | 'lava' = biomeId === 'volcanic' ? 'lava' : 'water';
 
   const props = placeRichScenery(
@@ -781,7 +817,7 @@ export function getEnhancedCampaignStage(stage: number): CustomStageData {
   const built: CustomStageData = {
     stage: s,
     biomeId,
-    roadKind: isStoneRoad ? 'stone' : palette.roadTex.includes('stone') ? 'stone' : 'dirt',
+    roadKind: isStoneRoad ? 'stone' : 'dirt',
     streamKind,
     lowerCtrl: geom.lowerCtrl,
     upperCtrl: geom.upperCtrl,
