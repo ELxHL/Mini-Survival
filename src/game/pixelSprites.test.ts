@@ -12,7 +12,18 @@ import {
   type SpriteAnimState,
 } from './pixelSprites';
 
-const ENEMY_KEYS: PixelEnemyKey[] = ['coral', 'amber', 'teal', 'violet'];
+const ENEMY_KEYS: PixelEnemyKey[] = [
+  'coral',
+  'amber',
+  'boar',
+  'shaman',
+  'lizard',
+  'teal',
+  'troll',
+  'knight',
+  'violet',
+  'wyvern',
+];
 const STATES: SpriteAnimState[] = ['idle', 'walk', 'attack', 'die'];
 
 test('every pixel-art enemy ships exact 15/15/15/5 (50 total) uniform-grid frames', () => {

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  WAVE_CALL_COOLDOWN_SEC,
+  advanceWaveCooldown,
   computeVictoryStars,
+  evaluateWaveCallStatus,
   flattenWaveSpawns,
   getEarlyCallBonus,
   getStageWavePlan,
@@ -47,7 +50,7 @@ test('selectTowerTargets strictly caps at maxTargets and never duplicates or pad
   );
 });
 
-test('all 50 campaign stages match the 3 story chapters and enemy progression', () => {
+test('all 50 campaign stages unlock chapter-distinct monsters across Đồng Xanh, Thung Lũng Sông, and Cao Nguyên Pháo Đài', () => {
   for (let stage = 1; stage <= 50; stage++) {
     const plan = getStageWavePlan(stage);
     assert.equal(plan.stage, stage);
@@ -62,23 +65,35 @@ test('all 50 campaign stages match the 3 story chapters and enemy progression', 
       assert.equal(plan.chapterId, 'plains');
       assert.equal(plan.chapterName, 'Đồng Xanh');
       assert.ok(
-        flatEnemies.every((k) => k === 'coral' || k === 'amber'),
-        `Đồng Xanh stage ${stage} should only feature Slime Đỏ & Goblin`,
+        flatEnemies.every((k) => k === 'coral' || k === 'amber' || k === 'boar' || k === 'shaman'),
+        `Đồng Xanh stage ${stage} should feature plains monsters only`,
       );
+      if (stage >= 4) {
+        assert.ok(flatEnemies.includes('boar'), `Stage ${stage} introduces Heo Rừng`);
+      }
+      if (stage >= 8) {
+        assert.ok(flatEnemies.includes('shaman'), `Stage ${stage} introduces Pháp Sư Rừng`);
+      }
     } else if (stage <= 34) {
       assert.equal(plan.chapterId, 'river-valley');
       assert.equal(plan.chapterName, 'Thung Lũng Sông');
       assert.ok(
-        flatEnemies.includes('teal'),
-        `Thung Lũng Sông stage ${stage} should feature Orc Bọc Thép`,
+        flatEnemies.includes('lizard') && flatEnemies.includes('teal'),
+        `Thung Lũng Sông stage ${stage} should feature Thằn Lằn & Orc Bọc Thép`,
       );
+      if (stage >= 23) {
+        assert.ok(flatEnemies.includes('troll'), `Stage ${stage} introduces Quỷ Sông Rêu`);
+      }
     } else {
       assert.equal(plan.chapterId, 'highland-fortress');
       assert.equal(plan.chapterName, 'Cao Nguyên Pháo Đài');
       assert.ok(
-        flatEnemies.includes('violet'),
-        `Cao Nguyên Pháo Đài stage ${stage} should feature Golem Cổ Đại`,
+        flatEnemies.includes('knight') && flatEnemies.includes('violet'),
+        `Cao Nguyên Pháo Đài stage ${stage} should feature Kỵ Sĩ Hắc Thiết & Golem Cổ Đại`,
       );
+      if (stage >= 39) {
+        assert.ok(flatEnemies.includes('wyvern'), `Stage ${stage} introduces Quỷ Dung Nham`);
+      }
     }
 
     if ([10, 20, 30, 40, 50].includes(stage)) {
@@ -90,6 +105,88 @@ test('all 50 campaign stages match the 3 story chapters and enemy progression', 
       );
     }
   }
+});
+
+test('evaluateWaveCallStatus enforces 20s cooldown per wave unless current wave enemies are cleared', () => {
+  assert.equal(WAVE_CALL_COOLDOWN_SEC, 20);
+
+  // Before Wave 1 -> immediately ready
+  const beforeW1 = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 0,
+    totalWaves: 3,
+    waveCooldown: 0,
+    enemiesAlive: 0,
+    queuePending: 0,
+  });
+  assert.equal(beforeW1.canCall, true);
+  assert.equal(beforeW1.lockedByCooldown, false);
+  assert.equal(beforeW1.nextWaveNumber, 1);
+
+  // Right after calling Wave 1 -> enemies/queue exist & cooldown = 20 -> MUST block Wave 2!
+  const locked = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 1,
+    totalWaves: 3,
+    waveCooldown: 20,
+    enemiesAlive: 2,
+    queuePending: 5,
+  });
+  assert.equal(locked.canCall, false);
+  assert.equal(locked.lockedByCooldown, true);
+  assert.equal(locked.cooldownRemaining, 20);
+
+  // Still waiting after 12 seconds with enemies remaining -> still blocked (8s left)
+  const midWait = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 1,
+    totalWaves: 3,
+    waveCooldown: 7.4,
+    enemiesAlive: 3,
+    queuePending: 0,
+  });
+  assert.equal(midWait.canCall, false);
+  assert.equal(midWait.lockedByCooldown, true);
+  assert.equal(midWait.cooldownRemaining, 8);
+
+  // Full 20 seconds elapsed while enemies still remain -> early call unlocked!
+  const after20s = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 1,
+    totalWaves: 3,
+    waveCooldown: 0,
+    enemiesAlive: 1,
+    queuePending: 0,
+  });
+  assert.equal(after20s.canCall, true);
+  assert.equal(after20s.lockedByCooldown, false);
+  assert.equal(after20s.nextWaveNumber, 2);
+
+  // All enemies killed & queue empty BEFORE 20s finishes -> unlocked immediately!
+  const waveCleared = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 1,
+    totalWaves: 3,
+    waveCooldown: 14,
+    enemiesAlive: 0,
+    queuePending: 0,
+  });
+  assert.equal(waveCleared.canCall, true);
+  assert.equal(waveCleared.lockedByCooldown, false);
+  assert.equal(advanceWaveCooldown(14, 0.016, true), 0);
+  assert.equal(advanceWaveCooldown(14, 2, false), 12);
+
+  // Final wave reached -> no more wave calls
+  const finalDone = evaluateWaveCallStatus({
+    outcome: 'playing',
+    currentWave: 3,
+    totalWaves: 3,
+    waveCooldown: 0,
+    enemiesAlive: 0,
+    queuePending: 0,
+  });
+  assert.equal(finalDone.canCall, false);
+  assert.equal(finalDone.nextWaveNumber, null);
 });
 
 test('computeVictoryStars awards 3/2/1 stars cleanly and early call bonus scales', () => {

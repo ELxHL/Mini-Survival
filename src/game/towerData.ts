@@ -139,9 +139,9 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
     rangeFill: 'rgba(239, 108, 72, 0.14)',
     rangeStroke: 'rgba(217, 79, 52, 0.78)',
     levels: [
-      { level: 1, damage: 16, range: 212, fireRate: 1.55, maxTargets: 1, arrowsPerShot: 1, upgradeCost: 85 },
-      { level: 2, damage: 23, range: 236, fireRate: 1.75, maxTargets: 2, arrowsPerShot: 2, upgradeCost: 120 },
-      { level: 3, damage: 32, range: 260, fireRate: 1.95, maxTargets: 3, arrowsPerShot: 3, upgradeCost: null },
+      { level: 1, damage: 11, range: 210, fireRate: 1.48, maxTargets: 1, arrowsPerShot: 1, upgradeCost: 80 },
+      { level: 2, damage: 15, range: 234, fireRate: 1.65, maxTargets: 2, arrowsPerShot: 2, upgradeCost: 115 },
+      { level: 3, damage: 21, range: 258, fireRate: 1.82, maxTargets: 3, arrowsPerShot: 3, upgradeCost: null },
     ],
   },
   cannon: {
@@ -153,9 +153,9 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
     rangeFill: 'rgba(245, 179, 66, 0.15)',
     rangeStroke: 'rgba(217, 140, 32, 0.80)',
     levels: [
-      { level: 1, damage: 48, range: 144, fireRate: 0.62, maxTargets: 1, splashRadius: 60, upgradeCost: 115 },
-      { level: 2, damage: 78, range: 158, fireRate: 0.72, maxTargets: 2, splashRadius: 74, upgradeCost: 160 },
-      { level: 3, damage: 118, range: 172, fireRate: 0.84, maxTargets: 3, splashRadius: 90, upgradeCost: null },
+      { level: 1, damage: 34, range: 144, fireRate: 0.56, maxTargets: 1, splashRadius: 58, upgradeCost: 110 },
+      { level: 2, damage: 52, range: 158, fireRate: 0.65, maxTargets: 2, splashRadius: 72, upgradeCost: 155 },
+      { level: 3, damage: 76, range: 172, fireRate: 0.74, maxTargets: 3, splashRadius: 88, upgradeCost: null },
     ],
   },
   mage: {
@@ -167,9 +167,9 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
     rangeFill: 'rgba(105, 128, 255, 0.16)',
     rangeStroke: 'rgba(84, 105, 224, 0.82)',
     levels: [
-      { level: 1, damage: 30, range: 176, fireRate: 1.0, maxTargets: 1, upgradeCost: 105 },
-      { level: 2, damage: 50, range: 196, fireRate: 1.15, maxTargets: 2, upgradeCost: 145 },
-      { level: 3, damage: 76, range: 216, fireRate: 1.32, maxTargets: 3, upgradeCost: null },
+      { level: 1, damage: 21, range: 176, fireRate: 0.94, maxTargets: 1, upgradeCost: 100 },
+      { level: 2, damage: 33, range: 196, fireRate: 1.08, maxTargets: 2, upgradeCost: 140 },
+      { level: 3, damage: 48, range: 216, fireRate: 1.22, maxTargets: 3, upgradeCost: null },
     ],
   },
 };

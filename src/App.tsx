@@ -26,16 +26,33 @@ function getInitialPlayStage(): number {
   return 1;
 }
 
+function getInitialUrlParams(): { autostart: boolean; stageOverride: number | null } {
+  if (typeof window === 'undefined') return { autostart: false, stageOverride: null };
+  const params = new URLSearchParams(window.location.search);
+  const autostart = params.get('autostart') === '1';
+  const rawStage = Number(params.get('stage'));
+  const stageOverride =
+    Number.isInteger(rawStage) && rawStage >= 1 && rawStage <= TOTAL_STAGES ? rawStage : null;
+  return { autostart, stageOverride };
+}
+
 /**
  * Main Pixel-Art Tower Defense app shell.
  * Opens on the main medieval pixel-art Lobby (`lobby`) with direct `Bắt đầu`
  * gameplay entry and `Chọn màn` 50-stage campaign selector.
  */
 export default function App() {
-  const [view, setView] = useState<AppView>('lobby');
-  const [selectedStage, setSelectedStage] = useState<number>(() => getInitialPlayStage());
+  const [urlInit] = useState(() => getInitialUrlParams());
+  const [view, setView] = useState<AppView>(() => (urlInit.autostart ? 'stage-preview' : 'lobby'));
+  const [selectedStage, setSelectedStage] = useState<number>(
+    () => urlInit.stageOverride ?? getInitialPlayStage(),
+  );
   const [bgReady, setBgReady] = useState<boolean>(false);
   const [frameTick, setFrameTick] = useState<number>(0);
+
+  useEffect(() => {
+    document.body.dataset.state = view === 'stage-preview' ? 'playing' : 'title';
+  }, [view]);
 
   useEffect(() => {
     if (view !== 'lobby') return;
@@ -137,6 +154,7 @@ export default function App() {
         <div className="flex w-full items-center justify-center gap-2.5">
           <button
             type="button"
+            data-start="true"
             onClick={() => {
               playHudClickSound(true, 'shield');
               setView('stage-preview');

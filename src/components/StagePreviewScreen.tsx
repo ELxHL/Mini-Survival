@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ENEMY_ARCHETYPES,
+  WAVE_CALL_COOLDOWN_SEC,
+  advanceWaveCooldown,
   computeVictoryStars,
+  evaluateWaveCallStatus,
   flattenWaveSpawns,
   getEarlyCallBonus,
   getStageWavePlan,
@@ -13,6 +16,7 @@ import { TOTAL_STAGES } from '../game/chapterMapData';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
 import {
   PIXEL_ENEMY_ANIMS,
+  getEnemySpriteSize,
   resolveEnemyAnimFrame,
   type PixelEnemyKey,
 } from '../game/pixelSprites';
@@ -208,6 +212,7 @@ export function StagePreviewScreen({
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [speedMult, setSpeedMult] = useState<1 | 2>(1);
   const [currentWave, setCurrentWave] = useState<number>(0); // 0 = before Wave 1
+  const [waveCooldown, setWaveCooldown] = useState<number>(0);
   const [queuePending, setQueuePending] = useState<number>(0);
   const [kills, setKills] = useState<number>(0);
   const [outcome, setOutcome] = useState<MatchOutcome>('playing');
@@ -271,6 +276,8 @@ export function StagePreviewScreen({
     towerAnims: Record<number, TowerAnimState>;
     spawnQueue: QueuedSpawn[];
     spawnTimer: number;
+    waveCooldown: number;
+    lastCooldownDisplay: number;
     flagHitFlash: number;
     bannerTimer: number;
   }>({
@@ -285,6 +292,8 @@ export function StagePreviewScreen({
     towerAnims: {},
     spawnQueue: [],
     spawnTimer: 0,
+    waveCooldown: 0,
+    lastCooldownDisplay: 0,
     flagHitFlash: 0,
     bannerTimer: 4.5,
   });
@@ -299,6 +308,7 @@ export function StagePreviewScreen({
       hpRef.current = plan.maxHp;
       setCurrentWave(0);
       currentWaveRef.current = 0;
+      setWaveCooldown(0);
       setQueuePending(0);
       setKills(0);
       killsRef.current = 0;
@@ -316,6 +326,8 @@ export function StagePreviewScreen({
       s.towerAnims = {};
       s.spawnQueue = [];
       s.spawnTimer = 0;
+      s.waveCooldown = 0;
+      s.lastCooldownDisplay = 0;
       s.flagHitFlash = 0;
       s.bannerTimer = 4.5;
     },
@@ -334,16 +346,23 @@ export function StagePreviewScreen({
   }, [stage, wavePlan, resetStageState]);
 
   const handleCallNextWave = useCallback(() => {
-    if (outcomeRef.current !== 'playing') return;
     const plan = wavePlanRef.current;
     const curr = currentWaveRef.current;
-    if (curr >= plan.waves.length) return;
+    const s = simRef.current;
+    const status = evaluateWaveCallStatus({
+      outcome: outcomeRef.current,
+      currentWave: curr,
+      totalWaves: plan.waves.length,
+      waveCooldown: s.waveCooldown,
+      enemiesAlive: s.enemies.length,
+      queuePending: s.spawnQueue.length,
+    });
+    if (!status.canCall || status.nextWaveNumber === null) return;
 
-    const nextWaveNum = curr + 1;
+    const nextWaveNum = status.nextWaveNumber;
     const waveDef = plan.waves[nextWaveNum - 1];
     if (!waveDef) return;
 
-    const s = simRef.current;
     const wasActive = s.enemies.length > 0 || s.spawnQueue.length > 0;
     const bonus = curr > 0 && wasActive ? getEarlyCallBonus(nextWaveNum) : 0;
 
@@ -353,7 +372,7 @@ export function StagePreviewScreen({
       s.pops.push({
         id: s.nextId++,
         x: spawn.x + 26,
-        y: spawn.y - 34,
+        y: spawn.y - 40,
         text: `+${bonus} vàng`,
         color: '#ffdf6b',
         age: 0,
@@ -366,6 +385,11 @@ export function StagePreviewScreen({
     if (s.spawnQueue.length > 0 && s.spawnTimer <= 0) {
       s.spawnTimer = 0.08;
     }
+    // Start strict 20-second cooldown immediately so only 1 wave can be called at a time
+    const nextCd = nextWaveNum < plan.waves.length ? WAVE_CALL_COOLDOWN_SEC : 0;
+    s.waveCooldown = nextCd;
+    s.lastCooldownDisplay = nextCd;
+    setWaveCooldown(nextCd);
     setQueuePending(s.spawnQueue.length);
     setCurrentWave(nextWaveNum);
     currentWaveRef.current = nextWaveNum;
@@ -761,7 +785,18 @@ export function StagePreviewScreen({
         for (const pop of s.pops) pop.age += dt;
         s.pops = s.pops.filter((pop) => pop.age < pop.duration);
 
-        // 5. Check Victory: all waves called, spawn queue empty, 0 live enemies, HP > 0!
+        // 5. Tick 20s wave-call cooldown (unlocks immediately once active wave is cleared!)
+        const waveCleared =
+          currentWaveRef.current > 0 && s.spawnQueue.length === 0 && s.enemies.length === 0;
+        const nextCd = advanceWaveCooldown(s.waveCooldown, dt, waveCleared);
+        s.waveCooldown = nextCd;
+        const cdDisplay = nextCd > 0 ? Math.ceil(nextCd) : 0;
+        if (cdDisplay !== s.lastCooldownDisplay) {
+          s.lastCooldownDisplay = cdDisplay;
+          setWaveCooldown(nextCd);
+        }
+
+        // 6. Check Victory: all waves called, spawn queue empty, 0 live enemies, HP > 0!
         if (
           outcomeRef.current === 'playing' &&
           hpRef.current > 0 &&
@@ -801,10 +836,19 @@ export function StagePreviewScreen({
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
   const builtCount = Object.keys(towers).length;
   const totalWaves = wavePlan.waves.length;
-  const canCallNextWave = outcome === 'playing' && currentWave < totalWaves;
-  const nextWaveNumber = currentWave + 1;
+  const waveCallStatus = evaluateWaveCallStatus({
+    outcome,
+    currentWave,
+    totalWaves,
+    waveCooldown,
+    enemiesAlive: simSnap.enemies.length,
+    queuePending,
+  });
+  const showWaveCallButton = outcome === 'playing' && currentWave < totalWaves;
+  const nextWaveNumber = waveCallStatus.nextWaveNumber ?? currentWave + 1;
   const isWaveActive = simSnap.enemies.length > 0 || queuePending > 0;
-  const earlyBonus = currentWave > 0 && isWaveActive ? getEarlyCallBonus(nextWaveNumber) : 0;
+  const earlyBonus =
+    waveCallStatus.canCall && currentWave > 0 && isWaveActive ? getEarlyCallBonus(nextWaveNumber) : 0;
 
   // High-contrast range ring for selected / previewed tower
   const rangeOverlay = useMemo(() => {
@@ -870,8 +914,8 @@ export function StagePreviewScreen({
 
   const plusBob = Math.round(Math.sin(simSnap.elapsed * 4.5) * 2.5);
   const wavePulse = Math.sin(simSnap.elapsed * 5.2) * 0.5 + 0.5;
-  const callBtnX = Math.max(66, Math.min(TRIO_ARENA_W - 66, Math.round(spawn.x)));
-  const callBtnY = Math.max(84, Math.min(TRIO_ARENA_H - 96, Math.round(spawn.y - 36)));
+  const callBtnX = Math.max(54, Math.min(TRIO_ARENA_W - 54, Math.round(spawn.x)));
+  const callBtnY = Math.max(96, Math.min(TRIO_ARENA_H - 108, Math.round(spawn.y - 44)));
 
   return (
     <main
@@ -1235,8 +1279,7 @@ export function StagePreviewScreen({
               animKey === 'attack' ? en.attackAge / 0.52 : simSnap.elapsed + en.id * 0.13,
               animKey === 'idle' ? 8 : 12,
             );
-            const baseSize = en.enemyKey === 'violet' ? 50 : en.enemyKey === 'teal' ? 44 : 38;
-            const size = en.isBoss ? Math.round(baseSize * 1.38) : baseSize;
+            const size = getEnemySpriteSize(en.enemyKey, en.isBoss);
             return (
               <g key={en.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
                 <rect x={en.isBoss ? -18 : -13} y="2" width={en.isBoss ? 36 : 26} height="6" fill="rgba(22, 18, 14, 0.34)" />
@@ -1275,8 +1318,7 @@ export function StagePreviewScreen({
           {simSnap.dyingEnemies.map((d) => {
             const frames = PIXEL_ENEMY_ANIMS[d.enemyKey].die;
             const frameIdx = resolveEnemyAnimFrame('die', d.age / d.duration);
-            const baseSize = d.enemyKey === 'violet' ? 50 : d.enemyKey === 'teal' ? 44 : 38;
-            const size = d.isBoss ? Math.round(baseSize * 1.38) : baseSize;
+            const size = getEnemySpriteSize(d.enemyKey, d.isBoss);
             return (
               <g
                 key={`die-${d.id}`}
@@ -1371,59 +1413,130 @@ export function StagePreviewScreen({
             );
           })}
 
-          {/* 9. Clickable Animated Pixel Wave Call Button at Spawn Point */}
-          {canCallNextWave ? (
+          {/* 9. Large Tactile Pixel Skull Wave-Call Button (20s cooldown or wave clear gate) */}
+          {showWaveCallButton ? (
             <g
               transform={`translate(${callBtnX}, ${callBtnY})`}
               data-wave-call={nextWaveNumber}
+              data-wave-ready={waveCallStatus.canCall ? 'true' : 'false'}
               role="button"
               tabIndex={0}
-              aria-label={`Gọi đợt ${nextWaveNumber}`}
+              aria-disabled={!waveCallStatus.canCall}
+              aria-label={
+                waveCallStatus.canCall
+                  ? `Gọi đợt ${nextWaveNumber}`
+                  : `Đợt ${nextWaveNumber} đang hồi ${waveCallStatus.cooldownRemaining} giây`
+              }
               onClick={(e) => {
                 e.stopPropagation();
                 handleCallNextWave();
               }}
-              className="cursor-pointer outline-none"
+              className={`${waveCallStatus.canCall ? 'cursor-pointer' : 'cursor-not-allowed'} outline-none`}
               shapeRendering="crispEdges"
             >
-              {/* Pulsing outer alert frame */}
+              {/* Outer pulsing golden ring ONLY when ready */}
+              {waveCallStatus.canCall ? (
+                <rect
+                  x={-33 - Math.round(wavePulse * 7)}
+                  y={-33 - Math.round(wavePulse * 7)}
+                  width={66 + Math.round(wavePulse * 14)}
+                  height={66 + Math.round(wavePulse * 14)}
+                  fill="none"
+                  stroke="#ffdf6b"
+                  strokeWidth="4"
+                  opacity={(0.88 - wavePulse * 0.56).toFixed(2)}
+                />
+              ) : null}
+
+              {/* Large 58x58 beveled medieval crimson/iron skull shield */}
+              <rect x="-29" y="-29" width="58" height="58" fill={INK} />
               <rect
-                x={-22 - Math.round(wavePulse * 6)}
-                y={-22 - Math.round(wavePulse * 6)}
-                width={44 + Math.round(wavePulse * 12)}
-                height={44 + Math.round(wavePulse * 12)}
-                fill="none"
-                stroke="#ffdf6b"
-                strokeWidth="3"
-                opacity={(0.85 - wavePulse * 0.55).toFixed(2)}
+                x="-25"
+                y="-25"
+                width="50"
+                height="50"
+                fill={waveCallStatus.canCall ? '#c93b34' : '#4b403c'}
               />
-              {/* Beveled pixel crimson war-badge button */}
-              <rect x="-20" y="-20" width="40" height="40" fill={INK} />
-              <rect x="-17" y="-17" width="34" height="34" fill="#c93b34" />
-              <rect x="-17" y="-17" width="34" height="4" fill="#f07268" />
-              <rect x="-17" y="13" width="34" height="4" fill="#7d1f1b" />
-              {/* Pixel skull / horn icon */}
-              <rect x="-7" y="-9" width="14" height="10" fill="#fff3d6" />
-              <rect x="-5" y="-6" width="3" height="3" fill={INK} />
-              <rect x="2" y="-6" width="3" height="3" fill={INK} />
-              <rect x="-4" y="1" width="8" height="4" fill="#fff3d6" />
-              <rect x="-1" y="2" width="2" height="3" fill={INK} />
-              {/* Wave label pill underneath */}
-              <rect x="-32" y="20" width="64" height="16" fill={INK} />
-              <rect x="-30" y="22" width="60" height="12" fill="#eab242" />
-              <text x="0" y="31" textAnchor="middle" fontSize="10" fill={INK}>
-                Đợt {nextWaveNumber}
+              {/* Cooldown vertical recharge fill when waiting */}
+              {waveCallStatus.lockedByCooldown ? (
+                (() => {
+                  const pct = Math.max(0, Math.min(1, 1 - waveCooldown / WAVE_CALL_COOLDOWN_SEC));
+                  const fillH = Math.round(50 * pct);
+                  return fillH > 0 ? (
+                    <rect x="-25" y={25 - fillH} width="50" height={fillH} fill="#7d3b32" />
+                  ) : null;
+                })()
+              ) : null}
+              <rect
+                x="-25"
+                y="-25"
+                width="50"
+                height="5"
+                fill={waveCallStatus.canCall ? '#f07268' : '#73645e'}
+              />
+              <rect
+                x="-25"
+                y="20"
+                width="50"
+                height="5"
+                fill={waveCallStatus.canCall ? '#7d1f1b' : '#2e2522'}
+              />
+
+              {/* Large detailed 24x24 Pixel Skull Icon */}
+              <g opacity={waveCallStatus.canCall ? '1' : '0.68'}>
+                <rect x="-10" y="-16" width="20" height="4" fill={INK} />
+                <rect x="-14" y="-12" width="28" height="14" fill={INK} />
+                <rect x="-10" y="-12" width="20" height="12" fill="#fff3d6" />
+                <rect x="-12" y="-10" width="24" height="8" fill="#fff3d6" />
+                <rect x="-10" y="-12" width="20" height="3" fill="#fffdf5" />
+                {/* Dark brow & big expressive eyes */}
+                <rect x="-8" y="-6" width="5" height="5" fill={INK} />
+                <rect x="3" y="-6" width="5" height="5" fill={INK} />
+                {waveCallStatus.canCall ? (
+                  <>
+                    <rect x="-6" y="-4" width="2" height="2" fill="#ff5e4d" />
+                    <rect x="5" y="-4" width="2" height="2" fill="#ff5e4d" />
+                  </>
+                ) : null}
+                {/* Nose cavity & jaw teeth */}
+                <rect x="-2" y="0" width="4" height="3" fill={INK} />
+                <rect x="-8" y="2" width="16" height="8" fill={INK} />
+                <rect x="-6" y="3" width="12" height="5" fill="#e8d8b5" />
+                <rect x="-3" y="4" width="2" height="4" fill={INK} />
+                <rect x="1" y="4" width="2" height="4" fill={INK} />
+              </g>
+
+              {/* Wide legible label plate under skull: Ready -> "Đợt X" | Locked -> "Chờ 18s" */}
+              <rect x="-42" y="30" width="84" height="20" fill={INK} />
+              <rect
+                x="-39"
+                y="33"
+                width="78"
+                height="14"
+                fill={waveCallStatus.canCall ? '#eab242' : '#3b302b'}
+              />
+              <text
+                x="0"
+                y="43.5"
+                textAnchor="middle"
+                fontSize="11"
+                fill={waveCallStatus.canCall ? INK : '#e6d8c3'}
+              >
+                {waveCallStatus.canCall
+                  ? `Đợt ${nextWaveNumber}`
+                  : `Chờ ${waveCallStatus.cooldownRemaining}s`}
               </text>
+
               {earlyBonus > 0 ? (
-                <g transform="translate(0, -30)">
-                  <rect x="-22" y="-7" width="44" height="13" fill={INK} />
-                  <rect x="-20" y="-5" width="40" height="9" fill="#376b36" />
-                  <text x="0" y="2.5" textAnchor="middle" fontSize="9" fill="#f4ffd6">
+                <g transform="translate(0, -40)">
+                  <rect x="-26" y="-8" width="52" height="15" fill={INK} />
+                  <rect x="-24" y="-6" width="48" height="11" fill="#376b36" />
+                  <text x="0" y="3" textAnchor="middle" fontSize="10" fill="#f4ffd6">
                     +{earlyBonus}v
                   </text>
                 </g>
               ) : null}
-              <rect x="-34" y="-34" width="68" height="72" fill="transparent" />
+              <rect x="-44" y="-44" width="88" height="96" fill="transparent" />
             </g>
           ) : null}
 
@@ -1616,10 +1729,12 @@ export function StagePreviewScreen({
             <span className="block truncate text-center">
               {currentWave === 0
                 ? builtCount === 0
-                  ? 'Chạm ô (+) dựng tháp rồi nhấn nút Đợt 1 ở đầu đường'
-                  : 'Nhấn nút Đợt 1 ở đầu đường để gọi quái'
-                : canCallNextWave
-                  ? `Nhấn Đợt ${nextWaveNumber} ở đầu đường để gọi sớm (+${earlyBonus} vàng)`
+                  ? 'Chạm ô (+) dựng tháp rồi nhấn nút đầu lâu Đợt 1 ở đầu đường'
+                  : 'Nhấn nút đầu lâu Đợt 1 ở đầu đường để gọi quái'
+                : showWaveCallButton
+                  ? waveCallStatus.lockedByCooldown
+                    ? `Đợi ${waveCallStatus.cooldownRemaining}s hoặc hạ hết quái để gọi Đợt ${nextWaveNumber}`
+                    : `Nhấn đầu lâu Đợt ${nextWaveNumber}${earlyBonus > 0 ? ` để gọi sớm (+${earlyBonus} vàng)` : ''}`
                   : `Đợt cuối ${totalWaves}/${totalWaves} · Giữ vững lá cờ!`}
             </span>
           </div>

@@ -647,12 +647,12 @@ export function placeRoadsideTowerSlots(
   const exitPt = lowerLane[lowerLane.length - 1] ?? { x: 946, y: 274 };
 
   const inSafeBounds = (p: Point2D) =>
-    p.x >= 116 &&
+    p.x >= 122 &&
     p.x <= 884 &&
     p.y >= 108 &&
     p.y <= 424 &&
-    Math.hypot(p.x - spawnPt.x, p.y - spawnPt.y) >= 88 &&
-    Math.hypot(p.x - exitPt.x, p.y - exitPt.y) >= 88;
+    Math.hypot(p.x - spawnPt.x, p.y - spawnPt.y) >= 122 &&
+    Math.hypot(p.x - exitPt.x, p.y - exitPt.y) >= 92;
 
   const getRoadDist = (p: Point2D) => {
     let d = minDistToPolyline(p, lowerLane);
