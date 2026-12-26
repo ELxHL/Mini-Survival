@@ -10,6 +10,7 @@ import {
   type TowerRarityId,
   type TowerTypeId,
 } from './towerData';
+import { getTowerMuzzleOffset } from './pixelTowers';
 import {
   REAL_TOTAL_STAGES,
   getRealStageConfig,
@@ -191,8 +192,12 @@ export interface TrioTowerState {
   typeId: TowerTypeId;
   rarity: TowerRarityId;
   level: 1 | 2 | 3;
+  facing: 1 | -1; // character facing direction (-1 = left / behind, +1 = right / ahead)
   aimAngle: number; // radians
   drawProgress: number; // 0..1 charge / draw cycle
+  attackProgress: number; // -1 when idle/drawing, 0..1 while playing 15-frame attack sequence
+  attackAnimAge: number;
+  attackAnimDuration: number;
   cooldown: number;
   recoilOffset: number;
   stringVibTime: number;
@@ -429,8 +434,12 @@ function makeTower(slotIndex: number, typeId: TowerTypeId): TrioTowerState {
     typeId,
     rarity: 'common',
     level: 1,
-    aimAngle: Math.PI * 0.5,
+    facing: 1,
+    aimAngle: 0,
     drawProgress: 0,
+    attackProgress: -1,
+    attackAnimAge: 0,
+    attackAnimDuration: 0.45,
     cooldown: 0.28 + slotIndex * 0.16,
     recoilOffset: 0,
     stringVibTime: 1,
@@ -623,18 +632,23 @@ function fireTower(
   onSound?: (ev: TrioSoundEvent) => void,
 ): void {
   const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
-  const muzzleX = slot.x + Math.cos(tower.aimAngle) * 20;
-  const muzzleY = slot.y - 36 + Math.sin(tower.aimAngle) * 10;
+  // Immediately face the enemy so even fast crossovers spawn arrows from the correct side!
+  const facing: 1 | -1 = target.x >= slot.x ? 1 : -1;
+  tower.facing = facing;
+  const muzzleOff = getTowerMuzzleOffset(tower.typeId, facing);
+  const muzzleX = slot.x + muzzleOff.dx;
+  const muzzleY = slot.y + muzzleOff.dy;
 
   if (tower.typeId === 'archer') {
     const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
     const spreads = getArcherSpreadAngles(count);
+    const leadIdx = Math.floor(spreads.length / 2);
     const baseDx = target.x - muzzleX;
     const baseDy = target.y - 8 - muzzleY;
     const baseAngle = Math.atan2(baseDy, baseDx);
-    const dist = Math.hypot(baseDx, baseDy);
+    const dist = Math.max(24, Math.hypot(baseDx, baseDy));
 
-    for (const deg of spreads) {
+    spreads.forEach((deg, idx) => {
       const a = baseAngle + (deg * Math.PI) / 180;
       const tx = muzzleX + Math.cos(a) * dist;
       const ty = muzzleY + Math.sin(a) * dist;
@@ -650,20 +664,21 @@ function fireTower(
         targetY: ty,
         angle: a,
         progress: 0,
-        duration: Math.max(0.18, Math.min(0.32, dist / 760)),
+        duration: Math.max(0.18, Math.min(0.34, dist / 760)),
         arcHeight: 10,
         damage: stats.damage,
         splashRadius: 0,
-        targetId: deg === 0 ? target.id : null,
+        // Ensure EVERY level (1, 2, AND 3) tracks the moving target cleanly!
+        targetId: idx === leadIdx ? target.id : null,
         alive: true,
       });
       tower.shotsFired += 1;
-    }
+    });
     tower.recoilOffset = 6.5;
     tower.stringVibTime = 0;
     onSound?.('twang');
   } else if (tower.typeId === 'cannon') {
-    const startY = slot.y - 34;
+    const startY = muzzleY;
     state.projectiles.push({
       id: state.nextId++,
       kind: 'bomb',
@@ -680,18 +695,17 @@ function fireTower(
       arcHeight: 82,
       damage: stats.damage,
       splashRadius: stats.splashRadius ?? 58,
-      targetId: null,
+      targetId: target.id,
       alive: true,
     });
     tower.shotsFired += 1;
     tower.recoilOffset = 9;
     tower.muzzleFlash = 1;
-    // Small cartoon cannon smoke puffs
     for (let i = 0; i < 4; i++) {
       state.particles.push({
         x: muzzleX,
         y: startY,
-        vx: Math.cos(tower.aimAngle) * (25 + Math.random() * 40) + (Math.random() - 0.5) * 28,
+        vx: facing * (25 + Math.random() * 40) + (Math.random() - 0.5) * 24,
         vy: -18 - Math.random() * 34,
         size: 6 + Math.random() * 5,
         life: 0,
@@ -701,7 +715,7 @@ function fireTower(
     }
     onSound?.('boom');
   } else {
-    const startY = slot.y - 54;
+    const startY = muzzleY;
     state.projectiles.push({
       id: state.nextId++,
       kind: 'magic',
@@ -729,6 +743,9 @@ function fireTower(
 
   tower.drawProgress = 0;
   tower.phase = 'release';
+  tower.attackAnimAge = 0;
+  tower.attackAnimDuration = Math.min(0.62, Math.max(0.32, (1 / stats.fireRate) * 0.72));
+  tower.attackProgress = 0.62; // jump straight to peak release/fire frame (9/10) then smoothly finish 10->14!
   tower.cooldown = 1 / stats.fireRate;
 }
 
@@ -887,18 +904,35 @@ export function stepTrioSim(
       }
     }
 
+    if (tower.attackProgress >= 0) {
+      tower.attackAnimAge += dt;
+      const followDuration = Math.max(0.18, tower.attackAnimDuration * 0.42);
+      const nextProg = 0.62 + (tower.attackAnimAge / followDuration) * 0.38;
+      if (nextProg >= 1) {
+        tower.attackProgress = -1;
+      } else {
+        tower.attackProgress = nextProg;
+      }
+    }
+
     if (target) {
       tower.lockedEnemyId = target.id;
+      // Rotate character immediately to face enemy whether ahead or behind the tower!
+      tower.facing = target.x >= slot.x ? 1 : -1;
       const desired = Math.atan2(target.y - (slot.y - 36), target.x - slot.x);
-      tower.aimAngle += normalizeAngle(tower.aimAngle, desired) * Math.min(1, dt * 10);
+      tower.aimAngle += normalizeAngle(tower.aimAngle, desired) * Math.min(1, dt * 16);
 
       const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
-      const drawWindow = Math.min(0.42, (1 / stats.fireRate) * 0.65);
+      const drawWindow = Math.min(0.55, (1 / stats.fireRate) * 0.72);
       if (tower.cooldown <= drawWindow) {
         tower.phase = 'draw';
         const rawT = 1 - tower.cooldown / drawWindow;
-        tower.drawProgress = 1 - Math.pow(1 - Math.max(0, Math.min(1, rawT)), 2);
-      } else if (tower.stringVibTime < 0.16) {
+        tower.drawProgress = 1 - Math.pow(1 - Math.max(0, Math.min(1, rawT)), 1.6);
+        // Smoothly drive 15-frame attack windup (frames 0..9)
+        if (tower.attackProgress < 0) {
+          // Handled via drawProgress in resolveTowerAnimFrame
+        }
+      } else if (tower.stringVibTime < 0.22) {
         tower.phase = 'release';
         tower.drawProgress = 0;
       } else {

@@ -28,7 +28,7 @@ export default function App() {
 
   useEffect(() => {
     if (view !== 'lobby') return;
-    const id = window.setInterval(() => setFrameTick((t) => (t + 1) % 4), 480);
+    const id = window.setInterval(() => setFrameTick((t) => (t + 1) % 15), 110);
     return () => window.clearInterval(id);
   }, [view]);
 
@@ -108,10 +108,10 @@ export default function App() {
           </p>
         </div>
 
-        {/* Live 4-frame animated preview of all 3 detailed Common pixel-art towers */}
+        {/* Live 15-frame animated preview of all 3 detailed Common pixel-art towers */}
         <div className="pixel-inset flex w-full items-end justify-around gap-2 px-3 py-2.5 sm:py-3">
           {LOBBY_TOWERS.map((tw, i) => {
-            const idx = (frameTick + i) % 4;
+            const idx = (frameTick + i * 5) % PIXEL_TOWER_FRAMES[tw.id].frames.length;
             return (
               <div key={tw.id} className="flex flex-col items-center gap-1">
                 <img

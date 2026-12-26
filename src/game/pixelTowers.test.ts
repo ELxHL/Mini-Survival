@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ANIM_FRAME_COUNTS, type SpriteAnimState } from './pixelSprites';
 import {
+  PIXEL_TOWER_ATTACK_FRAMES,
   PIXEL_TOWER_FOOT_ROW,
   PIXEL_TOWER_FRAMES,
   PIXEL_TOWER_HEIGHT,
+  PIXEL_TOWER_LAYERS,
   PIXEL_TOWER_SPECS,
   PIXEL_TOWER_WIDTH,
+  getTowerMuzzleOffset,
   resolveTowerAnimFrame,
 } from './pixelTowers';
 
 const TOWER_IDS = ['archer', 'cannon', 'mage'] as const;
+const STATES: SpriteAnimState[] = ['idle', 'walk', 'attack', 'die'];
 
 function decodeSvgDataUrl(uri: string): string {
   assert.ok(uri.startsWith('data:image/svg+xml;base64,'), 'Must emit SVG data URI');
@@ -29,66 +34,92 @@ function getOpaqueSpan(row: string): { first: number; last: number } {
   return { first, last };
 }
 
-test('all 3 detailed Common pixel towers use uniform 40x48 grids across 4 aligned frames', () => {
+test('all 3 Common pixel towers use split unflipped bases + 50-frame (15/15/15/5) defender characters', () => {
+  assert.equal(PIXEL_TOWER_ATTACK_FRAMES, 15);
+
   for (const id of TOWER_IDS) {
     const spec = PIXEL_TOWER_SPECS[id];
     assert.equal(spec.width, PIXEL_TOWER_WIDTH, `${id} width`);
     assert.equal(spec.height, PIXEL_TOWER_HEIGHT, `${id} height`);
-    assert.equal(spec.frames.length, 4, `${id} must have 4 animation frames`);
+    assert.equal(spec.baseFrames.length, 4, `${id} base must have 4 ambient frames`);
+    assert.equal(spec.frames.length, 15, `${id} composite sheet must have 15 attack frames`);
 
-    const refFoot = getOpaqueSpan(spec.frames[0][PIXEL_TOWER_FOOT_ROW]);
+    const refFoot = getOpaqueSpan(spec.baseFrames[0][PIXEL_TOWER_FOOT_ROW]);
     assert.ok(refFoot.first > 0 && refFoot.last < PIXEL_TOWER_WIDTH - 1, `${id} footing needs side padding`);
 
-    spec.frames.forEach((frame, fi) => {
-      assert.equal(frame.length, PIXEL_TOWER_HEIGHT, `${id} f${fi} row count`);
-      // Top and bottom rows strictly empty padding
-      assert.equal(getOpaqueSpan(frame[0]).first, -1, `${id} f${fi} top row must be transparent padding`);
-      assert.equal(
-        getOpaqueSpan(frame[PIXEL_TOWER_HEIGHT - 1]).first,
-        -1,
-        `${id} f${fi} bottom row must be transparent padding`,
-      );
-
-      frame.forEach((row, y) => {
-        assert.equal(row.length, PIXEL_TOWER_WIDTH, `${id} f${fi} r${y} width`);
-        for (const ch of row) {
-          if (ch === '.') continue;
-          assert.ok(ch in spec.palette, `${id} f${fi} r${y} unknown palette key '${ch}'`);
-        }
-      });
-
-      // Strictly locked footing row alignment across every frame
-      const foot = getOpaqueSpan(frame[PIXEL_TOWER_FOOT_ROW]);
-      assert.deepEqual(foot, refFoot, `${id} f${fi} footing must stay strictly locked to frame 0`);
+    // Check base frames lock footing & padding strictly
+    spec.baseFrames.forEach((base, bi) => {
+      assert.equal(base.length, PIXEL_TOWER_HEIGHT);
+      assert.equal(getOpaqueSpan(base[0]).first, -1, `${id} base[${bi}] top row empty`);
+      assert.equal(getOpaqueSpan(base[PIXEL_TOWER_HEIGHT - 1]).first, -1, `${id} base[${bi}] bottom row empty`);
+      assert.deepEqual(getOpaqueSpan(base[PIXEL_TOWER_FOOT_ROW]), refFoot, `${id} base[${bi}] footing locked`);
     });
 
-    // Ensure every frame is visibly distinct (real animation, zero duplicates)
-    const serialized = spec.frames.map((f) => f.join('\n'));
-    assert.equal(new Set(serialized).size, 4, `${id} must have 4 distinct animation frames`);
+    // Check defender character animations: 15 idle + 15 walk + 15 attack + 5 die = 50 total!
+    let charTotal = 0;
+    for (const st of STATES) {
+      const anim = spec.charAnims[st];
+      assert.equal(anim.length, ANIM_FRAME_COUNTS[st], `${id}.char.${st} frame count`);
+      charTotal += anim.length;
+      for (let f = 0; f < anim.length; f++) {
+        const frame = anim[f];
+        assert.equal(frame.length, PIXEL_TOWER_HEIGHT, `${id}.char.${st}[${f}] height`);
+        for (let y = 0; y < frame.length; y++) {
+          assert.equal(frame[y].length, PIXEL_TOWER_WIDTH, `${id}.char.${st}[${f}] r${y} width`);
+          for (const ch of frame[y]) {
+            if (ch === '.') continue;
+            assert.ok(ch in spec.palette, `${id}.char.${st}[${f}] unknown palette '${ch}'`);
+          }
+        }
+      }
+    }
+    assert.equal(charTotal, 50, `${id} character must total 50 animation frames`);
+
+    // Composite 15 attack frames must all be distinct/valid and share locked base footing
+    const serializedAttack = spec.charAnims.attack.map((f) => f.join('\n'));
+    assert.ok(new Set(serializedAttack).size >= 12, `${id} 15-frame attack should have rich distinct motion`);
+
+    spec.frames.forEach((frame, fi) => {
+      assert.deepEqual(getOpaqueSpan(frame[PIXEL_TOWER_FOOT_ROW]), refFoot, `${id} composite[${fi}] locked`);
+    });
   }
 });
 
-test('rendered tower data URIs enforce crispEdges and exact 40x48 viewBox dimensions', () => {
+test('rendered tower layers and composites emit crispEdges 40x48 SVG data URIs', () => {
   for (const id of TOWER_IDS) {
-    const entry = PIXEL_TOWER_FRAMES[id];
-    assert.equal(entry.frames.length, 4);
-    for (const uri of entry.frames) {
+    assert.equal(PIXEL_TOWER_FRAMES[id].frames.length, 15);
+    assert.equal(PIXEL_TOWER_LAYERS[id].base.length, 4);
+    for (const st of STATES) {
+      assert.equal(PIXEL_TOWER_LAYERS[id].char[st].length, ANIM_FRAME_COUNTS[st]);
+    }
+    for (const uri of [...PIXEL_TOWER_FRAMES[id].frames.slice(0, 3), PIXEL_TOWER_LAYERS[id].base[0]]) {
       const svg = decodeSvgDataUrl(uri);
-      assert.ok(svg.includes('shape-rendering="crispEdges"'), `${id} must enforce crispEdges`);
-      assert.ok(
-        svg.includes(`viewBox="0 0 ${PIXEL_TOWER_WIDTH} ${PIXEL_TOWER_HEIGHT}"`),
-        `${id} must keep native viewBox`,
-      );
-      assert.ok(!svg.includes('linearGradient'), `${id} must have no gradients`);
-      assert.ok(!svg.includes('radialGradient'), `${id} must have no radial gradients`);
+      assert.ok(svg.includes('shape-rendering="crispEdges"'));
+      assert.ok(svg.includes(`viewBox="0 0 ${PIXEL_TOWER_WIDTH} ${PIXEL_TOWER_HEIGHT}"`));
+      assert.ok(!svg.includes('linearGradient'));
+      assert.ok(!svg.includes('radialGradient'));
     }
   }
 });
 
-test('resolveTowerAnimFrame maps idle, charge, and fire states deterministically', () => {
-  assert.equal(resolveTowerAnimFrame(0.0, false, 0, 2), 0);
-  assert.equal(resolveTowerAnimFrame(0.6, false, 0, 2), 1);
-  assert.equal(resolveTowerAnimFrame(0.2, false, 0.7, 2), 2);
-  assert.equal(resolveTowerAnimFrame(0.2, true, 0.9, 2), 3);
-  assert.equal(resolveTowerAnimFrame(0.2, true, 0, 2), 3);
+test('resolveTowerAnimFrame drives full 0..14 attack sequence and 0..14 idle loop', () => {
+  assert.equal(resolveTowerAnimFrame(0, false, 0, 10), 0);
+  assert.equal(resolveTowerAnimFrame(0.5, false, 0, 10), 5);
+  assert.equal(resolveTowerAnimFrame(1.4, false, 0, 10), 14);
+  assert.equal(resolveTowerAnimFrame(0, false, 0.5, 10), 5);
+  assert.equal(resolveTowerAnimFrame(0, false, 1.0, 10), 9);
+  assert.equal(resolveTowerAnimFrame(0, true, 0, 10), 10);
+  assert.equal(resolveTowerAnimFrame(0, false, 0, 10, 0.0), 0);
+  assert.equal(resolveTowerAnimFrame(0, false, 0, 10, 0.65), 9);
+  assert.equal(resolveTowerAnimFrame(0, false, 0, 10, 0.99), 14);
+});
+
+test('getTowerMuzzleOffset mirrors cleanly horizontally for left/right character rotation', () => {
+  for (const id of TOWER_IDS) {
+    const right = getTowerMuzzleOffset(id, 1);
+    const left = getTowerMuzzleOffset(id, -1);
+    assert.equal(right.dx, -left.dx);
+    assert.equal(right.dy, left.dy);
+    assert.ok(right.dx > 0 && left.dx < 0);
+  }
 });

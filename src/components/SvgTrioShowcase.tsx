@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GAME_ASSETS } from '../game/assetManifest';
 import { CAMPAIGN_CHAPTERS } from '../game/campaignEnhancer';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
+import { PIXEL_ENEMY_ANIMS, resolveEnemyAnimFrame } from '../game/pixelSprites';
 import {
   PixelArrowLeft,
   PixelChevronLeft,
@@ -48,10 +49,6 @@ import { playGeoBowSound, playHudClickSound } from '../hud/soundFx';
 import { GoalFlagMarker, StartMarkerDot } from './GoalFlagMarker';
 import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
 import { SimpleSvgTower } from './SimpleSvgTowers';
-import {
-  getActiveGameSpriteMap,
-  resolveAnimatedFrameIndex,
-} from '../game/spriteStudioStore';
 
 interface SvgTrioShowcaseProps {
   onOpenLegacyMap: () => void;
@@ -124,7 +121,6 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
   const activeStats = getTowerStatsAtLevel(activeTower.typeId, activeTower.level, activeTower.rarity);
   const activeRange = getTrioTowerRange(activeTower.typeId, activeTower.level, activeTower.rarity);
   const isBossStage = layout.stageCfg.isBoss;
-  const activeGameSprites = useMemo(() => getActiveGameSpriteMap(), []);
 
   const activeModular = layout.modular ?? null;
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
@@ -318,16 +314,9 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
               const pose = evalEnemyPose(e, sim.elapsed);
               const hpPct = Math.max(0, Math.min(1, e.hp / e.maxHp));
               const dir = Math.cos(e.angle) >= -0.05 ? 1 : -1;
-              const customEnemyProj = activeGameSprites[`enemy_${e.colorKey}`];
-              const customEnemyHref = customEnemyProj
-                ? customEnemyProj.frames[
-                    resolveAnimatedFrameIndex(
-                      sim.elapsed + (e.id % 5) * 0.13,
-                      customEnemyProj.frames.length,
-                      customEnemyProj.fps,
-                    )
-                  ]
-                : undefined;
+              const enemyWalkFrames = PIXEL_ENEMY_ANIMS[e.colorKey].walk;
+              const customEnemyHref =
+                enemyWalkFrames[resolveEnemyAnimFrame('walk', sim.elapsed + (e.id % 5) * 0.13, 12)];
               const href = customEnemyHref || GAME_ASSETS.enemies[e.colorKey];
               const isFlashing = e.hitFlash > 0.22;
               const shW = Math.round((sz.w * 0.65 * pose.shadowScale) / 4) * 4;
@@ -458,7 +447,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 {sim.towers.map((tower, idx) => {
                   const slot = liveTowers[idx];
                   const cosAim = Math.cos(tower.aimAngle);
-                  const facing: 1 | -1 = cosAim >= -0.04 ? 1 : -1;
+                  const facing: 1 | -1 = tower.facing;
                   const aimAngleDeg =
                     facing === 1
                       ? (Math.atan2(Math.sin(tower.aimAngle), Math.max(0.05, cosAim)) * 180) / Math.PI
@@ -481,6 +470,7 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                         facing={facing}
                         aimAngleDeg={aimAngleDeg}
                         drawProgress={tower.drawProgress}
+                        attackProgress={tower.attackProgress}
                         stringVibTime={tower.stringVibTime}
                         recoilOffset={tower.recoilOffset}
                         muzzleFlash={tower.muzzleFlash}
@@ -531,8 +521,8 @@ export function SvgTrioShowcase({ onOpenLegacyMap }: SvgTrioShowcaseProps) {
                 const rot = d.spinDir * t * 145;
                 const sc = Math.max(0.25, 1 + Math.sin(t * Math.PI) * 0.18 - t * 0.52);
                 const op = Math.max(0, 1 - t * t);
-                const dieCustomProj = activeGameSprites[`enemy_${d.colorKey}`];
-                const dieHref = dieCustomProj ? dieCustomProj.frames[0] : GAME_ASSETS.enemies[d.colorKey];
+                const dieFrames = PIXEL_ENEMY_ANIMS[d.colorKey].die;
+                const dieHref = dieFrames[resolveEnemyAnimFrame('die', t)];
                 return (
                   <g
                     key={`die-${d.id}`}

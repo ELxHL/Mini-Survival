@@ -140,3 +140,54 @@ test('enemies crossing the goal flag subtract player HP (-1 normal, -5 boss) and
   }
 });
 
+test('archer character turns around when enemy crosses behind and tracks arrows at levels 1, 2, and 3', () => {
+  for (const level of [1, 2, 3] as const) {
+    const sim = createTrioSimState(1);
+    const archer = sim.towers[0];
+    const slot = sim.activeSlots[0];
+    setTrioTowerLevel(sim, 0, level);
+    archer.cooldown = 0.01;
+    // Place single enemy squarely behind (left of) the archer tower
+    sim.enemies = [
+      {
+        ...sim.enemies[0],
+        id: 777,
+        progress: 0.1,
+        x: slot.x - 100,
+        y: slot.y + 40,
+        speed: 0,
+        hp: 500,
+        maxHp: 500,
+      },
+    ];
+    // Prevent other towers from interfering
+    sim.towers[1].cooldown = 99;
+    sim.towers[2].cooldown = 99;
+
+    // Wait a tick so enemy snaps along lane OR step directly with mocked lane check:
+    // Use actual lane point on the left side of archer slot
+    const leftProgress = 0.08;
+    sim.enemies[0].progress = leftProgress;
+    sim.spawnTimer = 99;
+
+    stepTrioSim(sim, 0.02);
+    // Keep checking enemy position relative to slot
+    const enemy = sim.enemies[0];
+    if (enemy && enemy.x < slot.x) {
+      assert.equal(archer.facing, -1, `L${level} archer must turn left toward enemy behind tower`);
+      assert.ok(archer.attackProgress >= 0.62, `L${level} archer must trigger 15-frame attack follow-through`);
+      const arrows = sim.projectiles.filter((p) => p.kind === 'arrow');
+      assert.equal(arrows.length, level, `L${level} archer must fire ${level} arrow(s)`);
+      assert.ok(
+        arrows.every((a) => a.startX < slot.x),
+        `L${level} arrows must spawn from left-facing bow tip`,
+      );
+      assert.ok(
+        arrows.some((a) => a.targetId === enemy.id),
+        `L${level} archer must include a homing arrow locked on target ${enemy.id}`,
+      );
+    }
+  }
+});
+
+

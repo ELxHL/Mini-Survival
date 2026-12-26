@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TOTAL_STAGES, getStageByNumber } from '../game/chapterMapData';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
-import { PIXEL_ENEMY_FRAMES, type PixelEnemyKey } from '../game/pixelSprites';
-import { PIXEL_TOWER_FRAMES, resolveTowerAnimFrame } from '../game/pixelTowers';
+import {
+  PIXEL_ENEMY_ANIMS,
+  resolveEnemyAnimFrame,
+  type PixelEnemyKey,
+} from '../game/pixelSprites';
+import {
+  PIXEL_TOWER_LAYERS,
+  getTowerMuzzleOffset,
+  resolveTowerAnimFrame,
+} from '../game/pixelTowers';
 import { getResolvedMapLayout } from '../game/realCampaignData';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
@@ -66,6 +74,7 @@ interface ActiveProjectile {
   startY: number;
   targetX: number;
   targetY: number;
+  targetId: number | null;
   x: number;
   y: number;
   angleDeg: number;
@@ -95,17 +104,30 @@ interface DamagePop {
   duration: number;
 }
 
+interface DyingSlime {
+  id: number;
+  x: number;
+  y: number;
+  enemyKey: PixelEnemyKey;
+  age: number;
+  duration: number;
+}
+
 interface TowerAnimState {
   facing: 1 | -1;
   aimAngleDeg: number;
   shotPulse: number;
   fireFlashTimer: number;
+  attackProgress: number; // -1 idle/draw, 0..1 release follow-through
+  attackAnimAge: number;
+  attackAnimDuration: number;
   drawProgress: number;
 }
 
 interface SimFrameSnapshot {
   elapsed: number;
   slimes: TestSlime[];
+  dyingSlimes: DyingSlime[];
   projectiles: ActiveProjectile[];
   blasts: BlastEffect[];
   pops: DamagePop[];
@@ -170,6 +192,7 @@ export function StagePreviewScreen({
   const [simSnap, setSimSnap] = useState<SimFrameSnapshot>({
     elapsed: 0,
     slimes: [],
+    dyingSlimes: [],
     projectiles: [],
     blasts: [],
     pops: [],
@@ -209,6 +232,7 @@ export function StagePreviewScreen({
     elapsed: number;
     nextId: number;
     slimes: TestSlime[];
+    dyingSlimes: DyingSlime[];
     projectiles: ActiveProjectile[];
     blasts: BlastEffect[];
     pops: DamagePop[];
@@ -219,6 +243,7 @@ export function StagePreviewScreen({
     elapsed: 0,
     nextId: 1,
     slimes: [],
+    dyingSlimes: [],
     projectiles: [],
     blasts: [],
     pops: [],
@@ -243,6 +268,7 @@ export function StagePreviewScreen({
 
       if (!combatActive) {
         s.slimes = [];
+        s.dyingSlimes = [];
         s.projectiles = [];
         s.blasts = [];
         s.pops = [];
@@ -253,9 +279,12 @@ export function StagePreviewScreen({
             aimAngleDeg: 0,
             shotPulse: 0,
             fireFlashTimer: 0,
+            attackProgress: -1,
+            attackAnimAge: 0,
+            attackAnimDuration: 0.45,
             drawProgress: 0,
           };
-          s.towerAnims[idx] = { ...prev, drawProgress: 0, fireFlashTimer: 0 };
+          s.towerAnims[idx] = { ...prev, drawProgress: 0, fireFlashTimer: 0, attackProgress: -1 };
         }
       } else {
         if (s.slimes.length === 0) {
@@ -285,7 +314,25 @@ export function StagePreviewScreen({
           slime.progress += slime.speed * dt;
           slime.hitFlash = Math.max(0, slime.hitFlash - dt * 4.5);
         }
-        s.slimes = s.slimes.filter((sl) => sl.progress < 0.99 && sl.hp > 0);
+        const survivingSlimes: TestSlime[] = [];
+        for (const sl of s.slimes) {
+          if (sl.hp <= 0) {
+            const p = samplePolylineAt(metrics, sl.progress);
+            s.dyingSlimes.push({
+              id: sl.id,
+              x: p.x,
+              y: p.y,
+              enemyKey: sl.enemyKey,
+              age: 0,
+              duration: 0.45,
+            });
+          } else if (sl.progress < 0.99) {
+            survivingSlimes.push(sl);
+          }
+        }
+        s.slimes = survivingSlimes;
+        for (const d of s.dyingSlimes) d.age += dt;
+        s.dyingSlimes = s.dyingSlimes.filter((d) => d.age < d.duration);
 
         const slots = slotsRef.current;
         for (const key of Object.keys(activeTowers)) {
@@ -317,9 +364,21 @@ export function StagePreviewScreen({
             aimAngleDeg: -6,
             shotPulse: 0,
             fireFlashTimer: 0,
+            attackProgress: -1,
+            attackAnimAge: 0,
+            attackAnimDuration: 0.45,
             drawProgress: 0,
           };
           const nextFlash = Math.max(0, prevAnim.fireFlashTimer - dt);
+          let nextAttackProg = prevAnim.attackProgress;
+          let nextAttackAge = prevAnim.attackAnimAge;
+          let nextAttackDur = prevAnim.attackAnimDuration;
+          if (nextAttackProg >= 0) {
+            nextAttackAge += dt;
+            const followDur = Math.max(0.18, nextAttackDur * 0.42);
+            const np = 0.62 + (nextAttackAge / followDur) * 0.38;
+            nextAttackProg = np >= 1 ? -1 : np;
+          }
 
           if (bestSlime) {
             const dx = bestPos.x - slot.x;
@@ -327,30 +386,39 @@ export function StagePreviewScreen({
             const facing: 1 | -1 = dx >= 0 ? 1 : -1;
             const rawAngle = (Math.atan2(dy, Math.abs(dx)) * 180) / Math.PI;
             const cd = s.cooldowns[slotIdx];
-            const drawProgress = Math.max(0, Math.min(1, 1 - cd / Math.max(0.15, firePeriod)));
+            const drawWindow = Math.max(0.25, Math.min(0.55, firePeriod * 0.72));
+            const drawProgress = cd <= drawWindow ? Math.max(0, Math.min(1, 1 - cd / drawWindow)) : 0;
 
             const nextAnim: TowerAnimState = {
               facing,
               aimAngleDeg: Math.max(-28, Math.min(28, rawAngle)),
               shotPulse: prevAnim.shotPulse,
               fireFlashTimer: nextFlash,
+              attackProgress: nextAttackProg,
+              attackAnimAge: nextAttackAge,
+              attackAnimDuration: nextAttackDur,
               drawProgress,
             };
 
             if (cd <= 0) {
               nextAnim.shotPulse = prevAnim.shotPulse + 1;
-              nextAnim.fireFlashTimer = 0.22;
+              nextAnim.fireFlashTimer = 0.24;
               nextAnim.drawProgress = 0;
+              nextAnim.attackAnimAge = 0;
+              nextAnim.attackAnimDuration = Math.min(0.62, Math.max(0.32, firePeriod * 0.72));
+              nextAnim.attackProgress = 0.62;
               s.cooldowns[slotIdx] = firePeriod;
-              const originX = slot.x + facing * 18;
-              const originY = slot.y - 46;
+              const muzzleOff = getTowerMuzzleOffset(tower.typeId, facing);
+              const originX = slot.x + muzzleOff.dx;
+              const originY = slot.y + muzzleOff.dy;
 
               if (tower.typeId === 'archer') {
                 const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
                 const angles = getArcherSpreadAngles(count);
+                const leadIdx = Math.floor(angles.length / 2);
                 const baseDx = bestPos.x - originX;
                 const baseDy = bestPos.y - 10 - originY;
-                for (const deg of angles) {
+                angles.forEach((deg, ai) => {
                   const spread = offsetVectorByAngle(baseDx, baseDy, deg);
                   const tx = originX + spread.x;
                   const ty = originY + spread.y;
@@ -362,6 +430,7 @@ export function StagePreviewScreen({
                     startY: originY,
                     targetX: tx,
                     targetY: ty,
+                    targetId: ai === leadIdx ? bestSlime!.id : null,
                     x: originX,
                     y: originY,
                     angleDeg: (Math.atan2(ty - originY, tx - originX) * 180) / Math.PI,
@@ -370,18 +439,19 @@ export function StagePreviewScreen({
                     damage: stats.damage,
                     splashRadius: 0,
                   });
-                }
+                });
               } else if (tower.typeId === 'cannon') {
                 s.projectiles.push({
                   id: s.nextId++,
                   kind: 'cannon',
                   level: tower.level,
                   startX: originX,
-                  startY: originY - 6,
+                  startY: originY,
                   targetX: bestPos.x,
                   targetY: bestPos.y - 6,
+                  targetId: bestSlime.id,
                   x: originX,
-                  y: originY - 6,
+                  y: originY,
                   angleDeg: 0,
                   progress: 0,
                   duration: 0.44,
@@ -394,11 +464,12 @@ export function StagePreviewScreen({
                   kind: 'mage',
                   level: tower.level,
                   startX: originX,
-                  startY: originY - 14,
+                  startY: originY,
                   targetX: bestPos.x,
                   targetY: bestPos.y - 10,
+                  targetId: bestSlime.id,
                   x: originX,
-                  y: originY - 14,
+                  y: originY,
                   angleDeg: (Math.atan2(bestPos.y - originY, bestPos.x - originX) * 180) / Math.PI,
                   progress: 0,
                   duration: 0.32,
@@ -409,13 +480,29 @@ export function StagePreviewScreen({
             }
             s.towerAnims[slotIdx] = nextAnim;
           } else {
-            s.towerAnims[slotIdx] = { ...prevAnim, drawProgress: 0, fireFlashTimer: nextFlash };
+            s.towerAnims[slotIdx] = {
+              ...prevAnim,
+              drawProgress: 0,
+              fireFlashTimer: nextFlash,
+              attackProgress: nextAttackProg,
+              attackAnimAge: nextAttackAge,
+              attackAnimDuration: nextAttackDur,
+            };
           }
         }
 
         const survivingProj: ActiveProjectile[] = [];
         for (const p of s.projectiles) {
           p.progress += dt / p.duration;
+          // Live homing onto moving target so arrows never miss when enemies pass behind towers!
+          if (p.targetId !== null) {
+            const liveEnemy = s.slimes.find((sl) => sl.id === p.targetId);
+            if (liveEnemy) {
+              const ep = samplePolylineAt(metrics, liveEnemy.progress);
+              p.targetX = ep.x;
+              p.targetY = ep.y - (p.kind === 'cannon' ? 6 : 10);
+            }
+          }
           const arc = p.kind === 'cannon' ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 58 : 0;
           const t = Math.min(1, p.progress);
           const nx = p.startX + (p.targetX - p.startX) * t;
@@ -501,6 +588,7 @@ export function StagePreviewScreen({
       setSimSnap({
         elapsed: s.elapsed,
         slimes: s.slimes.map((x) => ({ ...x })),
+        dyingSlimes: s.dyingSlimes.map((x) => ({ ...x })),
         projectiles: s.projectiles.map((x) => ({ ...x })),
         blasts: s.blasts.map((x) => ({ ...x })),
         pops: s.pops.map((x) => ({ ...x })),
@@ -828,11 +916,21 @@ export function StagePreviewScreen({
             const anim = simSnap.towerAnims[idx];
             const padW = 84;
             const padH = 42;
+            const layers = built ? PIXEL_TOWER_LAYERS[built.typeId] : null;
+            const baseIdx = layers ? Math.floor(simSnap.elapsed * 4) % layers.base.length : 0;
             const isFiringFrame = Boolean(anim && anim.fireFlashTimer > 0);
+            const attackProg = anim?.attackProgress ?? -1;
+            const drawProg = anim?.drawProgress ?? 0;
+            const isAttacking = attackProg >= 0 || isFiringFrame || drawProg > 0.04;
             const towerFrameIdx = built
-              ? resolveTowerAnimFrame(simSnap.elapsed, isFiringFrame, anim?.drawProgress ?? 0, 2)
+              ? resolveTowerAnimFrame(simSnap.elapsed, isFiringFrame, drawProg, 10, attackProg)
               : 0;
-            const towerHref = built ? PIXEL_TOWER_FRAMES[built.typeId].frames[towerFrameIdx] : '';
+            const baseHref = layers ? layers.base[baseIdx] : '';
+            const charHref = layers
+              ? isAttacking
+                ? layers.char.attack[towerFrameIdx]
+                : layers.char.idle[towerFrameIdx]
+              : '';
 
             return (
               <g
@@ -904,11 +1002,20 @@ export function StagePreviewScreen({
                     <rect x="-6" y="-2" width="12" height="4" fill={INK} />
                   </g>
                 ) : (
-                  /* Built Tower: Native SVG <image> locked 100% squarely on top of pad */
+                  /* Built Tower: Split upright base + independently rotating 50-frame character */
                   <g>
+                    <image
+                      href={baseHref}
+                      x="-48"
+                      y="-94"
+                      width="96"
+                      height="112"
+                      preserveAspectRatio="xMidYMax meet"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
                     <g transform={`scale(${anim?.facing ?? 1}, 1)`}>
                       <image
-                        href={towerHref}
+                        href={charHref}
                         x="-48"
                         y="-94"
                         width="96"
@@ -942,12 +1049,12 @@ export function StagePreviewScreen({
             );
           })}
 
-          {/* 6. 3-Frame Animated Medieval Pixel Enemies */}
+          {/* 6. 50-Frame Animated Medieval Pixel Enemies (15 walk frames + 5 die frames) */}
           {simSnap.slimes.map((sl) => {
             const p = samplePolylineAt(roadMetrics, sl.progress);
             const hpPct = Math.max(0, Math.min(1, sl.hp / sl.maxHp));
-            const frames = PIXEL_ENEMY_FRAMES[sl.enemyKey];
-            const frameIdx = Math.floor(simSnap.elapsed * 6) % frames.length;
+            const frames = PIXEL_ENEMY_ANIMS[sl.enemyKey].walk;
+            const frameIdx = resolveEnemyAnimFrame('walk', simSnap.elapsed + sl.id * 0.13, 12);
             const size = sl.enemyKey === 'violet' ? 50 : sl.enemyKey === 'teal' ? 44 : 38;
             return (
               <g key={sl.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
@@ -970,6 +1077,29 @@ export function StagePreviewScreen({
                   width={Math.max(1, Math.round(28 * hpPct))}
                   height="2"
                   fill={hpPct > 0.45 ? '#70c466' : '#d9534f'}
+                />
+              </g>
+            );
+          })}
+
+          {simSnap.dyingSlimes.map((d) => {
+            const frames = PIXEL_ENEMY_ANIMS[d.enemyKey].die;
+            const frameIdx = resolveEnemyAnimFrame('die', d.age / d.duration);
+            const size = d.enemyKey === 'violet' ? 50 : d.enemyKey === 'teal' ? 44 : 38;
+            return (
+              <g
+                key={`die-${d.id}`}
+                transform={`translate(${Math.round(d.x)}, ${Math.round(d.y)})`}
+                opacity={Math.max(0, 1 - Math.pow(d.age / d.duration, 2)).toFixed(2)}
+                pointerEvents="none"
+              >
+                <image
+                  href={frames[frameIdx]}
+                  x={-size / 2}
+                  y={-size + 6}
+                  width={size}
+                  height={size}
+                  style={{ imageRendering: 'pixelated' }}
                 />
               </g>
             );

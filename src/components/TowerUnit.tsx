@@ -47,7 +47,7 @@ export function TowerUnit({
   const entry = PIXEL_TOWER_FRAMES[typeId];
   const frameIdx = compact
     ? 0
-    : resolveTowerAnimFrame(elapsed, fireActive, drawProgress, 2);
+    : resolveTowerAnimFrame(elapsed, fireActive, drawProgress, 10);
   const src = entry.frames[frameIdx];
   const rar = TOWER_RARITIES[rarity];
 

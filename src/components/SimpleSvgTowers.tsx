@@ -1,6 +1,6 @@
 import { getArcherSpreadAngles } from '../game/roadMotion';
 import { evalBowStringVibration } from '../game/geoArcherEngine';
-import { PIXEL_TOWER_FRAMES, resolveTowerAnimFrame } from '../game/pixelTowers';
+import { PIXEL_TOWER_LAYERS, resolveTowerAnimFrame } from '../game/pixelTowers';
 import type { TowerRarityId, TowerTypeId } from '../game/towerData';
 
 export interface SimpleSvgTowerProps {
@@ -10,6 +10,7 @@ export interface SimpleSvgTowerProps {
   facing: 1 | -1;
   aimAngleDeg: number;
   drawProgress: number;
+  attackProgress?: number;
   stringVibTime: number;
   recoilOffset: number;
   muzzleFlash: number;
@@ -312,6 +313,7 @@ export function SimpleSvgTower({
   facing,
   aimAngleDeg,
   drawProgress,
+  attackProgress = -1,
   stringVibTime,
   recoilOffset,
   muzzleFlash,
@@ -339,19 +341,28 @@ export function SimpleSvgTower({
   const usePixelCommon = !customTowerHref && !customHeroHref;
 
   if (usePixelCommon) {
-    const entry = PIXEL_TOWER_FRAMES[typeId];
-    const isFiringFrame = clampMuzzle > 0.14 || recoilOffset > 2.2;
-    const frameIdx = resolveTowerAnimFrame(elapsed, isFiringFrame, draw, 2);
-    const frameHref = entry.frames[frameIdx];
+    const layers = PIXEL_TOWER_LAYERS[typeId];
+    const baseIdx = Math.floor(elapsed * 4) % layers.base.length;
+    const isAttacking = attackProgress >= 0 || clampMuzzle > 0.14 || recoilOffset > 2.0 || draw > 0.04;
+    const charFrameIdx = resolveTowerAnimFrame(
+      elapsed,
+      clampMuzzle > 0.14 || recoilOffset > 2.2,
+      draw,
+      10,
+      attackProgress,
+    );
+    const baseHref = layers.base[baseIdx];
+    const charHref = isAttacking ? layers.char.attack[charFrameIdx] : layers.char.idle[charFrameIdx];
+    const liftY = upgradePulse > 0.1 ? -upgradePulse * 4 : 0;
 
     return (
       <g transform={`scale(${scale.toFixed(4)})`}>
         <RarityGroundEffects mat={mat} elapsed={elapsed} rarity={rarity} upgradePulse={upgradePulse} />
 
-        {/* Strictly aligned 40x48 detailed Common pixel-art tower sprite (locked base footing y=46) */}
-        <g transform={`translate(0, ${(upgradePulse > 0.1 ? -upgradePulse * 4 : 0).toFixed(2)}) scale(${facing}, 1)`}>
+        {/* Fixed upright architectural base (NEVER flips when enemy walks past!) */}
+        <g transform={`translate(0, ${liftY.toFixed(2)})`}>
           <image
-            href={frameHref}
+            href={baseHref}
             x="-50"
             y="-74"
             width="100"
@@ -359,6 +370,18 @@ export function SimpleSvgTower({
             preserveAspectRatio="xMidYMax meet"
             style={{ imageRendering: 'pixelated' }}
           />
+          {/* Independently rotating 50-frame defender character + weapon layer */}
+          <g transform={`scale(${facing}, 1)`}>
+            <image
+              href={charHref}
+              x="-50"
+              y="-74"
+              width="100"
+              height="120"
+              preserveAspectRatio="xMidYMax meet"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          </g>
         </g>
 
         <TowerStarBadge level={level} trim={mat.trim} />
