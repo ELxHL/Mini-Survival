@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GAME_ASSETS } from '../game/assetManifest';
+import { loadStageStars } from '../game/campaignWaves';
 import {
   CHAPTER_1_STAGES,
   CHAPTER_ZONES,
@@ -52,12 +53,17 @@ export function ChapterMapScreen({
   });
 
   const [activeZoneName, setActiveZoneName] = useState(getStageByNumber(selectedStage).zoneName);
+  const [savedStars, setSavedStars] = useState<Record<number, number>>(() => loadStageStars());
+
+  useEffect(() => {
+    setSavedStars(loadStageStars());
+  }, [selectedStage]);
 
   const trailPath = useMemo(() => buildSmoothSvgPath(CHAPTER_1_STAGES), []);
   const currentStage = useMemo(() => getStageByNumber(selectedStage), [selectedStage]);
   const totalStars = useMemo(
-    () => CHAPTER_1_STAGES.reduce((sum, s) => sum + s.starsEarned, 0),
-    [],
+    () => CHAPTER_1_STAGES.reduce((sum, s) => sum + (savedStars[s.stage] ?? 0), 0),
+    [savedStars],
   );
 
   const scrollToStage = useCallback((stageNum: number, behavior: ScrollBehavior = 'smooth') => {
@@ -213,7 +219,7 @@ export function ChapterMapScreen({
               <div className="absolute inset-y-0 left-0 w-[37%] overflow-hidden">
                 <img
                   src={GAME_ASSETS.bg.zone1}
-                  alt="Đồng Xanh — Màn 1 đến 17"
+                  alt="Đồng Xanh — Màn 1 đến 16"
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
@@ -231,7 +237,7 @@ export function ChapterMapScreen({
               >
                 <img
                   src={GAME_ASSETS.bg.zone2}
-                  alt="Thung Lũng Sông — Màn 18 đến 34"
+                  alt="Thung Lũng Sông — Màn 17 đến 34"
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
@@ -350,7 +356,7 @@ export function ChapterMapScreen({
                     {[1, 2, 3].map((idx) => (
                       <PixelStar
                         key={idx}
-                        filled={idx <= node.starsEarned}
+                        filled={idx <= (savedStars[node.stage] ?? 0)}
                         className="h-2.5 w-2.5"
                       />
                     ))}

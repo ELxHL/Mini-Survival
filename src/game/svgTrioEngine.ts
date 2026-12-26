@@ -1,10 +1,10 @@
 import {
-  getArcherSpreadAngles,
   measurePolyline,
   samplePolylineAt,
   type Point2D,
   type PolylineMetrics,
 } from './roadMotion';
+import { selectTowerTargets } from './campaignWaves';
 import {
   getTowerStatsAtLevel,
   type TowerRarityId,
@@ -327,7 +327,7 @@ export function getTrioTowerRange(
   rarity: TowerRarityId,
 ): number {
   const stats = getTowerStatsAtLevel(typeId, level, rarity);
-  return Math.round(stats.range * 1.18);
+  return Math.round(stats.range * 1.38);
 }
 
 function normalizeAngle(from: number, to: number): number {
@@ -628,30 +628,25 @@ function fireTower(
   state: TrioSimState,
   tower: TrioTowerState,
   slot: TrioTowerSlotDef,
-  target: TrioEnemy,
+  targets: readonly TrioEnemy[],
   onSound?: (ev: TrioSoundEvent) => void,
 ): void {
+  if (targets.length === 0) return;
+  const primary = targets[0];
   const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
-  // Immediately face the enemy so even fast crossovers spawn arrows from the correct side!
-  const facing: 1 | -1 = target.x >= slot.x ? 1 : -1;
+  // Immediately face primary target so even fast crossovers spawn projectiles from the correct side!
+  const facing: 1 | -1 = primary.x >= slot.x ? 1 : -1;
   tower.facing = facing;
   const muzzleOff = getTowerMuzzleOffset(tower.typeId, facing);
   const muzzleX = slot.x + muzzleOff.dx;
   const muzzleY = slot.y + muzzleOff.dy;
 
   if (tower.typeId === 'archer') {
-    const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
-    const spreads = getArcherSpreadAngles(count);
-    const leadIdx = Math.floor(spreads.length / 2);
-    const baseDx = target.x - muzzleX;
-    const baseDy = target.y - 8 - muzzleY;
-    const baseAngle = Math.atan2(baseDy, baseDx);
-    const dist = Math.max(24, Math.hypot(baseDx, baseDy));
-
-    spreads.forEach((deg, idx) => {
-      const a = baseAngle + (deg * Math.PI) / 180;
-      const tx = muzzleX + Math.cos(a) * dist;
-      const ty = muzzleY + Math.sin(a) * dist;
+    for (const t of targets) {
+      const baseDx = t.x - muzzleX;
+      const baseDy = t.y - 8 - muzzleY;
+      const a = Math.atan2(baseDy, baseDx);
+      const dist = Math.max(24, Math.hypot(baseDx, baseDy));
       state.projectiles.push({
         id: state.nextId++,
         kind: 'arrow',
@@ -660,45 +655,46 @@ function fireTower(
         y: muzzleY,
         startX: muzzleX,
         startY: muzzleY,
-        targetX: tx,
-        targetY: ty,
+        targetX: t.x,
+        targetY: t.y - 8,
         angle: a,
         progress: 0,
         duration: Math.max(0.18, Math.min(0.34, dist / 760)),
         arcHeight: 10,
         damage: stats.damage,
         splashRadius: 0,
-        // Ensure EVERY level (1, 2, AND 3) tracks the moving target cleanly!
-        targetId: idx === leadIdx ? target.id : null,
+        targetId: t.id,
         alive: true,
       });
       tower.shotsFired += 1;
-    });
+    }
     tower.recoilOffset = 6.5;
     tower.stringVibTime = 0;
     onSound?.('twang');
   } else if (tower.typeId === 'cannon') {
     const startY = muzzleY;
-    state.projectiles.push({
-      id: state.nextId++,
-      kind: 'bomb',
-      rarity: tower.rarity,
-      x: muzzleX,
-      y: startY,
-      startX: muzzleX,
-      startY,
-      targetX: target.x,
-      targetY: target.y - 4,
-      angle: 0,
-      progress: 0,
-      duration: 0.56,
-      arcHeight: 82,
-      damage: stats.damage,
-      splashRadius: stats.splashRadius ?? 58,
-      targetId: target.id,
-      alive: true,
-    });
-    tower.shotsFired += 1;
+    for (const t of targets) {
+      state.projectiles.push({
+        id: state.nextId++,
+        kind: 'bomb',
+        rarity: tower.rarity,
+        x: muzzleX,
+        y: startY,
+        startX: muzzleX,
+        startY,
+        targetX: t.x,
+        targetY: t.y - 4,
+        angle: 0,
+        progress: 0,
+        duration: 0.56,
+        arcHeight: 82,
+        damage: stats.damage,
+        splashRadius: stats.splashRadius ?? 58,
+        targetId: t.id,
+        alive: true,
+      });
+      tower.shotsFired += 1;
+    }
     tower.recoilOffset = 9;
     tower.muzzleFlash = 1;
     for (let i = 0; i < 4; i++) {
@@ -716,26 +712,28 @@ function fireTower(
     onSound?.('boom');
   } else {
     const startY = muzzleY;
-    state.projectiles.push({
-      id: state.nextId++,
-      kind: 'magic',
-      rarity: tower.rarity,
-      x: muzzleX,
-      y: startY,
-      startX: muzzleX,
-      startY,
-      targetX: target.x,
-      targetY: target.y - 10,
-      angle: Math.atan2(target.y - startY, target.x - muzzleX),
-      progress: 0,
-      duration: 0.34,
-      arcHeight: 24,
-      damage: stats.damage,
-      splashRadius: 0,
-      targetId: target.id,
-      alive: true,
-    });
-    tower.shotsFired += 1;
+    for (const t of targets) {
+      state.projectiles.push({
+        id: state.nextId++,
+        kind: 'magic',
+        rarity: tower.rarity,
+        x: muzzleX,
+        y: startY,
+        startX: muzzleX,
+        startY,
+        targetX: t.x,
+        targetY: t.y - 10,
+        angle: Math.atan2(t.y - startY, t.x - muzzleX),
+        progress: 0,
+        duration: 0.34,
+        arcHeight: 24,
+        damage: stats.damage,
+        splashRadius: 0,
+        targetId: t.id,
+        alive: true,
+      });
+      tower.shotsFired += 1;
+    }
     tower.recoilOffset = 4;
     tower.muzzleFlash = 1;
     onSound?.('cast');
@@ -896,13 +894,10 @@ export function stepTrioSim(
     tower.cooldown = Math.max(0, tower.cooldown - dt);
 
     const range = getTrioTowerRange(tower.typeId, tower.level, tower.rarity);
-    let target: TrioEnemy | null = null;
-    for (const e of state.enemies) {
-      const dist = Math.hypot(e.x - slot.x, e.y - slot.y);
-      if (dist <= range) {
-        if (!target || e.progress > target.progress) target = e;
-      }
-    }
+    const inRange = state.enemies.filter((e) => Math.hypot(e.x - slot.x, e.y - slot.y) <= range);
+    const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
+    const targets = selectTowerTargets(inRange, stats.maxTargets);
+    const target = targets[0] ?? null;
 
     if (tower.attackProgress >= 0) {
       tower.attackAnimAge += dt;
@@ -922,16 +917,11 @@ export function stepTrioSim(
       const desired = Math.atan2(target.y - (slot.y - 36), target.x - slot.x);
       tower.aimAngle += normalizeAngle(tower.aimAngle, desired) * Math.min(1, dt * 16);
 
-      const stats = getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity);
       const drawWindow = Math.min(0.55, (1 / stats.fireRate) * 0.72);
       if (tower.cooldown <= drawWindow) {
         tower.phase = 'draw';
         const rawT = 1 - tower.cooldown / drawWindow;
         tower.drawProgress = 1 - Math.pow(1 - Math.max(0, Math.min(1, rawT)), 1.6);
-        // Smoothly drive 15-frame attack windup (frames 0..9)
-        if (tower.attackProgress < 0) {
-          // Handled via drawProgress in resolveTowerAnimFrame
-        }
       } else if (tower.stringVibTime < 0.22) {
         tower.phase = 'release';
         tower.drawProgress = 0;
@@ -941,7 +931,7 @@ export function stepTrioSim(
       }
 
       if (tower.cooldown <= 0) {
-        fireTower(state, tower, slot, target, onSound);
+        fireTower(state, tower, slot, targets, onSound);
       }
     } else {
       tower.lockedEnemyId = null;

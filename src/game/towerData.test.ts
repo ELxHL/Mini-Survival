@@ -14,7 +14,7 @@ import {
   upgradeTowerOnSlot,
 } from './towerData.ts';
 
-test('defines exactly 3 manned defense towers with 3 ascending levels each and 1->2->3 arrows', () => {
+test('defines exactly 3 manned defense towers with distinct roles and maxTargets 1->2->3', () => {
   assert.equal(TOWER_LIST.length, 3);
   assert.deepEqual(
     TOWER_LIST.map((t) => t.id),
@@ -28,11 +28,29 @@ test('defines exactly 3 manned defense towers with 3 ascending levels each and 1
     assert.ok(def.levels[1].range > def.levels[0].range);
     assert.ok(def.levels[2].range > def.levels[1].range);
     assert.equal(def.levels[2].upgradeCost, null);
+    assert.deepEqual(
+      def.levels.map((l) => l.maxTargets),
+      [1, 2, 3],
+    );
   }
   assert.deepEqual(
     TOWER_DEFS.archer.levels.map((l) => l.arrowsPerShot),
     [1, 2, 3],
   );
+
+  // Verify distinct balance identity at every level 1..3:
+  // Range: archer > mage > cannon
+  // Fire rate: archer > mage > cannon
+  // Damage: cannon > mage > archer
+  for (const lvl of [1, 2, 3] as const) {
+    const a = getTowerStatsAtLevel('archer', lvl, 'common');
+    const c = getTowerStatsAtLevel('cannon', lvl, 'common');
+    const m = getTowerStatsAtLevel('mage', lvl, 'common');
+    assert.ok(a.range > m.range && m.range > c.range, `L${lvl}: archer range > mage > cannon`);
+    assert.ok(a.fireRate > m.fireRate && m.fireRate > c.fireRate, `L${lvl}: archer fireRate > mage > cannon`);
+    assert.ok(c.damage > m.damage && m.damage > a.damage, `L${lvl}: cannon damage > mage > archer`);
+    assert.ok((c.splashRadius ?? 0) >= 55, `L${lvl}: cannon must have meaningful AoE splash radius`);
+  }
 });
 
 test('5 rarity tiers strictly ascend with Phổ biến as weakest and Huyền thoại as strongest', () => {

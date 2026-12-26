@@ -94,8 +94,8 @@ export const ARENA_WIDTH = 1200;
 export const ARENA_HEIGHT = 560;
 
 export const CHAPTER_ZONES: readonly ChapterZoneInfo[] = [
-  { id: 'meadow', name: 'Đồng Xanh', startStage: 1, endStage: 17, xStart: 0, xEnd: 1200 },
-  { id: 'valley', name: 'Thung Lũng Sông', startStage: 18, endStage: 34, xStart: 1200, xEnd: 2400 },
+  { id: 'meadow', name: 'Đồng Xanh', startStage: 1, endStage: 16, xStart: 0, xEnd: 1200 },
+  { id: 'valley', name: 'Thung Lũng Sông', startStage: 17, endStage: 34, xStart: 1200, xEnd: 2400 },
   { id: 'highland', name: 'Cao Nguyên Pháo Đài', startStage: 35, endStage: 50, xStart: 2400, xEnd: 3600 },
 ] as const;
 

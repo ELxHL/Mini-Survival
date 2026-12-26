@@ -17,11 +17,11 @@ const LOBBY_TOWERS = [
 
 /**
  * Main Pixel-Art Tower Defense app shell.
- * Opens directly into the REAL 50-stage campaign map (`chapter-map`) ->
- * playable pixel-art stages (`stage-preview`) using the detailed 40x48 Common pixel towers.
+ * Opens on the main medieval pixel-art Lobby (`lobby`), then navigates to
+ * the 50-stage campaign map (`chapter-map`) and playable stages (`stage-preview`).
  */
 export default function App() {
-  const [view, setView] = useState<AppView>('chapter-map');
+  const [view, setView] = useState<AppView>('lobby');
   const [selectedStage, setSelectedStage] = useState<number>(1);
   const [bgReady, setBgReady] = useState<boolean>(false);
   const [frameTick, setFrameTick] = useState<number>(0);

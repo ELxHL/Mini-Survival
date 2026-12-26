@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { TOTAL_STAGES, getStageByNumber } from '../game/chapterMapData';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ENEMY_ARCHETYPES,
+  computeVictoryStars,
+  flattenWaveSpawns,
+  getEarlyCallBonus,
+  getStageWavePlan,
+  saveStageStar,
+  selectTowerTargets,
+  type QueuedSpawn,
+} from '../game/campaignWaves';
+import { TOTAL_STAGES } from '../game/chapterMapData';
 import { PIXEL_TOWER_PAD_URI } from '../game/pixelProps';
 import {
   PIXEL_ENEMY_ANIMS,
@@ -12,9 +22,9 @@ import {
   resolveTowerAnimFrame,
 } from '../game/pixelTowers';
 import { getResolvedMapLayout } from '../game/realCampaignData';
+import { measurePolyline, samplePolylineAt } from '../game/roadMotion';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
-  INITIAL_SANDBOX_GOLD,
   TOWER_DEFS,
   TOWER_LIST,
   buildTowerOnSlot,
@@ -27,12 +37,6 @@ import {
   type BuiltTower,
   type TowerTypeId,
 } from '../game/towerData';
-import {
-  getArcherSpreadAngles,
-  measurePolyline,
-  offsetVectorByAngle,
-  samplePolylineAt,
-} from '../game/roadMotion';
 import { playHudClickSound } from '../hud/soundFx';
 import { GoalFlagMarker, StartMarkerDot } from './GoalFlagMarker';
 import { ModularMapBase, ModularPropSprite } from './ModularMapLayer';
@@ -44,10 +48,12 @@ import {
   PixelChevronRight,
   PixelClose,
   PixelCoin,
+  PixelCrown,
+  PixelHeart,
   PixelPause,
   PixelPlay,
   PixelRefresh,
-  PixelShield,
+  PixelStar,
   PixelSword,
   PixelTarget,
   PixelTrash,
@@ -56,7 +62,7 @@ import { TowerUnit } from './TowerUnit';
 
 const INK = '#251b18';
 
-interface TestSlime {
+interface LiveEnemy {
   id: number;
   progress: number;
   hp: number;
@@ -64,6 +70,12 @@ interface TestSlime {
   speed: number;
   hitFlash: number;
   enemyKey: PixelEnemyKey;
+  rewardGold: number;
+  hpDamage: number;
+  isBoss?: boolean;
+  bossName?: string;
+  state: 'walk' | 'attack'; // attack plays 15-frame strike right at goal flag before deducting HP
+  attackAge: number;
 }
 
 interface ActiveProjectile {
@@ -104,11 +116,12 @@ interface DamagePop {
   duration: number;
 }
 
-interface DyingSlime {
+interface DyingEnemy {
   id: number;
   x: number;
   y: number;
   enemyKey: PixelEnemyKey;
+  isBoss?: boolean;
   age: number;
   duration: number;
 }
@@ -126,21 +139,22 @@ interface TowerAnimState {
 
 interface SimFrameSnapshot {
   elapsed: number;
-  slimes: TestSlime[];
-  dyingSlimes: DyingSlime[];
+  enemies: LiveEnemy[];
+  dyingEnemies: DyingEnemy[];
   projectiles: ActiveProjectile[];
   blasts: BlastEffect[];
   pops: DamagePop[];
   towerAnims: Record<number, TowerAnimState>;
+  flagHitFlash: number;
 }
+
+type MatchOutcome = 'playing' | 'victory' | 'defeat';
 
 interface StagePreviewScreenProps {
   stage: number;
   onChangeStage: (nextStage: number) => void;
   onBackToMap: () => void;
 }
-
-const ENEMY_KEYS: readonly PixelEnemyKey[] = ['coral', 'amber', 'teal', 'violet'];
 
 const RANGE_THEMES: Record<TowerTypeId, { fill: string; ring: string; badgeBg: string; badgeText: string }> = {
   archer: {
@@ -164,46 +178,51 @@ const RANGE_THEMES: Record<TowerTypeId, { fill: string; ring: string; badgeBg: s
 };
 
 /**
- * Playable 50-stage Pixel-Art TD Campaign Screen.
- * - ZERO foreignObject inside SVG (100% locked coordinates on iOS Safari, Android, and desktop).
- * - Detailed 40x48 4-frame Common pixel-art towers rendered via native SVG <image>.
- * - Distinct sandstone + brass-rivet tower pads with bouncing golden '+' icons when empty.
- * - High-contrast double-stroke firing range ring + 'Tầm XXX' label rendered ABOVE terrain & props.
+ * Full Playable 50-Stage Pixel-Art Tower Defense Campaign Screen.
+ * - Story-aligned wave rosters for Đồng Xanh (1-16), Thung Lũng Sông (17-34), Cao Nguyên Pháo Đài (35-50).
+ * - Clickable animated pixel-art Wave Call Button positioned right at the enemy spawn point.
+ * - Distinct tower balance (max Lv 3, Common tier):
+ *   - Tháp Cung: Far range, medium damage, fast fire rate.
+ *   - Tháp Pháo: Short range, high damage, AoE splash explosion.
+ *   - Tháp Phép: Medium range, balanced damage & fire rate.
+ * - Strict distinct multi-target rule: Lv 1 -> max 1, Lv 2 -> max 2, Lv 3 -> max 3 targets in range.
+ *   (1 enemy in range = 1 shot even at Lv 3.)
+ * - 50-frame enemy animations (idle 15, walk 15, attack 15, die 5) + split-layer rotating towers.
+ * - Victory (1-3 stars persisted in localStorage) & Defeat screens.
  */
 export function StagePreviewScreen({
   stage,
   onChangeStage,
   onBackToMap,
 }: StagePreviewScreenProps) {
-  const info = useMemo(() => getStageByNumber(stage), [stage]);
+  const wavePlan = useMemo(() => getStageWavePlan(stage), [stage]);
   const layout = useMemo(() => getResolvedMapLayout(stage), [stage]);
   const activeModular = layout.modular ?? null;
   const activeBackdrop = activeModular ? activeModular.biome.backdropHex : layout.map.backdropHex;
   const propShadow = 'rgba(22, 26, 16, 0.30)';
 
-  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= window.innerHeight : true,
-  );
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [previewTypeId, setPreviewTypeId] = useState<TowerTypeId | null>(null);
-  const [gold, setGold] = useState<number>(INITIAL_SANDBOX_GOLD);
+  const [gold, setGold] = useState<number>(wavePlan.startingGold);
+  const [hp, setHp] = useState<number>(wavePlan.maxHp);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
-  const [isTestingFire, setIsTestingFire] = useState<boolean>(true);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [currentWave, setCurrentWave] = useState<number>(0); // 0 = before Wave 1
+  const [queuePending, setQueuePending] = useState<number>(0);
+  const [kills, setKills] = useState<number>(0);
+  const [outcome, setOutcome] = useState<MatchOutcome>('playing');
+  const [earnedStars, setEarnedStars] = useState<1 | 2 | 3>(3);
+  const [waveBanner, setWaveBanner] = useState<string | null>(wavePlan.storyIntro);
   const [simSnap, setSimSnap] = useState<SimFrameSnapshot>({
     elapsed: 0,
-    slimes: [],
-    dyingSlimes: [],
+    enemies: [],
+    dyingEnemies: [],
     projectiles: [],
     blasts: [],
     pops: [],
     towerAnims: {},
+    flagHitFlash: 0,
   });
-
-  useEffect(() => {
-    const onResize = () => setIsLandscape(window.innerWidth >= window.innerHeight);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   const roadMetrics = useMemo(() => measurePolyline(layout.lowerLane), [layout.lowerLane]);
   const spawn = layout.spawnPt;
@@ -213,44 +232,145 @@ export function StagePreviewScreen({
     return (Math.atan2(p1.y - spawn.y, p1.x - spawn.x) * 180) / Math.PI;
   }, [layout.lowerLane, spawn]);
 
-  // Filter out ground-detail props so they are never double-rendered (ModularMapBase already draws them)
   const standingProps = useMemo(
     () => (activeModular ? activeModular.props.filter((p) => !p.isGroundDetail) : []),
     [activeModular],
   );
 
+  // Refs synced for the 60fps requestAnimationFrame simulation loop
   const towersRef = useRef<Record<number, BuiltTower>>(towers);
   towersRef.current = towers;
   const slotsRef = useRef(layout.towerSlots);
   slotsRef.current = layout.towerSlots;
   const metricsRef = useRef(roadMetrics);
   metricsRef.current = roadMetrics;
-  const testingRef = useRef(isTestingFire);
-  testingRef.current = isTestingFire;
+  const pausedRef = useRef(isPaused);
+  pausedRef.current = isPaused;
+  const outcomeRef = useRef<MatchOutcome>(outcome);
+  outcomeRef.current = outcome;
+  const wavePlanRef = useRef(wavePlan);
+  wavePlanRef.current = wavePlan;
+  const currentWaveRef = useRef(currentWave);
+  currentWaveRef.current = currentWave;
+  const hpRef = useRef(hp);
+  hpRef.current = hp;
+  const killsRef = useRef(kills);
+  killsRef.current = kills;
 
   const simRef = useRef<{
     elapsed: number;
     nextId: number;
-    slimes: TestSlime[];
-    dyingSlimes: DyingSlime[];
+    enemies: LiveEnemy[];
+    dyingEnemies: DyingEnemy[];
     projectiles: ActiveProjectile[];
     blasts: BlastEffect[];
     pops: DamagePop[];
     cooldowns: Record<number, number>;
     towerAnims: Record<number, TowerAnimState>;
+    spawnQueue: QueuedSpawn[];
     spawnTimer: number;
+    flagHitFlash: number;
+    bannerTimer: number;
   }>({
     elapsed: 0,
     nextId: 1,
-    slimes: [],
-    dyingSlimes: [],
+    enemies: [],
+    dyingEnemies: [],
     projectiles: [],
     blasts: [],
     pops: [],
     cooldowns: {},
     towerAnims: {},
+    spawnQueue: [],
     spawnTimer: 0,
+    flagHitFlash: 0,
+    bannerTimer: 4.5,
   });
+
+  const resetStageState = useCallback(
+    (plan: ReturnType<typeof getStageWavePlan>) => {
+      setSelectedSlotIdx(null);
+      setPreviewTypeId(null);
+      setTowers({});
+      setGold(plan.startingGold);
+      setHp(plan.maxHp);
+      hpRef.current = plan.maxHp;
+      setCurrentWave(0);
+      currentWaveRef.current = 0;
+      setQueuePending(0);
+      setKills(0);
+      killsRef.current = 0;
+      setOutcome('playing');
+      outcomeRef.current = 'playing';
+      setIsPaused(false);
+      setWaveBanner(plan.storyIntro);
+      const s = simRef.current;
+      s.enemies = [];
+      s.dyingEnemies = [];
+      s.projectiles = [];
+      s.blasts = [];
+      s.pops = [];
+      s.cooldowns = {};
+      s.towerAnims = {};
+      s.spawnQueue = [];
+      s.spawnTimer = 0;
+      s.flagHitFlash = 0;
+      s.bannerTimer = 4.5;
+    },
+    [],
+  );
+
+  // Reset campaign state cleanly whenever stage number changes
+  useEffect(() => {
+    resetStageState(wavePlan);
+  }, [stage, wavePlan, resetStageState]);
+
+  const handleCallNextWave = useCallback(() => {
+    if (outcomeRef.current !== 'playing') return;
+    const plan = wavePlanRef.current;
+    const curr = currentWaveRef.current;
+    if (curr >= plan.waves.length) return;
+
+    const nextWaveNum = curr + 1;
+    const waveDef = plan.waves[nextWaveNum - 1];
+    if (!waveDef) return;
+
+    const s = simRef.current;
+    const wasActive = s.enemies.length > 0 || s.spawnQueue.length > 0;
+    const bonus = curr > 0 && wasActive ? getEarlyCallBonus(nextWaveNum) : 0;
+
+    playHudClickSound(true, 'shield');
+    if (bonus > 0) {
+      setGold((g) => g + bonus);
+      s.pops.push({
+        id: s.nextId++,
+        x: spawn.x + 26,
+        y: spawn.y - 34,
+        text: `+${bonus} vàng`,
+        color: '#ffdf6b',
+        age: 0,
+        duration: 1.0,
+      });
+    }
+
+    const added = flattenWaveSpawns(waveDef);
+    s.spawnQueue.push(...added);
+    if (s.spawnQueue.length > 0 && s.spawnTimer <= 0) {
+      s.spawnTimer = 0.08;
+    }
+    setQueuePending(s.spawnQueue.length);
+    setCurrentWave(nextWaveNum);
+    currentWaveRef.current = nextWaveNum;
+    setIsPaused(false);
+
+    const isBossWave = added.some((item) => item.isBoss);
+    setWaveBanner(
+      isBossWave && plan.bossTitle
+        ? `ĐỢT ${nextWaveNum}/${plan.waves.length} · TRÙM: ${plan.bossTitle}!`
+        : `Đợt ${nextWaveNum}/${plan.waves.length} · ${waveDef.title}`,
+    );
+    s.bannerTimer = 3.2;
+  }, [spawn.x, spawn.y]);
 
   useEffect(() => {
     let rafId = 0;
@@ -261,79 +381,131 @@ export function StagePreviewScreen({
       lastTime = now;
       const s = simRef.current;
       s.elapsed += dt;
-      const metrics = metricsRef.current;
-      const activeTowers = towersRef.current;
-      const builtAny = Object.keys(activeTowers).length > 0;
-      const combatActive = testingRef.current && builtAny;
 
-      if (!combatActive) {
-        s.slimes = [];
-        s.dyingSlimes = [];
-        s.projectiles = [];
-        s.blasts = [];
-        s.pops = [];
-        for (const key of Object.keys(activeTowers)) {
-          const idx = Number(key);
-          const prev = s.towerAnims[idx] ?? {
-            facing: 1 as const,
-            aimAngleDeg: 0,
-            shotPulse: 0,
-            fireFlashTimer: 0,
-            attackProgress: -1,
-            attackAnimAge: 0,
-            attackAnimDuration: 0.45,
-            drawProgress: 0,
-          };
-          s.towerAnims[idx] = { ...prev, drawProgress: 0, fireFlashTimer: 0, attackProgress: -1 };
+      if (s.bannerTimer > 0) {
+        s.bannerTimer -= dt;
+        if (s.bannerTimer <= 0) {
+          setWaveBanner(null);
         }
-      } else {
-        if (s.slimes.length === 0) {
-          s.slimes.push(
-            { id: s.nextId++, progress: 0.14, hp: 140, maxHp: 140, speed: 0.082, hitFlash: 0, enemyKey: 'coral' },
-            { id: s.nextId++, progress: 0.34, hp: 165, maxHp: 165, speed: 0.076, hitFlash: 0, enemyKey: 'violet' },
-          );
-          s.spawnTimer = 1.6;
-        }
+      }
 
-        s.spawnTimer -= dt;
-        if (s.spawnTimer <= 0 && s.slimes.length < 4) {
-          const enemyKey = ENEMY_KEYS[s.nextId % ENEMY_KEYS.length];
-          s.slimes.push({
-            id: s.nextId++,
-            progress: 0.02,
-            hp: enemyKey === 'violet' ? 190 : 145,
-            maxHp: enemyKey === 'violet' ? 190 : 145,
-            speed: enemyKey === 'amber' ? 0.09 : 0.078,
-            hitFlash: 0,
-            enemyKey,
-          });
-          s.spawnTimer = 1.85;
-        }
+      s.flagHitFlash = Math.max(0, s.flagHitFlash - dt * 2.6);
 
-        for (const slime of s.slimes) {
-          slime.progress += slime.speed * dt;
-          slime.hitFlash = Math.max(0, slime.hitFlash - dt * 4.5);
-        }
-        const survivingSlimes: TestSlime[] = [];
-        for (const sl of s.slimes) {
-          if (sl.hp <= 0) {
-            const p = samplePolylineAt(metrics, sl.progress);
-            s.dyingSlimes.push({
-              id: sl.id,
-              x: p.x,
-              y: p.y,
-              enemyKey: sl.enemyKey,
-              age: 0,
-              duration: 0.45,
+      if (!pausedRef.current && outcomeRef.current === 'playing') {
+        const metrics = metricsRef.current;
+        const activeTowers = towersRef.current;
+
+        // 1. Drain wave spawn queue at exact per-group cadence
+        if (s.spawnQueue.length > 0) {
+          s.spawnTimer -= dt;
+          if (s.spawnTimer <= 0) {
+            const next = s.spawnQueue.shift()!;
+            const arch = ENEMY_ARCHETYPES[next.enemyKey];
+            const maxHp = Math.max(12, Math.round(arch.baseHp * next.hpMult));
+            s.enemies.push({
+              id: s.nextId++,
+              progress: 0.01,
+              hp: maxHp,
+              maxHp,
+              speed: arch.baseSpeed * next.speedMult,
+              hitFlash: 0,
+              enemyKey: next.enemyKey,
+              rewardGold: next.rewardGold,
+              hpDamage: next.isBoss ? 5 : arch.hpDamage,
+              isBoss: next.isBoss,
+              bossName: next.bossName,
+              state: 'walk',
+              attackAge: 0,
             });
-          } else if (sl.progress < 0.99) {
-            survivingSlimes.push(sl);
+            s.spawnTimer = s.spawnQueue[0]?.delay ?? 0;
+            setQueuePending(s.spawnQueue.length);
           }
         }
-        s.slimes = survivingSlimes;
-        for (const d of s.dyingSlimes) d.age += dt;
-        s.dyingSlimes = s.dyingSlimes.filter((d) => d.age < d.duration);
 
+        // 2. Advance marching enemies + play 15-frame attack animation at goal flag before breaching
+        let hpLost = 0;
+        let goldEarned = 0;
+        let killsGained = 0;
+        const survivingEnemies: LiveEnemy[] = [];
+
+        for (const en of s.enemies) {
+          en.hitFlash = Math.max(0, en.hitFlash - dt * 4.5);
+          if (en.hp <= 0) {
+            const p = samplePolylineAt(metrics, en.progress);
+            s.dyingEnemies.push({
+              id: en.id,
+              x: p.x,
+              y: p.y,
+              enemyKey: en.enemyKey,
+              isBoss: en.isBoss,
+              age: 0,
+              duration: en.isBoss ? 0.65 : 0.45,
+            });
+            s.pops.push({
+              id: s.nextId++,
+              x: p.x,
+              y: p.y - 28,
+              text: `+${en.rewardGold}`,
+              color: '#ffdf6b',
+              age: 0,
+              duration: 0.72,
+            });
+            goldEarned += en.rewardGold;
+            killsGained += 1;
+            continue;
+          }
+
+          if (en.state === 'attack') {
+            en.attackAge += dt;
+            if (en.attackAge >= 0.52) {
+              hpLost += en.hpDamage;
+              s.flagHitFlash = 1;
+              const bp = samplePolylineAt(metrics, 0.99);
+              s.pops.push({
+                id: s.nextId++,
+                x: bp.x - 10,
+                y: bp.y - 42,
+                text: `-${en.hpDamage} ❤`,
+                color: '#ff6b6b',
+                age: 0,
+                duration: 0.85,
+              });
+              continue;
+            }
+            survivingEnemies.push(en);
+            continue;
+          }
+
+          en.progress += en.speed * dt;
+          if (en.progress >= 0.985) {
+            en.progress = 0.985;
+            en.state = 'attack';
+            en.attackAge = 0;
+          }
+          survivingEnemies.push(en);
+        }
+        s.enemies = survivingEnemies;
+
+        if (goldEarned > 0) setGold((g) => g + goldEarned);
+        if (killsGained > 0) {
+          killsRef.current += killsGained;
+          setKills(killsRef.current);
+        }
+        if (hpLost > 0) {
+          const nextHp = Math.max(0, hpRef.current - hpLost);
+          hpRef.current = nextHp;
+          setHp(nextHp);
+          if (nextHp <= 0) {
+            outcomeRef.current = 'defeat';
+            setOutcome('defeat');
+          }
+        }
+
+        for (const d of s.dyingEnemies) d.age += dt;
+        s.dyingEnemies = s.dyingEnemies.filter((d) => d.age < d.duration);
+
+        // 3. Towers acquire UP TO maxTargets distinct enemies (Lv1=1, Lv2=2, Lv3=3)
+        // If only 1 enemy is in range (even at Lv 3), fire ONLY 1 projectile!
         const slots = slotsRef.current;
         for (const key of Object.keys(activeTowers)) {
           const slotIdx = Number(key);
@@ -345,19 +517,18 @@ export function StagePreviewScreen({
           const firePeriod = 1 / stats.fireRate;
           s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
 
-          let bestSlime: TestSlime | null = null;
-          let bestPos = { x: 0, y: 0 };
-          for (const slime of s.slimes) {
-            const p = samplePolylineAt(metrics, slime.progress);
+          const inRange: Array<{ id: number; progress: number; x: number; y: number }> = [];
+          for (const en of s.enemies) {
+            const p = samplePolylineAt(metrics, en.progress);
             const nx = (p.x - slot.x) / stats.range;
             const ny = (p.y - slot.y) / (stats.range * 0.72);
             if (nx * nx + ny * ny <= 1.04) {
-              if (!bestSlime || slime.progress > bestSlime.progress) {
-                bestSlime = slime;
-                bestPos = p;
-              }
+              inRange.push({ id: en.id, progress: en.progress, x: p.x, y: p.y });
             }
           }
+
+          const targets = selectTowerTargets(inRange, stats.maxTargets);
+          const primary = targets[0] ?? null;
 
           const prevAnim = s.towerAnims[slotIdx] ?? {
             facing: 1 as const,
@@ -380,13 +551,13 @@ export function StagePreviewScreen({
             nextAttackProg = np >= 1 ? -1 : np;
           }
 
-          if (bestSlime) {
-            const dx = bestPos.x - slot.x;
-            const dy = bestPos.y - (slot.y - 38);
+          if (primary) {
+            const dx = primary.x - slot.x;
+            const dy = primary.y - (slot.y - 38);
             const facing: 1 | -1 = dx >= 0 ? 1 : -1;
             const rawAngle = (Math.atan2(dy, Math.abs(dx)) * 180) / Math.PI;
             const cd = s.cooldowns[slotIdx];
-            const drawWindow = Math.max(0.25, Math.min(0.55, firePeriod * 0.72));
+            const drawWindow = Math.max(0.24, Math.min(0.55, firePeriod * 0.72));
             const drawProgress = cd <= drawWindow ? Math.max(0, Math.min(1, 1 - cd / drawWindow)) : 0;
 
             const nextAnim: TowerAnimState = {
@@ -412,70 +583,62 @@ export function StagePreviewScreen({
               const originX = slot.x + muzzleOff.dx;
               const originY = slot.y + muzzleOff.dy;
 
-              if (tower.typeId === 'archer') {
-                const count = (stats.arrowsPerShot ?? 1) as 1 | 2 | 3;
-                const angles = getArcherSpreadAngles(count);
-                const leadIdx = Math.floor(angles.length / 2);
-                const baseDx = bestPos.x - originX;
-                const baseDy = bestPos.y - 10 - originY;
-                angles.forEach((deg, ai) => {
-                  const spread = offsetVectorByAngle(baseDx, baseDy, deg);
-                  const tx = originX + spread.x;
-                  const ty = originY + spread.y;
+              for (const t of targets) {
+                if (tower.typeId === 'archer') {
                   s.projectiles.push({
                     id: s.nextId++,
                     kind: 'archer',
                     level: tower.level,
                     startX: originX,
                     startY: originY,
-                    targetX: tx,
-                    targetY: ty,
-                    targetId: ai === leadIdx ? bestSlime!.id : null,
+                    targetX: t.x,
+                    targetY: t.y - 10,
+                    targetId: t.id,
                     x: originX,
                     y: originY,
-                    angleDeg: (Math.atan2(ty - originY, tx - originX) * 180) / Math.PI,
+                    angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
                     progress: 0,
-                    duration: 0.25,
+                    duration: 0.24,
                     damage: stats.damage,
                     splashRadius: 0,
                   });
-                });
-              } else if (tower.typeId === 'cannon') {
-                s.projectiles.push({
-                  id: s.nextId++,
-                  kind: 'cannon',
-                  level: tower.level,
-                  startX: originX,
-                  startY: originY,
-                  targetX: bestPos.x,
-                  targetY: bestPos.y - 6,
-                  targetId: bestSlime.id,
-                  x: originX,
-                  y: originY,
-                  angleDeg: 0,
-                  progress: 0,
-                  duration: 0.44,
-                  damage: stats.damage,
-                  splashRadius: stats.splashRadius ?? 52,
-                });
-              } else {
-                s.projectiles.push({
-                  id: s.nextId++,
-                  kind: 'mage',
-                  level: tower.level,
-                  startX: originX,
-                  startY: originY,
-                  targetX: bestPos.x,
-                  targetY: bestPos.y - 10,
-                  targetId: bestSlime.id,
-                  x: originX,
-                  y: originY,
-                  angleDeg: (Math.atan2(bestPos.y - originY, bestPos.x - originX) * 180) / Math.PI,
-                  progress: 0,
-                  duration: 0.32,
-                  damage: stats.damage,
-                  splashRadius: 0,
-                });
+                } else if (tower.typeId === 'cannon') {
+                  s.projectiles.push({
+                    id: s.nextId++,
+                    kind: 'cannon',
+                    level: tower.level,
+                    startX: originX,
+                    startY: originY,
+                    targetX: t.x,
+                    targetY: t.y - 6,
+                    targetId: t.id,
+                    x: originX,
+                    y: originY,
+                    angleDeg: 0,
+                    progress: 0,
+                    duration: 0.44,
+                    damage: stats.damage,
+                    splashRadius: stats.splashRadius ?? 58,
+                  });
+                } else {
+                  s.projectiles.push({
+                    id: s.nextId++,
+                    kind: 'mage',
+                    level: tower.level,
+                    startX: originX,
+                    startY: originY,
+                    targetX: t.x,
+                    targetY: t.y - 10,
+                    targetId: t.id,
+                    x: originX,
+                    y: originY,
+                    angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
+                    progress: 0,
+                    duration: 0.32,
+                    damage: stats.damage,
+                    splashRadius: 0,
+                  });
+                }
               }
             }
             s.towerAnims[slotIdx] = nextAnim;
@@ -491,19 +654,19 @@ export function StagePreviewScreen({
           }
         }
 
+        // 4. Advance homing projectiles + Cannon AoE splash explosions
         const survivingProj: ActiveProjectile[] = [];
         for (const p of s.projectiles) {
           p.progress += dt / p.duration;
-          // Live homing onto moving target so arrows never miss when enemies pass behind towers!
           if (p.targetId !== null) {
-            const liveEnemy = s.slimes.find((sl) => sl.id === p.targetId);
+            const liveEnemy = s.enemies.find((en) => en.id === p.targetId);
             if (liveEnemy) {
               const ep = samplePolylineAt(metrics, liveEnemy.progress);
               p.targetX = ep.x;
               p.targetY = ep.y - (p.kind === 'cannon' ? 6 : 10);
             }
           }
-          const arc = p.kind === 'cannon' ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 58 : 0;
+          const arc = p.kind === 'cannon' ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62 : 0;
           const t = Math.min(1, p.progress);
           const nx = p.startX + (p.targetX - p.startX) * t;
           const ny = p.startY + (p.targetY - p.startY) * t + arc;
@@ -520,20 +683,22 @@ export function StagePreviewScreen({
                 y: p.targetY,
                 radius: p.splashRadius,
                 age: 0,
-                duration: 0.34,
+                duration: 0.38,
               });
-              for (const sl of s.slimes) {
-                const sp = samplePolylineAt(metrics, sl.progress);
-                if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 18) {
-                  sl.hp -= p.damage;
-                  sl.hitFlash = 1;
+              let splashCount = 0;
+              for (const en of s.enemies) {
+                const sp = samplePolylineAt(metrics, en.progress);
+                if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
+                  en.hp -= p.damage;
+                  en.hitFlash = 1;
+                  splashCount += 1;
                 }
               }
               s.pops.push({
                 id: s.nextId++,
                 x: p.targetX,
-                y: p.targetY - 22,
-                text: `-${p.damage}`,
+                y: p.targetY - 24,
+                text: splashCount > 1 ? `-${p.damage}×${splashCount}` : `-${p.damage}`,
                 color: '#ffdf6b',
                 age: 0,
                 duration: 0.65,
@@ -548,19 +713,19 @@ export function StagePreviewScreen({
                 age: 0,
                 duration: p.kind === 'mage' ? 0.28 : 0.18,
               });
-              let hitSlime: TestSlime | null = null;
-              let bestDist = 36;
-              for (const sl of s.slimes) {
-                const sp = samplePolylineAt(metrics, sl.progress);
+              let hitEnemy: LiveEnemy | null = null;
+              let bestDist = 42;
+              for (const en of s.enemies) {
+                const sp = samplePolylineAt(metrics, en.progress);
                 const d = Math.hypot(sp.x - p.targetX, sp.y - p.targetY);
                 if (d < bestDist) {
                   bestDist = d;
-                  hitSlime = sl;
+                  hitEnemy = en;
                 }
               }
-              if (hitSlime) {
-                hitSlime.hp -= p.damage;
-                hitSlime.hitFlash = 1;
+              if (hitEnemy) {
+                hitEnemy.hp -= p.damage;
+                hitEnemy.hitFlash = 1;
                 s.pops.push({
                   id: s.nextId++,
                   x: p.targetX,
@@ -568,7 +733,7 @@ export function StagePreviewScreen({
                   text: `-${p.damage}`,
                   color: p.kind === 'mage' ? '#91ecff' : '#fff9e8',
                   age: 0,
-                  duration: 0.56,
+                  duration: 0.54,
                 });
               }
             }
@@ -583,16 +748,33 @@ export function StagePreviewScreen({
 
         for (const pop of s.pops) pop.age += dt;
         s.pops = s.pops.filter((pop) => pop.age < pop.duration);
+
+        // 5. Check Victory: all waves called, spawn queue empty, 0 live enemies, HP > 0!
+        if (
+          outcomeRef.current === 'playing' &&
+          hpRef.current > 0 &&
+          currentWaveRef.current >= wavePlanRef.current.waves.length &&
+          s.spawnQueue.length === 0 &&
+          s.enemies.length === 0
+        ) {
+          const stars = computeVictoryStars(hpRef.current, wavePlanRef.current.maxHp);
+          saveStageStar(wavePlanRef.current.stage, stars);
+          setEarnedStars(stars);
+          outcomeRef.current = 'victory';
+          setOutcome('victory');
+          setWaveBanner(null);
+        }
       }
 
       setSimSnap({
         elapsed: s.elapsed,
-        slimes: s.slimes.map((x) => ({ ...x })),
-        dyingSlimes: s.dyingSlimes.map((x) => ({ ...x })),
+        enemies: s.enemies.map((x) => ({ ...x })),
+        dyingEnemies: s.dyingEnemies.map((x) => ({ ...x })),
         projectiles: s.projectiles.map((x) => ({ ...x })),
         blasts: s.blasts.map((x) => ({ ...x })),
         pops: s.pops.map((x) => ({ ...x })),
         towerAnims: { ...s.towerAnims },
+        flagHitFlash: s.flagHitFlash,
       });
 
       rafId = requestAnimationFrame(step);
@@ -605,8 +787,13 @@ export function StagePreviewScreen({
   const selectedSlot = selectedSlotIdx !== null ? layout.towerSlots[selectedSlotIdx] : null;
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
   const builtCount = Object.keys(towers).length;
+  const totalWaves = wavePlan.waves.length;
+  const canCallNextWave = outcome === 'playing' && currentWave < totalWaves;
+  const nextWaveNumber = currentWave + 1;
+  const isWaveActive = simSnap.enemies.length > 0 || queuePending > 0;
+  const earlyBonus = currentWave > 0 && isWaveActive ? getEarlyCallBonus(nextWaveNumber) : 0;
 
-  // High-contrast unmistakably clear range ring (always visible when selecting/hovering/building!)
+  // High-contrast range ring for selected / previewed tower
   const rangeOverlay = useMemo(() => {
     if (!selectedSlot) return null;
     if (selectedTower) {
@@ -638,10 +825,6 @@ export function StagePreviewScreen({
     const next = Math.max(1, Math.min(TOTAL_STAGES, stage + delta));
     if (next === stage) return;
     playHudClickSound(true, 'soft');
-    setSelectedSlotIdx(null);
-    setPreviewTypeId(null);
-    setTowers({});
-    setGold(INITIAL_SANDBOX_GOLD);
     onChangeStage(next);
   };
 
@@ -653,7 +836,6 @@ export function StagePreviewScreen({
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
-    // Keep newly built slot selected so its bold range ring & stats appear IMMEDIATELY!
   };
 
   const handleUpgrade = () => {
@@ -675,17 +857,15 @@ export function StagePreviewScreen({
     setPreviewTypeId(null);
   };
 
-  const handleResetTowers = () => {
+  const handleRestart = () => {
     playHudClickSound(true, 'soft');
-    setTowers({});
-    setGold(INITIAL_SANDBOX_GOLD);
-    setSelectedSlotIdx(null);
-    setPreviewTypeId(null);
-    simRef.current.cooldowns = {};
-    simRef.current.towerAnims = {};
+    resetStageState(wavePlan);
   };
 
   const plusBob = Math.round(Math.sin(simSnap.elapsed * 4.5) * 2.5);
+  const wavePulse = Math.sin(simSnap.elapsed * 5.2) * 0.5 + 0.5;
+  const callBtnX = Math.max(66, Math.min(TRIO_ARENA_W - 66, Math.round(spawn.x)));
+  const callBtnY = Math.max(84, Math.min(TRIO_ARENA_H - 96, Math.round(spawn.y - 36)));
 
   return (
     <main
@@ -699,8 +879,8 @@ export function StagePreviewScreen({
       }}
     >
       {/* Slim Crisp Floating Top Pixel HUD */}
-      <header className="pointer-events-none absolute inset-x-0 top-1.5 z-[1100] flex h-[38px] items-center justify-between gap-1.5 px-2 sm:top-2 sm:h-[42px] sm:px-3.5">
-        <div className="pointer-events-auto flex items-center gap-1.5">
+      <header className="pointer-events-none absolute inset-x-0 top-1.5 z-[1100] flex h-[38px] items-center justify-between gap-1 px-2 sm:top-2 sm:h-[42px] sm:px-3.5">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             aria-label="Bản đồ"
@@ -708,15 +888,26 @@ export function StagePreviewScreen({
               playHudClickSound(true, 'soft');
               onBackToMap();
             }}
-            className="pixel-btn inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2 text-xs sm:h-[34px] sm:px-3 sm:text-sm"
+            className="pixel-btn inline-flex h-[30px] cursor-pointer items-center gap-1 px-2 text-xs sm:h-[34px] sm:px-3 sm:text-sm"
           >
             <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
             <span className="hidden sm:inline">Bản đồ</span>
           </button>
 
-          <div className="pixel-panel-dark flex h-[30px] items-center gap-1.5 px-2 text-xs text-[#ffdf6b] sm:h-[34px] sm:px-3 sm:text-sm">
+          <div className="pixel-panel-dark flex h-[30px] items-center gap-1 px-2 text-xs text-[#ffdf6b] sm:h-[34px] sm:gap-1.5 sm:px-2.5 sm:text-sm">
             <PixelCoin className="h-3.5 w-3.5" />
             <span className="tabular-nums">{gold}</span>
+          </div>
+
+          <div
+            className={`pixel-panel-dark flex h-[30px] items-center gap-1 px-2 text-xs sm:h-[34px] sm:gap-1.5 sm:px-2.5 sm:text-sm ${
+              hp <= 5 ? 'text-[#ff7878]' : 'text-[#fff3e6]'
+            }`}
+          >
+            <PixelHeart className="h-3 w-3.5" color={hp <= 5 ? '#ff5252' : '#d14343'} />
+            <span className="tabular-nums">
+              {hp}/{wavePlan.maxHp}
+            </span>
           </div>
         </div>
 
@@ -733,11 +924,11 @@ export function StagePreviewScreen({
 
           <div className="flex items-center gap-1 px-1 text-xs text-[#251b18] sm:text-sm">
             <span className="whitespace-nowrap">
-              Màn {info.stage}/{TOTAL_STAGES}
+              Màn {wavePlan.stage} · Đợt {currentWave}/{totalWaves}
             </span>
             <span className="hidden text-[#786157] lg:inline">·</span>
             <span className="hidden whitespace-nowrap text-[#59463f] lg:inline">
-              {layout.stageCfg.name}
+              {wavePlan.chapterName}
             </span>
           </div>
 
@@ -752,58 +943,51 @@ export function StagePreviewScreen({
           </button>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          {builtCount > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  playHudClickSound(true, 'soft');
-                  setIsTestingFire((v) => !v);
-                }}
-                aria-label={isTestingFire ? 'Tạm dừng bắn thử' : 'Chạy bắn thử'}
-                className={`${
-                  isTestingFire ? 'pixel-btn-green' : 'pixel-btn-dark'
-                } inline-flex h-[30px] cursor-pointer items-center gap-1 px-2 text-xs sm:h-[34px] sm:px-3`}
-              >
-                {isTestingFire ? (
-                  <PixelPause className="h-3 w-3" color="#fff9e8" />
-                ) : (
-                  <PixelPlay className="h-3 w-3" color="#fff9e8" />
-                )}
-                <span className="hidden whitespace-nowrap sm:inline">
-                  {isTestingFire ? 'Đang bắn' : 'Bắn thử'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResetTowers}
-                aria-label="Dỡ tất cả tháp"
-                className="pixel-btn-dark flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]"
-              >
-                <PixelRefresh className="h-3.5 w-3.5" color="#fff9e8" />
-              </button>
-            </>
-          ) : null}
-
-          <div
-            className={`pixel-chip hidden h-[30px] items-center gap-1 px-2.5 text-xs sm:flex sm:h-[34px] sm:px-3 ${
-              layout.stageCfg.isBoss ? 'bg-[#a83630] text-[#fff9e8]' : 'bg-[#3c6e3b] text-[#fff9e8]'
-            }`}
-          >
-            <PixelShield
-              className="h-3.5 w-3.5"
-              color={layout.stageCfg.isBoss ? '#ffdf6b' : '#d6f5d6'}
-            />
-            <span className="whitespace-nowrap">
-              {info.difficulty} · {info.waveCount} đợt
-            </span>
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
+          <div className="pixel-chip hidden h-[30px] items-center gap-1 bg-[#3b302b] px-2 text-xs text-[#fff3b0] md:flex sm:h-[34px] sm:px-2.5">
+            <PixelSword className="h-3 w-3" />
+            <span className="tabular-nums">{kills}</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playHudClickSound(true, 'soft');
+              setIsPaused((v) => !v);
+            }}
+            aria-label={isPaused ? 'Tiếp tục' : 'Tạm dừng'}
+            className={`${
+              isPaused ? 'pixel-btn-gold' : 'pixel-btn-dark'
+            } flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]`}
+          >
+            {isPaused ? (
+              <PixelPlay className="h-3 w-3" color="#251b18" />
+            ) : (
+              <PixelPause className="h-3 w-3" color="#fff9e8" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRestart}
+            aria-label="Chơi lại màn này"
+            className="pixel-btn-dark flex h-[30px] w-[30px] cursor-pointer items-center justify-center sm:h-[34px] sm:w-[34px]"
+          >
+            <PixelRefresh className="h-3.5 w-3.5" color="#fff9e8" />
+          </button>
         </div>
       </header>
 
-      {/* Main Full-Bleed Pixel-Art Battlefield (ZERO foreignObject, ZERO sidebars on landscape!) */}
+      {/* Brief Story / Wave Announcement Strip */}
+      {waveBanner && outcome === 'playing' ? (
+        <div className="pointer-events-none fixed inset-x-0 top-[46px] z-[1050] flex justify-center px-3 sm:top-[52px]">
+          <div className="pixel-panel-dark max-w-[92vw] px-3 py-1 text-center text-[11px] text-[#fff3b0] sm:text-xs">
+            {waveBanner}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main Full-Bleed Pixel-Art Battlefield */}
       <div
         onClick={() => {
           setSelectedSlotIdx(null);
@@ -813,7 +997,7 @@ export function StagePreviewScreen({
       >
         <svg
           viewBox={`0 0 ${TRIO_ARENA_W} ${TRIO_ARENA_H}`}
-          preserveAspectRatio={isLandscape ? 'xMidYMid slice' : 'xMidYMid meet'}
+          preserveAspectRatio="xMidYMid meet"
           shapeRendering="crispEdges"
           className="h-full w-full"
         >
@@ -836,7 +1020,7 @@ export function StagePreviewScreen({
             />
           )}
 
-          {/* 2. Standing Animated Pixel Props (depth-sorted, ground-details already rendered once) */}
+          {/* 2. Standing Animated Pixel Props */}
           {standingProps.map((p, i) => (
             <ModularPropSprite
               key={`prop-${i}`}
@@ -846,7 +1030,7 @@ export function StagePreviewScreen({
             />
           ))}
 
-          {/* 3. High-Contrast Firing Range Ring — ON TOP of terrain & props, BELOW towers/enemies! */}
+          {/* 3. High-Contrast Firing Range Ring */}
           {rangeOverlay ? (
             <g pointerEvents="none">
               <ellipse
@@ -856,7 +1040,6 @@ export function StagePreviewScreen({
                 ry={rangeOverlay.ry}
                 fill={rangeOverlay.theme.fill}
               />
-              {/* Crisp dark ink outer ring for instant legibility over grass, road, AND water */}
               <ellipse
                 cx={rangeOverlay.cx}
                 cy={rangeOverlay.cy}
@@ -868,7 +1051,6 @@ export function StagePreviewScreen({
                 strokeDasharray="14 10"
                 opacity="0.72"
               />
-              {/* Bright inner dashed ring matching tower element */}
               <ellipse
                 cx={rangeOverlay.cx}
                 cy={rangeOverlay.cy}
@@ -879,7 +1061,6 @@ export function StagePreviewScreen({
                 strokeWidth="3.2"
                 strokeDasharray="14 10"
               />
-              {/* Crisp 'Tầm XXX' pixel badge pinned cleanly at top arc (flips to bottom arc if near header) */}
               {(() => {
                 const bx = Math.max(88, Math.min(TRIO_ARENA_W - 88, rangeOverlay.cx));
                 const topY = rangeOverlay.cy - rangeOverlay.ry;
@@ -887,16 +1068,10 @@ export function StagePreviewScreen({
                 const by = topY < 108 ? Math.min(TRIO_ARENA_H - 96, bottomY) : topY;
                 return (
                   <g transform={`translate(${Math.round(bx)}, ${Math.round(by)})`} shapeRendering="crispEdges">
-                    <rect x="-62" y="-11" width="124" height="22" fill={INK} />
-                    <rect x="-60" y="-9" width="120" height="18" fill={rangeOverlay.theme.badgeBg} />
-                    <rect x="-58" y="-7" width="116" height="14" fill="none" stroke={rangeOverlay.theme.ring} strokeWidth="2" />
-                    <text
-                      x="0"
-                      y="4"
-                      textAnchor="middle"
-                      fontSize="11"
-                      fill={rangeOverlay.theme.badgeText}
-                    >
+                    <rect x="-64" y="-11" width="128" height="22" fill={INK} />
+                    <rect x="-62" y="-9" width="124" height="18" fill={rangeOverlay.theme.badgeBg} />
+                    <rect x="-60" y="-7" width="120" height="14" fill="none" stroke={rangeOverlay.theme.ring} strokeWidth="2" />
+                    <text x="0" y="4" textAnchor="middle" fontSize="11" fill={rangeOverlay.theme.badgeText}>
                       {rangeOverlay.label}
                     </text>
                   </g>
@@ -907,9 +1082,14 @@ export function StagePreviewScreen({
 
           {/* 4. Spawn & Goal Markers */}
           <StartMarkerDot x={spawn.x} y={spawn.y} angleDeg={spawnAngleDeg} />
-          <GoalFlagMarker x={base.x} y={base.y} elapsed={simSnap.elapsed} hitFlash={0} />
+          <GoalFlagMarker
+            x={base.x}
+            y={base.y}
+            elapsed={simSnap.elapsed}
+            hitFlash={simSnap.flagHitFlash}
+          />
 
-          {/* 5. Distinct Sandstone Tower Pads + Native SVG <image> 40x48 Towers (NO foreignObject!) */}
+          {/* 5. Distinct Sandstone Tower Pads + Native SVG <image> 40x48 Towers */}
           {layout.towerSlots.map((slot, idx) => {
             const isSelected = selectedSlotIdx === idx;
             const built = towers[idx] ?? null;
@@ -952,13 +1132,11 @@ export function StagePreviewScreen({
                 }}
                 className="cursor-pointer outline-none"
               >
-                {/* Grounded stepped contact shadow under tower pad */}
                 <g shapeRendering="crispEdges">
                   <rect x="-36" y="10" width="72" height="14" fill="rgba(22, 26, 16, 0.32)" />
                   <rect x="-42" y="14" width="84" height="6" fill="rgba(22, 26, 16, 0.24)" />
                 </g>
 
-                {/* Distinct warm carved sandstone & brass-rivet foundation pad */}
                 <image
                   href={PIXEL_TOWER_PAD_URI}
                   x={-padW / 2}
@@ -969,7 +1147,6 @@ export function StagePreviewScreen({
                   style={{ imageRendering: 'pixelated' }}
                 />
 
-                {/* Crisp golden selection corner brackets */}
                 {isSelected ? (
                   <g shapeRendering="crispEdges" transform="translate(0, 4)">
                     <rect x="-44" y="-22" width="12" height="4" fill={INK} />
@@ -991,7 +1168,6 @@ export function StagePreviewScreen({
                   </g>
                 ) : null}
 
-                {/* Empty Slot: Unmistakable bouncing golden '+' build marker */}
                 {!built ? (
                   <g transform={`translate(0, ${-8 + plusBob})`} shapeRendering="crispEdges">
                     <rect x="-12" y="-12" width="24" height="24" fill={INK} />
@@ -1002,7 +1178,6 @@ export function StagePreviewScreen({
                     <rect x="-6" y="-2" width="12" height="4" fill={INK} />
                   </g>
                 ) : (
-                  /* Built Tower: Split upright base + independently rotating 50-frame character */
                   <g>
                     <image
                       href={baseHref}
@@ -1024,7 +1199,6 @@ export function StagePreviewScreen({
                         style={{ imageRendering: 'pixelated' }}
                       />
                     </g>
-                    {/* Compact beveled pixel level stars below footing */}
                     <g transform="translate(0, 22)" shapeRendering="crispEdges">
                       <rect x="-22" y="-7" width="44" height="14" fill={INK} />
                       <rect x="-20" y="-5" width="40" height="10" fill="#362924" />
@@ -1043,22 +1217,27 @@ export function StagePreviewScreen({
                   </g>
                 )}
 
-                {/* Generous touch target area */}
                 <rect x="-44" y="-56" width="88" height="86" fill="transparent" />
               </g>
             );
           })}
 
-          {/* 6. 50-Frame Animated Medieval Pixel Enemies (15 walk frames + 5 die frames) */}
-          {simSnap.slimes.map((sl) => {
-            const p = samplePolylineAt(roadMetrics, sl.progress);
-            const hpPct = Math.max(0, Math.min(1, sl.hp / sl.maxHp));
-            const frames = PIXEL_ENEMY_ANIMS[sl.enemyKey].walk;
-            const frameIdx = resolveEnemyAnimFrame('walk', simSnap.elapsed + sl.id * 0.13, 12);
-            const size = sl.enemyKey === 'violet' ? 50 : sl.enemyKey === 'teal' ? 44 : 38;
+          {/* 6. 50-Frame Animated Pixel Enemies (idle 15 / walk 15 / attack 15 / die 5) */}
+          {simSnap.enemies.map((en) => {
+            const p = samplePolylineAt(roadMetrics, en.progress);
+            const hpPct = Math.max(0, Math.min(1, en.hp / en.maxHp));
+            const animKey = isPaused ? 'idle' : en.state === 'attack' ? 'attack' : 'walk';
+            const frames = PIXEL_ENEMY_ANIMS[en.enemyKey][animKey];
+            const frameIdx = resolveEnemyAnimFrame(
+              animKey,
+              animKey === 'attack' ? en.attackAge / 0.52 : simSnap.elapsed + en.id * 0.13,
+              animKey === 'idle' ? 8 : 12,
+            );
+            const baseSize = en.enemyKey === 'violet' ? 50 : en.enemyKey === 'teal' ? 44 : 38;
+            const size = en.isBoss ? Math.round(baseSize * 1.38) : baseSize;
             return (
-              <g key={sl.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
-                <rect x="-13" y="2" width="26" height="6" fill="rgba(22, 26, 16, 0.34)" />
+              <g key={en.id} transform={`translate(${Math.round(p.x)}, ${Math.round(p.y)})`} pointerEvents="none">
+                <rect x={en.isBoss ? -18 : -13} y="2" width={en.isBoss ? 36 : 26} height="6" fill="rgba(22, 18, 14, 0.34)" />
                 <image
                   href={frames[frameIdx]}
                   x={-size / 2}
@@ -1067,25 +1246,35 @@ export function StagePreviewScreen({
                   height={size}
                   style={{
                     imageRendering: 'pixelated',
-                    filter: sl.hitFlash > 0.25 ? 'brightness(2.2)' : undefined,
+                    filter: en.hitFlash > 0.25 ? 'brightness(2.2)' : undefined,
                   }}
                 />
-                <rect x="-16" y={-size - 3} width="32" height="6" fill={INK} />
+                {en.isBoss ? (
+                  <g transform={`translate(0, ${-size - 12})`} shapeRendering="crispEdges">
+                    <rect x="-8" y="2" width="16" height="6" fill="#251b18" />
+                    <rect x="-6" y="0" width="4" height="4" fill="#f5cc58" />
+                    <rect x="-2" y="-2" width="4" height="6" fill="#fff3b0" />
+                    <rect x="2" y="0" width="4" height="4" fill="#f5cc58" />
+                    <rect x="-6" y="4" width="12" height="2" fill="#b87b16" />
+                  </g>
+                ) : null}
+                <rect x={en.isBoss ? -22 : -16} y={-size - 3} width={en.isBoss ? 44 : 32} height="6" fill={INK} />
                 <rect
-                  x="-14"
+                  x={en.isBoss ? -20 : -14}
                   y={-size - 1}
-                  width={Math.max(1, Math.round(28 * hpPct))}
+                  width={Math.max(1, Math.round((en.isBoss ? 40 : 28) * hpPct))}
                   height="2"
-                  fill={hpPct > 0.45 ? '#70c466' : '#d9534f'}
+                  fill={en.isBoss ? '#f5cc58' : hpPct > 0.45 ? '#70c466' : '#d9534f'}
                 />
               </g>
             );
           })}
 
-          {simSnap.dyingSlimes.map((d) => {
+          {simSnap.dyingEnemies.map((d) => {
             const frames = PIXEL_ENEMY_ANIMS[d.enemyKey].die;
             const frameIdx = resolveEnemyAnimFrame('die', d.age / d.duration);
-            const size = d.enemyKey === 'violet' ? 50 : d.enemyKey === 'teal' ? 44 : 38;
+            const baseSize = d.enemyKey === 'violet' ? 50 : d.enemyKey === 'teal' ? 44 : 38;
+            const size = d.isBoss ? Math.round(baseSize * 1.38) : baseSize;
             return (
               <g
                 key={`die-${d.id}`}
@@ -1120,9 +1309,10 @@ export function StagePreviewScreen({
               </g>
             ) : pr.kind === 'cannon' ? (
               <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
-                <rect x="-7" y="-7" width="14" height="14" fill={INK} />
-                <rect x="-5" y="-5" width="10" height="10" fill="#464e59" />
-                <rect x="-3" y="-3" width="4" height="4" fill="#9aa6b5" />
+                <rect x="-8" y="-8" width="16" height="16" fill={INK} />
+                <rect x="-6" y="-6" width="12" height="12" fill="#3a404a" />
+                <rect x="-4" y="-4" width="4" height="4" fill="#9aa6b5" />
+                <rect x="2" y="-9" width="4" height="4" fill="#ffdf6b" />
               </g>
             ) : (
               <g key={pr.id} transform={`translate(${Math.round(pr.x)}, ${Math.round(pr.y)})`} pointerEvents="none">
@@ -1133,17 +1323,27 @@ export function StagePreviewScreen({
             ),
           )}
 
-          {/* 8. Blocky Pixel Explosions, Magic Bursts & Sparks */}
+          {/* 8. Blocky Pixel Explosions (Cannon AoE Splash Ring + Fire), Magic Bursts & Sparks */}
           {simSnap.blasts.map((b) => {
             const t = Math.min(1, b.age / b.duration);
-            const s = Math.max(4, Math.round(b.radius * (0.35 + t * 0.72)));
+            const s = Math.max(4, Math.round(b.radius * (0.45 + t * 0.6)));
             const opacity = Math.max(0, 1 - t);
             if (b.kind === 'explosion') {
               return (
                 <g key={b.id} transform={`translate(${Math.round(b.x)}, ${Math.round(b.y)})`} opacity={opacity} pointerEvents="none">
-                  <rect x={-s} y={-s * 0.6} width={s * 2} height={s * 1.2} fill="#f2782e" />
-                  <rect x={-s * 0.6} y={-s} width={s * 1.2} height={s * 2} fill="#ffdf6b" />
-                  <rect x={-s * 0.3} y={-s * 0.3} width={s * 0.6} height={s * 0.6} fill="#fff9e6" />
+                  {/* Clear AoE splash shockwave ring showing exact damage radius */}
+                  <ellipse
+                    cx="0"
+                    cy="0"
+                    rx={Math.round(b.radius * (0.65 + t * 0.4))}
+                    ry={Math.round(b.radius * 0.72 * (0.65 + t * 0.4))}
+                    fill="rgba(242, 120, 46, 0.24)"
+                    stroke="#ffdf6b"
+                    strokeWidth="4"
+                  />
+                  <rect x={-s * 0.75} y={-s * 0.45} width={s * 1.5} height={s * 0.9} fill="#f2782e" />
+                  <rect x={-s * 0.45} y={-s * 0.75} width={s * 0.9} height={s * 1.5} fill="#ffdf6b" />
+                  <rect x={-s * 0.22} y={-s * 0.22} width={s * 0.44} height={s * 0.44} fill="#fff9e6" />
                 </g>
               );
             }
@@ -1169,7 +1369,63 @@ export function StagePreviewScreen({
             );
           })}
 
-          {/* 9. Crisp Pixel Damage Numbers */}
+          {/* 9. Clickable Animated Pixel Wave Call Button at Spawn Point */}
+          {canCallNextWave ? (
+            <g
+              transform={`translate(${callBtnX}, ${callBtnY})`}
+              data-wave-call={nextWaveNumber}
+              role="button"
+              tabIndex={0}
+              aria-label={`Gọi đợt ${nextWaveNumber}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCallNextWave();
+              }}
+              className="cursor-pointer outline-none"
+              shapeRendering="crispEdges"
+            >
+              {/* Pulsing outer alert frame */}
+              <rect
+                x={-22 - Math.round(wavePulse * 6)}
+                y={-22 - Math.round(wavePulse * 6)}
+                width={44 + Math.round(wavePulse * 12)}
+                height={44 + Math.round(wavePulse * 12)}
+                fill="none"
+                stroke="#ffdf6b"
+                strokeWidth="3"
+                opacity={(0.85 - wavePulse * 0.55).toFixed(2)}
+              />
+              {/* Beveled pixel crimson war-badge button */}
+              <rect x="-20" y="-20" width="40" height="40" fill={INK} />
+              <rect x="-17" y="-17" width="34" height="34" fill="#c93b34" />
+              <rect x="-17" y="-17" width="34" height="4" fill="#f07268" />
+              <rect x="-17" y="13" width="34" height="4" fill="#7d1f1b" />
+              {/* Pixel skull / horn icon */}
+              <rect x="-7" y="-9" width="14" height="10" fill="#fff3d6" />
+              <rect x="-5" y="-6" width="3" height="3" fill={INK} />
+              <rect x="2" y="-6" width="3" height="3" fill={INK} />
+              <rect x="-4" y="1" width="8" height="4" fill="#fff3d6" />
+              <rect x="-1" y="2" width="2" height="3" fill={INK} />
+              {/* Wave label pill underneath */}
+              <rect x="-32" y="20" width="64" height="16" fill={INK} />
+              <rect x="-30" y="22" width="60" height="12" fill="#eab242" />
+              <text x="0" y="31" textAnchor="middle" fontSize="10" fill={INK}>
+                Đợt {nextWaveNumber}
+              </text>
+              {earlyBonus > 0 ? (
+                <g transform="translate(0, -30)">
+                  <rect x="-22" y="-7" width="44" height="13" fill={INK} />
+                  <rect x="-20" y="-5" width="40" height="9" fill="#376b36" />
+                  <text x="0" y="2.5" textAnchor="middle" fontSize="9" fill="#f4ffd6">
+                    +{earlyBonus}v
+                  </text>
+                </g>
+              ) : null}
+              <rect x="-34" y="-34" width="68" height="72" fill="transparent" />
+            </g>
+          ) : null}
+
+          {/* 10. Crisp Pixel Damage & Gold Popups */}
           {simSnap.pops.map((pop) => {
             const t = Math.min(1, pop.age / pop.duration);
             return (
@@ -1193,14 +1449,14 @@ export function StagePreviewScreen({
         </svg>
       </div>
 
-      {/* Detailed, Clear Medieval Pixel Bottom Dock */}
+      {/* Bottom Tower Build / Upgrade Dock */}
       <footer
         className="pointer-events-none absolute inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         {selectedSlotIdx !== null && !selectedTower ? (
           <div className="pixel-panel pointer-events-auto flex max-w-[97vw] items-center gap-1.5 px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2">
-            <span className="pixel-chip hidden bg-[#d9cbb0] px-2 py-0.5 text-[11px] text-[#251b18] md:inline-block">
+            <span className="pixel-chip hidden bg-[#d9cbb0] px-2 py-0.5 text-[11px] text-[#251b18] lg:inline-block">
               Phổ biến
             </span>
 
@@ -1240,6 +1496,13 @@ export function StagePreviewScreen({
                         <PixelTarget className="h-2.5 w-2.5" />
                         {stats1.range}
                       </span>
+                      {def.id === 'cannon' ? (
+                        <span className="text-[#8c4b18]">Nổ lan</span>
+                      ) : def.id === 'archer' ? (
+                        <span className="text-[#376b36]">Xa</span>
+                      ) : (
+                        <span className="text-[#1e5b8a]">Vừa</span>
+                      )}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-[#8a5b10]">
                       <PixelCoin className="h-3 w-3" />
@@ -1286,7 +1549,7 @@ export function StagePreviewScreen({
                       {def.name} · Cấp {selectedTower.level}/3
                     </span>
                     <span className="pixel-chip hidden bg-[#d9cbb0] px-1.5 py-[1px] text-[10px] text-[#251b18] sm:inline-block">
-                      Phổ biến
+                      {stats.maxTargets} mục tiêu
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2 whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
@@ -1302,6 +1565,11 @@ export function StagePreviewScreen({
                       <PixelBolt className="h-3 w-2.5" color="#c9841c" />
                       {stats.fireRate}/s
                     </span>
+                    {selectedTower.typeId === 'cannon' && stats.splashRadius ? (
+                      <span className="hidden text-[#8c4b18] sm:inline">
+                        Nổ {stats.splashRadius}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
 
@@ -1344,13 +1612,122 @@ export function StagePreviewScreen({
         ) : (
           <div className="pixel-panel-dark pointer-events-auto max-w-[94vw] px-3.5 py-1 text-xs text-[#fff9e8] sm:px-4 sm:py-1.5 sm:text-sm">
             <span className="block truncate text-center">
-              {builtCount > 0
-                ? `Đã dựng ${builtCount}/${layout.towerSlots.length} tháp · Chạm vào tháp để xem tầm đánh`
-                : `Chạm vào ô (+) màu vàng để dựng tháp Phổ biến`}
+              {currentWave === 0
+                ? builtCount === 0
+                  ? 'Chạm ô (+) dựng tháp rồi nhấn nút Đợt 1 ở đầu đường'
+                  : 'Nhấn nút Đợt 1 ở đầu đường để gọi quái'
+                : canCallNextWave
+                  ? `Nhấn Đợt ${nextWaveNumber} ở đầu đường để gọi sớm (+${earlyBonus} vàng)`
+                  : `Đợt cuối ${totalWaves}/${totalWaves} · Giữ vững lá cờ!`}
             </span>
           </div>
         )}
       </footer>
+
+      {/* Victory / Defeat Medieval Pixel Modal */}
+      {outcome !== 'playing' ? (
+        <div
+          className="fixed inset-0 z-[1300] flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(22, 16, 14, 0.72)' }}
+        >
+          <div className="pixel-panel flex w-[min(92vw,420px)] flex-col items-center gap-3 px-5 py-5 text-center sm:px-7 sm:py-6">
+            {outcome === 'victory' ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <PixelCrown className="h-5 w-6" color="#f5cc58" />
+                  <h2 className="pixel-text-shadow-light text-2xl text-[#251b18] sm:text-3xl">
+                    CHIẾN THẮNG!
+                  </h2>
+                  <PixelCrown className="h-5 w-6" color="#f5cc58" />
+                </div>
+
+                {/* 3 Earned Pixel Stars */}
+                <div className="flex items-center justify-center gap-2 py-1" aria-label={`Đạt ${earnedStars} sao`}>
+                  {[1, 2, 3].map((idx) => (
+                    <PixelStar
+                      key={idx}
+                      filled={idx <= earnedStars}
+                      className="h-8 w-8 sm:h-9 sm:w-9"
+                    />
+                  ))}
+                </div>
+
+                <p className="text-xs leading-relaxed text-[#59463f] sm:text-sm">
+                  {wavePlan.victoryEpilogue}
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-2xl text-[#a83630] sm:text-3xl">THẤT BẠI</h2>
+                <p className="text-xs leading-relaxed text-[#59463f] sm:text-sm">
+                  Lá cờ {wavePlan.chapterName} đã bị chọc thủng. Hãy nâng cấp thêm tháp và thử lại!
+                </p>
+              </>
+            )}
+
+            {/* Compact Stats Grid */}
+            <div className="pixel-inset grid w-full grid-cols-4 gap-1.5 px-2.5 py-2 text-center">
+              <div>
+                <div className="text-[10px] text-[#786157]">Máu cờ</div>
+                <div className="text-xs text-[#251b18] tabular-nums sm:text-sm">
+                  {hp}/{wavePlan.maxHp}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#786157]">Vàng</div>
+                <div className="text-xs text-[#9e6718] tabular-nums sm:text-sm">{gold}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#786157]">Quái hạ</div>
+                <div className="text-xs text-[#251b18] tabular-nums sm:text-sm">{kills}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#786157]">Đợt</div>
+                <div className="text-xs text-[#251b18] tabular-nums sm:text-sm">
+                  {currentWave}/{totalWaves}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex w-full items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRestart}
+                className="pixel-btn inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 text-xs sm:text-sm"
+              >
+                <PixelRefresh className="h-3.5 w-3.5" color="#251b18" />
+                <span className="whitespace-nowrap">Chơi lại</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playHudClickSound(true, 'soft');
+                  onBackToMap();
+                }}
+                className="pixel-btn-dark inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 text-xs sm:text-sm"
+              >
+                <PixelArrowLeft className="h-3 w-3.5" color="#fff9e8" />
+                <span className="whitespace-nowrap">Bản đồ</span>
+              </button>
+
+              {outcome === 'victory' && stage < TOTAL_STAGES ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playHudClickSound(true, 'shield');
+                    onChangeStage(stage + 1);
+                  }}
+                  className="pixel-btn-green inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 text-xs sm:text-sm"
+                >
+                  <PixelPlay className="h-3 w-3" color="#fff9e8" />
+                  <span className="whitespace-nowrap">Màn tiếp</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

@@ -99,11 +99,12 @@ export const TOWER_RARITIES: Record<TowerRarityId, TowerRarityDef> = {
 export interface TowerLevelStats {
   level: 1 | 2 | 3;
   damage: number;
-  range: number; // arena coordinates (1200x560)
+  range: number; // arena coordinates (1000x560)
   fireRate: number; // shots per second
   upgradeCost: number | null; // null at max level (3)
-  arrowsPerShot?: 1 | 2 | 3; // archer multi-arrow volley count
-  splashRadius?: number; // cannon explosion radius
+  maxTargets: 1 | 2 | 3; // distinct targets hit per volley (1 enemy = 1 shot even at Lv 3)
+  arrowsPerShot?: 1 | 2 | 3; // legacy alias matching maxTargets for archer
+  splashRadius?: number; // cannon AoE explosion radius
 }
 
 export interface TowerDef {
@@ -132,43 +133,43 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
   archer: {
     id: 'archer',
     name: 'Tháp Cung',
-    role: 'Bắn 1→3 mũi tên',
+    role: 'Tầm xa · Bắn nhanh',
     buildCost: 70,
     accentColor: '#c94c38',
     rangeFill: 'rgba(239, 108, 72, 0.14)',
     rangeStroke: 'rgba(217, 79, 52, 0.78)',
     levels: [
-      { level: 1, damage: 16, range: 175, fireRate: 1.45, arrowsPerShot: 1, upgradeCost: 90 },
-      { level: 2, damage: 24, range: 192, fireRate: 1.65, arrowsPerShot: 2, upgradeCost: 130 },
-      { level: 3, damage: 34, range: 210, fireRate: 1.85, arrowsPerShot: 3, upgradeCost: null },
+      { level: 1, damage: 16, range: 212, fireRate: 1.55, maxTargets: 1, arrowsPerShot: 1, upgradeCost: 85 },
+      { level: 2, damage: 23, range: 236, fireRate: 1.75, maxTargets: 2, arrowsPerShot: 2, upgradeCost: 120 },
+      { level: 3, damage: 32, range: 260, fireRate: 1.95, maxTargets: 3, arrowsPerShot: 3, upgradeCost: null },
     ],
   },
   cannon: {
     id: 'cannon',
     name: 'Tháp Pháo',
-    role: 'Pháo · Sát thương lan',
+    role: 'Tầm ngắn · Bom nổ lan',
     buildCost: 110,
     accentColor: '#c98a2e',
     rangeFill: 'rgba(245, 179, 66, 0.15)',
     rangeStroke: 'rgba(217, 140, 32, 0.80)',
     levels: [
-      { level: 1, damage: 38, range: 152, fireRate: 0.68, splashRadius: 52, upgradeCost: 120 },
-      { level: 2, damage: 64, range: 168, fireRate: 0.78, splashRadius: 64, upgradeCost: 170 },
-      { level: 3, damage: 98, range: 184, fireRate: 0.9, splashRadius: 78, upgradeCost: null },
+      { level: 1, damage: 48, range: 144, fireRate: 0.62, maxTargets: 1, splashRadius: 60, upgradeCost: 115 },
+      { level: 2, damage: 78, range: 158, fireRate: 0.72, maxTargets: 2, splashRadius: 74, upgradeCost: 160 },
+      { level: 3, damage: 118, range: 172, fireRate: 0.84, maxTargets: 3, splashRadius: 90, upgradeCost: null },
     ],
   },
   mage: {
     id: 'mage',
     name: 'Tháp Phép',
-    role: 'Phép · Xuyên giáp',
-    buildCost: 100,
+    role: 'Tầm vừa · Phép cân bằng',
+    buildCost: 95,
     accentColor: '#5c6bc0',
     rangeFill: 'rgba(105, 128, 255, 0.16)',
     rangeStroke: 'rgba(84, 105, 224, 0.82)',
     levels: [
-      { level: 1, damage: 30, range: 165, fireRate: 1.0, upgradeCost: 110 },
-      { level: 2, damage: 52, range: 182, fireRate: 1.15, upgradeCost: 155 },
-      { level: 3, damage: 82, range: 200, fireRate: 1.32, upgradeCost: null },
+      { level: 1, damage: 30, range: 176, fireRate: 1.0, maxTargets: 1, upgradeCost: 105 },
+      { level: 2, damage: 50, range: 196, fireRate: 1.15, maxTargets: 2, upgradeCost: 145 },
+      { level: 3, damage: 76, range: 216, fireRate: 1.32, maxTargets: 3, upgradeCost: null },
     ],
   },
 };
@@ -196,6 +197,7 @@ export function getTowerStatsAtLevel(
     range: Math.round(base.range + r.rangeBonus),
     fireRate: Number((base.fireRate * r.rateMult).toFixed(2)),
     upgradeCost: base.upgradeCost !== null ? Math.round(base.upgradeCost * r.costMult) : null,
+    maxTargets: base.maxTargets,
     arrowsPerShot: base.arrowsPerShot,
     splashRadius: base.splashRadius,
   };
