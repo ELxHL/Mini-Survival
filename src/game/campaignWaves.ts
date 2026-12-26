@@ -664,3 +664,30 @@ export function clearCampaignProgress(): void {
   }
 }
 
+/**
+ * Sequential campaign unlock progression:
+ * - Stage 1 is always unlocked.
+ * - Beating stage N (stars[N] >= 1) unlocks stage N + 1 (capped at 50).
+ * - Players cannot jump ahead to locked stages.
+ */
+export function getHighestUnlockedStage(stars: Record<number, number>): number {
+  let highest = 1;
+  for (let s = 1; s < 50; s++) {
+    if ((stars[s] ?? 0) >= 1) {
+      highest = s + 1;
+    } else {
+      break;
+    }
+  }
+  return Math.max(1, Math.min(50, highest));
+}
+
+export function isStageUnlocked(stage: number, stars: Record<number, number>): boolean {
+  if (stage < 1 || stage > 50) return false;
+  return stage <= getHighestUnlockedStage(stars);
+}
+
+/** Returns the current progression frontier stage to launch directly from the Lobby Start button */
+export function getNextPlayableStage(stars: Record<number, number>): number {
+  return getHighestUnlockedStage(stars);
+}

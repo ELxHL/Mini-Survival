@@ -225,7 +225,7 @@ export function warmupStageBitmaps64(
     if (!spec) continue;
     for (let f = 0; f < spec.frames.length; f++) getPropBitmap64(pid, f);
   }
-  for (const tid of ['archer', 'cannon', 'mage'] as const) {
+  for (const tid of ['archer', 'cannon', 'mage', 'crossbow', 'mortar', 'frost'] as const) {
     for (let b = 0; b < 4; b++) getTowerBaseBitmap64(tid, b);
     for (let f = 0; f < 15; f++) {
       getTowerCharBitmap64(tid, 'idle', f);

@@ -1,4 +1,8 @@
 import {
+  ALL_TOWER_IDS,
+  DEFAULT_EQUIPPED_SQUAD,
+  MAX_SQUAD_SIZE,
+  MIN_SQUAD_SIZE,
   RARITY_ORDER,
   TOWER_DEFS,
   type TowerLevelStats,
@@ -8,13 +12,14 @@ import {
 
 /**
  * Persistent Lobby Meta-Progression Store (`localStorage` key `td_pixel_meta_v1`):
+ * - Equipped battle squad (`equippedSquad`, min 1, max 5 towers out of 6)
  * - Upgrade levels per tower & starting gold economy
  * - Drawn tower rarity cards (gacha `Rút thẻ`) & equipped rarity per tower
  * - Audio & gameplay settings (`soundEnabled`, `defaultSpeed`, `showHints`)
  */
 export const PLAYER_META_STORAGE_KEY = 'td_pixel_meta_v1';
 
-export type MetaUpgradeBranch = 'archer' | 'cannon' | 'mage' | 'economy';
+export type MetaUpgradeBranch = TowerTypeId | 'economy';
 
 export interface PlayerSettings {
   soundEnabled: boolean;
@@ -27,6 +32,7 @@ export interface PlayerMetaState {
   upgradeLevels: Record<MetaUpgradeBranch, number>;
   unlockedRarities: Record<TowerTypeId, TowerRarityId[]>;
   equippedRarity: Record<TowerTypeId, TowerRarityId>;
+  equippedSquad: TowerTypeId[];
   cardCopies: Record<string, number>;
   totalDraws: number;
   settings: PlayerSettings;
@@ -70,6 +76,30 @@ export const META_UPGRADE_DEFS: Record<MetaUpgradeBranch, MetaUpgradeBranchDef> 
     baseCost: 75,
     costStep: 55,
   },
+  crossbow: {
+    id: 'crossbow',
+    name: 'Dây Cáp Tháp Nỏ',
+    effectText: '+8% sát thương & +4 tầm bắn mỗi cấp',
+    perLevelLabel: '+8% ST · +4 Tầm',
+    baseCost: 80,
+    costStep: 58,
+  },
+  mortar: {
+    id: 'mortar',
+    name: 'Đạn Lửa Tháp Cối',
+    effectText: '+8% sát thương & +6 bán kính nổ mỗi cấp',
+    perLevelLabel: '+8% ST · +6 Nổ',
+    baseCost: 85,
+    costStep: 62,
+  },
+  frost: {
+    id: 'frost',
+    name: 'Tinh Thể Tháp Băng',
+    effectText: '+8% sát thương & +5% tốc đánh mỗi cấp',
+    perLevelLabel: '+8% ST · +5% Tốc',
+    baseCost: 80,
+    costStep: 58,
+  },
   economy: {
     id: 'economy',
     name: 'Ngân Khố Khởi Đầu',
@@ -87,22 +117,35 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       archer: 0,
       cannon: 0,
       mage: 0,
+      crossbow: 0,
+      mortar: 0,
+      frost: 0,
       economy: 0,
     },
     unlockedRarities: {
       archer: ['common'],
       cannon: ['common'],
       mage: ['common'],
+      crossbow: ['common'],
+      mortar: ['common'],
+      frost: ['common'],
     },
     equippedRarity: {
       archer: 'common',
       cannon: 'common',
       mage: 'common',
+      crossbow: 'common',
+      mortar: 'common',
+      frost: 'common',
     },
+    equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
     cardCopies: {
       'archer:common': 1,
       'cannon:common': 1,
       'mage:common': 1,
+      'crossbow:common': 1,
+      'mortar:common': 1,
+      'frost:common': 1,
     },
     totalDraws: 0,
     settings: {
@@ -125,6 +168,25 @@ function sanitizeRarityList(raw: unknown): TowerRarityId[] {
   return RARITY_ORDER.filter((r) => set.has(r));
 }
 
+function sanitizeSquadList(raw: unknown): TowerTypeId[] {
+  const seen = new Set<TowerTypeId>();
+  const out: TowerTypeId[] = [];
+  if (Array.isArray(raw)) {
+    for (const id of raw) {
+      if (
+        typeof id === 'string' &&
+        (ALL_TOWER_IDS as readonly string[]).includes(id) &&
+        !seen.has(id as TowerTypeId)
+      ) {
+        seen.add(id as TowerTypeId);
+        out.push(id as TowerTypeId);
+        if (out.length >= MAX_SQUAD_SIZE) break;
+      }
+    }
+  }
+  return out.length >= MIN_SQUAD_SIZE ? out : [...DEFAULT_EQUIPPED_SQUAD];
+}
+
 function clampUpgrade(val: unknown): number {
   const n = typeof val === 'number' && Number.isFinite(val) ? Math.floor(val) : 0;
   return Math.max(0, Math.min(MAX_META_UPGRADE_LEVEL, n));
@@ -137,36 +199,34 @@ export function loadPlayerMeta(): PlayerMetaState {
     const raw = window.localStorage.getItem(PLAYER_META_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PlayerMetaState>;
-    const unlockedArcher = sanitizeRarityList(parsed.unlockedRarities?.archer);
-    const unlockedCannon = sanitizeRarityList(parsed.unlockedRarities?.cannon);
-    const unlockedMage = sanitizeRarityList(parsed.unlockedRarities?.mage);
 
-    const pickEquipped = (val: unknown, list: TowerRarityId[]): TowerRarityId =>
-      typeof val === 'string' && list.includes(val as TowerRarityId)
-        ? (val as TowerRarityId)
-        : 'common';
+    const unlockedRarities = {} as Record<TowerTypeId, TowerRarityId[]>;
+    const equippedRarity = {} as Record<TowerTypeId, TowerRarityId>;
+    const upgradeLevels = { economy: clampUpgrade(parsed.upgradeLevels?.economy) } as Record<
+      MetaUpgradeBranch,
+      number
+    >;
+
+    for (const tid of ALL_TOWER_IDS) {
+      const list = sanitizeRarityList(parsed.unlockedRarities?.[tid]);
+      unlockedRarities[tid] = list;
+      const eq = parsed.equippedRarity?.[tid];
+      equippedRarity[tid] =
+        typeof eq === 'string' && list.includes(eq as TowerRarityId)
+          ? (eq as TowerRarityId)
+          : 'common';
+      upgradeLevels[tid] = clampUpgrade(parsed.upgradeLevels?.[tid]);
+    }
 
     return {
       gems:
         typeof parsed.gems === 'number' && Number.isFinite(parsed.gems)
           ? Math.max(0, Math.floor(parsed.gems))
           : fallback.gems,
-      upgradeLevels: {
-        archer: clampUpgrade(parsed.upgradeLevels?.archer),
-        cannon: clampUpgrade(parsed.upgradeLevels?.cannon),
-        mage: clampUpgrade(parsed.upgradeLevels?.mage),
-        economy: clampUpgrade(parsed.upgradeLevels?.economy),
-      },
-      unlockedRarities: {
-        archer: unlockedArcher,
-        cannon: unlockedCannon,
-        mage: unlockedMage,
-      },
-      equippedRarity: {
-        archer: pickEquipped(parsed.equippedRarity?.archer, unlockedArcher),
-        cannon: pickEquipped(parsed.equippedRarity?.cannon, unlockedCannon),
-        mage: pickEquipped(parsed.equippedRarity?.mage, unlockedMage),
-      },
+      upgradeLevels,
+      unlockedRarities,
+      equippedRarity,
+      equippedSquad: sanitizeSquadList(parsed.equippedSquad),
       cardCopies:
         parsed.cardCopies && typeof parsed.cardCopies === 'object'
           ? { ...fallback.cardCopies, ...parsed.cardCopies }
@@ -227,6 +287,41 @@ export function upgradeMetaBranch(
   return { ok: true, meta: next };
 }
 
+/**
+ * Equips or unequips a tower in the battle squad while strictly enforcing:
+ * - Minimum 1 tower equipped
+ * - Maximum 5 towers equipped
+ */
+export function toggleSquadTower(
+  meta: PlayerMetaState,
+  towerId: TowerTypeId,
+): { ok: boolean; reason?: 'min' | 'max'; meta: PlayerMetaState } {
+  const curr = sanitizeSquadList(meta.equippedSquad);
+  const exists = curr.includes(towerId);
+  if (exists) {
+    if (curr.length <= MIN_SQUAD_SIZE) {
+      return { ok: false, reason: 'min', meta };
+    }
+    return {
+      ok: true,
+      meta: {
+        ...meta,
+        equippedSquad: curr.filter((id) => id !== towerId),
+      },
+    };
+  }
+  if (curr.length >= MAX_SQUAD_SIZE) {
+    return { ok: false, reason: 'max', meta };
+  }
+  return {
+    ok: true,
+    meta: {
+      ...meta,
+      equippedSquad: [...curr, towerId],
+    },
+  };
+}
+
 export interface DrawnCardResult {
   towerId: TowerTypeId;
   towerName: string;
@@ -257,8 +352,6 @@ function rollRarity(roll: number, guaranteeUncommonPlus: boolean): TowerRarityId
   return 'legendary';
 }
 
-const TOWER_IDS: readonly TowerTypeId[] = ['archer', 'cannon', 'mage'];
-
 export function drawTowerCards(
   meta: PlayerMetaState,
   count: 1 | 3,
@@ -270,17 +363,16 @@ export function drawTowerCards(
   }
 
   let gemsRemaining = meta.gems - cost;
-  const nextUnlocked: Record<TowerTypeId, TowerRarityId[]> = {
-    archer: [...meta.unlockedRarities.archer],
-    cannon: [...meta.unlockedRarities.cannon],
-    mage: [...meta.unlockedRarities.mage],
-  };
+  const nextUnlocked = {} as Record<TowerTypeId, TowerRarityId[]>;
+  for (const tid of ALL_TOWER_IDS) {
+    nextUnlocked[tid] = [...(meta.unlockedRarities[tid] ?? ['common'])];
+  }
   const nextEquipped: Record<TowerTypeId, TowerRarityId> = { ...meta.equippedRarity };
   const nextCopies: Record<string, number> = { ...meta.cardCopies };
   const drawn: DrawnCardResult[] = [];
 
   for (let i = 0; i < count; i++) {
-    const towerId = TOWER_IDS[Math.floor(rng() * TOWER_IDS.length) % TOWER_IDS.length];
+    const towerId = ALL_TOWER_IDS[Math.floor(rng() * ALL_TOWER_IDS.length) % ALL_TOWER_IDS.length];
     const guarantee = count === 3 && i === count - 1;
     const rarity = rollRarity(rng(), guarantee);
     const list = nextUnlocked[towerId];
@@ -288,8 +380,7 @@ export function drawTowerCards(
     if (isNewUnlock) {
       list.push(rarity);
       nextUnlocked[towerId] = RARITY_ORDER.filter((r) => list.includes(r));
-      // Auto-equip newly unlocked higher tier card for immediate reward feel
-      if (RARITY_ORDER.indexOf(rarity) > RARITY_ORDER.indexOf(nextEquipped[towerId])) {
+      if (RARITY_ORDER.indexOf(rarity) > RARITY_ORDER.indexOf(nextEquipped[towerId] ?? 'common')) {
         nextEquipped[towerId] = rarity;
       }
     }
@@ -325,7 +416,7 @@ export function equipTowerRarity(
   towerId: TowerTypeId,
   rarity: TowerRarityId,
 ): PlayerMetaState {
-  if (!meta.unlockedRarities[towerId].includes(rarity)) return meta;
+  if (!(meta.unlockedRarities[towerId] ?? ['common']).includes(rarity)) return meta;
   return {
     ...meta,
     equippedRarity: {
@@ -360,14 +451,19 @@ export function applyMetaToTowerStats(
   return {
     ...stats,
     damage: Math.round(stats.damage * dmgMult),
-    range: typeId === 'archer' ? stats.range + lv * 5 : stats.range,
+    range:
+      typeId === 'archer'
+        ? stats.range + lv * 5
+        : typeId === 'crossbow'
+          ? stats.range + lv * 4
+          : stats.range,
     fireRate:
-      typeId === 'mage'
+      typeId === 'mage' || typeId === 'frost'
         ? Number((stats.fireRate * (1 + lv * 0.05)).toFixed(2))
         : stats.fireRate,
     splashRadius:
-      typeId === 'cannon' && stats.splashRadius !== undefined
-        ? stats.splashRadius + lv * 5
+      (typeId === 'cannon' || typeId === 'mortar') && stats.splashRadius !== undefined
+        ? stats.splashRadius + lv * (typeId === 'mortar' ? 6 : 5)
         : stats.splashRadius,
   };
 }
@@ -387,3 +483,4 @@ export function computeStageGemReward(
   const firstBonus = isFirstClear ? 45 : 0;
   return base + starBonus + firstBonus;
 }
+

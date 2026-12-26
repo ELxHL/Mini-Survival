@@ -895,14 +895,684 @@ function buildMageCharAnims(): Record<SpriteAnimState, string[][]> {
   return { idle, walk, attack, die };
 }
 
-// ---------------- BUILD ALL SPECS & DATA URIs ----------------
+// ---------------- 4. CROSSBOW ARBALEST TOWER (4 banner frames + 50 char frames) ----------------
+const CROSSBOW_PALETTE: Record<string, string> = {
+  k: '#251b18',
+  H: '#ebe8de',
+  S: '#c7c3b8',
+  s: '#949088',
+  z: '#615d58',
+  v: '#3e3b38',
+  L: '#d9aa73',
+  W: '#ab7641',
+  w: '#784c27',
+  u: '#4a2e17',
+  I: '#cfd9e6',
+  i: '#7b8b9e',
+  M: '#4e5c6e',
+  m: '#313a47',
+  G: '#6de89c',
+  g: '#2d9c5e',
+  d: '#1b633c',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#1f1614',
+  Y: '#ffea8a',
+  y: '#d99e2e',
+  b: '#efe4c8',
+  q: '#a6ff9e',
+  h: '#f7fff7',
+};
+
+function buildCrossbowBase(flagPhase: 0 | 1 | 2 | 3): string[] {
+  const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+
+  // Heavy iron-cornered stone plinth (y=36..44, footing row 45)
+  g.rect(8, 36, 24, 9, 's');
+  g.rect(8, 36, 24, 2, 'S');
+  g.rect(8, 36, 16, 1, 'H');
+  g.rect(8, 43, 24, 2, 'z');
+  g.rect(27, 36, 5, 9, 'z');
+  g.line(8, 39, 31, 39, 'z');
+  g.line(8, 42, 31, 42, 'v');
+  for (const bx of [13, 20, 26]) g.line(bx, 36, bx, 38, 'z');
+  for (const bx of [11, 17, 24]) g.line(bx, 40, bx, 41, 'v');
+  g.rect(8, 36, 3, 9, 'm');
+  g.rect(8, 36, 1, 9, 'i');
+  g.rect(29, 36, 3, 9, 'm');
+  g.px(9, 38, 'I');
+  g.px(30, 38, 'I');
+  g.px(9, 43, 'I');
+  g.px(30, 43, 'I');
+  g.rect(8, 44, 24, 1, 'v');
+
+  // Reinforced oak bastion walls & arrow-slit window
+  g.rect(10, 24, 20, 12, 'w');
+  g.rect(10, 24, 6, 12, 'W');
+  g.rect(25, 24, 5, 12, 'u');
+  for (const px of [13, 17, 21, 25]) g.line(px, 24, px, 35, 'u');
+  g.line(10, 29, 29, 29, 'm');
+  g.line(10, 30, 29, 30, 'i');
+  g.rect(18, 25, 4, 8, 'v');
+  g.line(19, 26, 20, 26, 'k');
+  g.line(19, 28, 20, 28, 'y'); // golden trim gleam
+
+  // Steel-trimmed battlements
+  g.rect(7, 21, 26, 3, 'm');
+  g.rect(7, 20, 26, 1, 'i');
+  g.rect(7, 23, 26, 1, 'v');
+  for (const mx of [7, 13, 19, 25, 30]) {
+    g.rect(mx, 19, 3, 2, 'M');
+    g.px(mx, 19, 'I');
+  }
+
+  // Emerald-gold war pennant fluttering on right pole
+  g.line(32, 3, 32, 19, 'm');
+  g.px(32, 2, 'Y');
+  if (flagPhase === 0) {
+    g.rect(26, 4, 6, 4, 'g');
+    g.rect(26, 4, 5, 1, 'G');
+    g.rect(26, 7, 5, 1, 'd');
+    g.px(25, 5, 'y');
+    g.px(25, 6, 'G');
+  } else if (flagPhase === 1) {
+    g.rect(26, 5, 6, 4, 'g');
+    g.rect(26, 5, 4, 1, 'G');
+    g.rect(26, 8, 5, 1, 'd');
+    g.px(25, 6, 'y');
+    g.px(24, 7, 'g');
+  } else if (flagPhase === 2) {
+    g.rect(26, 4, 6, 4, 'G');
+    g.rect(26, 6, 6, 2, 'g');
+    g.px(25, 4, 'Y');
+    g.px(24, 5, 'g');
+  } else {
+    g.rect(26, 4, 6, 4, 'g');
+    g.rect(27, 4, 5, 1, 'G');
+    g.rect(26, 7, 6, 1, 'd');
+    g.px(25, 5, 'G');
+  }
+
+  g.outline('k');
+  return g.toRows();
+}
+
+function drawCrossbowBody(
+  g: PixelGrid,
+  shiftX: number,
+  bobY: number,
+  blink: boolean,
+  tension: number, // 0..4
+  boltLoaded: boolean,
+  flash: number, // 0..3
+  recoil: number,
+) {
+  const rx = shiftX;
+  // Emerald cloak & steel pauldrons
+  g.rect(14 + rx, 13 + bobY, 8, 6, 'g');
+  g.rect(14 + rx, 13 + bobY, 3, 5, 'G');
+  g.rect(14 + rx, 17 + bobY, 8, 2, 'd');
+  g.rect(13 + rx, 13 + bobY, 2, 3, 'i');
+  g.px(13 + rx, 13 + bobY, 'I');
+  g.rect(14 + rx, 16 + bobY, 8, 1, 'y');
+
+  // Head & sharp visor hood
+  g.rect(15 + rx, 9 + bobY, 6, 4, 'f');
+  g.px(15 + rx, 12 + bobY, 'F');
+  if (!blink) {
+    g.px(18 + rx, 11 + bobY, 'e');
+    g.px(20 + rx, 11 + bobY, 'e');
+  }
+  g.rect(14 + rx, 6 + bobY, 7, 3, 'm');
+  g.rect(15 + rx, 5 + bobY, 5, 1, 'i');
+  g.rect(14 + rx, 7 + bobY, 2, 2, 'M');
+  g.rect(15 + rx, 6 + bobY, 4, 1, 'G'); // emerald crest trim
+  g.px(17 + rx, 5 + bobY, 'Y');
+
+  // Mounted horizontal repeating steel crossbow (facing RIGHT)
+  const bx = 21 + rx - recoil;
+  const by = 14 + bobY;
+  // Heavy wooden stock + brass winch
+  g.rect(bx, by, 10, 2, 'w');
+  g.rect(bx, by, 8, 1, 'L');
+  g.rect(bx + 1, by + 2, 3, 2, 'u');
+  g.px(bx + 2, by + 1, 'y');
+  // Steel bow prod arms (flex back as tension rises)
+  const flex = Math.floor(tension / 2);
+  g.line(bx + 9, by - 4 + flex, bx + 11, by - 1, 'I');
+  g.line(bx + 11, by, bx + 9, by + 4 - flex, 'i');
+  const strX = bx + 9 - tension;
+  g.line(bx + 9, by - 4 + flex, strX, by, 'b');
+  g.line(strX, by, bx + 9, by + 4 - flex, 'b');
+
+  if (boltLoaded) {
+    const tipX = Math.min(36, bx + 13);
+    g.line(strX, by, tipX, by, tension >= 3 ? 'Y' : 'I');
+    g.px(tipX, by, tension >= 3 ? 'h' : 'I');
+    if (tension >= 3) {
+      g.px(tipX - 1, by - 1, 'q');
+      g.px(tipX - 1, by + 1, 'q');
+    }
+  }
+
+  // Sharp golden-green bolt muzzle flash
+  if (flash === 1) {
+    g.line(bx + 11, by, Math.min(38, bx + 16), by, 'q');
+    g.rect(Math.min(35, bx + 12), by - 1, 3, 3, 'h');
+    g.px(Math.min(37, bx + 14), by - 2, 'Y');
+    g.px(Math.min(37, bx + 14), by + 2, 'Y');
+  } else if (flash === 2) {
+    g.px(Math.min(38, bx + 15), by, 'h');
+    g.px(Math.min(36, bx + 13), by - 2, 'q');
+    g.px(Math.min(36, bx + 13), by + 2, 'q');
+  } else if (flash === 3) {
+    g.px(Math.min(35, bx + 12), by - 1, 'Y');
+    g.px(Math.min(35, bx + 12), by + 1, 'q');
+  }
+}
+
+function buildCrossbowCharAnims(): Record<SpriteAnimState, string[][]> {
+  const idle = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const bob = f >= 5 && f <= 9 ? 1 : 0;
+    drawCrossbowBody(g, 0, bob, f === 12, 1, true, 0, 0);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const walk = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const shift = Math.round(Math.sin((f / 15) * Math.PI * 2) * 1.5);
+    drawCrossbowBody(g, shift, f % 3 === 1 ? -1 : 0, false, 1, true, 0, 0);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const attack = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    let rx = 0;
+    let bob = 0;
+    let tension = 0;
+    let loaded = true;
+    let flash = 0;
+    let recoil = 0;
+
+    if (f === 0) { tension = 0; loaded = false; }
+    else if (f === 1) { tension = 1; loaded = false; }
+    else if (f === 2) { tension = 1; loaded = true; }
+    else if (f === 3) { tension = 2; loaded = true; }
+    else if (f === 4) { tension = 2; loaded = true; bob = 1; }
+    else if (f === 5) { tension = 3; loaded = true; }
+    else if (f === 6) { tension = 3; loaded = true; rx = -1; }
+    else if (f === 7) { tension = 4; loaded = true; rx = -1; }
+    else if (f === 8) { tension = 4; loaded = true; rx = -1; bob = 1; }
+    else if (f === 9) { tension = 4; loaded = true; rx = -2; flash = 3; } // Peak lock glint!
+    else if (f === 10) { tension = 0; loaded = false; rx = -2; recoil = 3; flash = 1; } // FIRE!
+    else if (f === 11) { tension = 0; loaded = false; rx = -1; bob = 1; recoil = 2; flash = 2; }
+    else if (f === 12) { tension = 0; loaded = false; recoil = 1; flash = 3; }
+    else if (f === 13) { tension = 1; loaded = false; rx = 1; }
+    else { tension = 1; loaded = true; recoil = 1; }
+
+    drawCrossbowBody(g, rx, bob, f === 10, tension, loaded, flash, recoil);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const die = Array.from({ length: 5 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    if (f === 0) drawCrossbowBody(g, -2, -1, true, 0, false, 0, 2);
+    else if (f === 1) drawCrossbowBody(g, -1, 2, true, 0, false, 0, 1);
+    else if (f === 2) { g.rect(13, 15, 13, 4, 'g'); g.rect(15, 13, 9, 2, 'm'); }
+    else if (f === 3) { g.rect(16, 17, 7, 2, 'd'); g.px(14, 14, 'q'); g.px(23, 13, 'Y'); }
+    else { g.px(18, 16, 'g'); g.px(22, 14, 'Y'); }
+    g.outline('k');
+    return g.toRows();
+  });
+
+  return { idle, walk, attack, die };
+}
+
+// ---------------- 5. SIEGE MORTAR TOWER (4 glowing ember frames + 50 char frames) ----------------
+const MORTAR_PALETTE: Record<string, string> = {
+  k: '#251b18',
+  H: '#ede8dc',
+  S: '#c4bdb0',
+  s: '#8f8980',
+  z: '#5c5854',
+  v: '#363331',
+  w: '#87542e',
+  W: '#ba7e48',
+  u: '#4a2b14',
+  L: '#ffd87a',
+  M: '#c98e2e',
+  m: '#8f5b19',
+  i: '#3d4047',
+  I: '#707782',
+  R: '#e85d35',
+  r: '#ab341d',
+  d: '#661d12',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#1f1614',
+  o: '#ff7a29',
+  q: '#ffe66d',
+  h: '#fff9e6',
+  P: '#e6e0d5',
+  p: '#aba69c',
+};
+
+function buildMortarBase(phase: 0 | 1 | 2 | 3): string[] {
+  const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+
+  // Broad reinforced bastion base (y=36..44, footing row 45)
+  g.rect(6, 36, 28, 9, 'z');
+  g.rect(6, 36, 28, 2, 's');
+  g.rect(6, 36, 18, 1, 'S');
+  g.rect(6, 43, 28, 2, 'v');
+  g.rect(28, 36, 6, 9, 'v');
+  g.rect(6, 44, 28, 1, 'v');
+
+  // Thick iron-riveted foundry block
+  g.rect(8, 24, 24, 12, 's');
+  g.rect(8, 24, 12, 12, 'S');
+  g.rect(8, 24, 4, 12, 'H');
+  g.rect(26, 24, 6, 12, 'z');
+  for (const ry of [28, 32, 36, 40]) g.line(8, ry, 31, ry, 'z');
+  g.rect(7, 30, 26, 2, 'i');
+  for (const rx of [9, 14, 20, 26, 30]) g.px(rx, 30, 'I');
+
+  // Glowing forge grate door
+  g.rect(16, 34, 8, 9, 'v');
+  g.rect(17, 33, 6, 1, 'v');
+  g.rect(17, 35, 6, 7, phase === 2 ? 'q' : phase === 1 || phase === 3 ? 'o' : 'r');
+  g.rect(18, 37, 4, 4, phase === 2 ? 'h' : 'q');
+  for (const gx of [18, 20, 22]) g.line(gx, 35, gx, 41, 'i');
+  g.rect(16, 42, 8, 1, 'i');
+
+  // Wooden powder barrel beside left wall
+  g.rect(9, 36, 5, 7, 'w');
+  g.rect(9, 36, 2, 7, 'W');
+  g.rect(9, 37, 5, 1, 'i');
+  g.rect(9, 41, 5, 1, 'i');
+
+  // Brass-rimmed heavy parapet deck
+  g.rect(5, 21, 30, 3, 'm');
+  g.rect(5, 20, 30, 1, 'M');
+  g.rect(8, 20, 14, 1, 'L');
+  g.rect(5, 23, 30, 1, 'u');
+  for (const mx of [5, 12, 24, 31]) {
+    g.rect(mx, 18, 4, 3, 'S');
+    g.px(mx, 18, 'H');
+  }
+
+  g.outline('k');
+  return g.toRows();
+}
+
+function drawMortarCrew(
+  g: PixelGrid,
+  gx: number,
+  gy: number,
+  blink: boolean,
+  recoilY: number,
+  fuseLevel: number,
+  blastLevel: number,
+  smokeShift: number,
+) {
+  // Heavy crimson bombadier
+  g.rect(9 + gx, 14 + gy, 7, 5, 'r');
+  g.rect(9 + gx, 14 + gy, 4, 2, 'R');
+  g.rect(9 + gx, 18 + gy, 7, 1, 'd');
+  g.rect(10 + gx, 10 + gy, 5, 4, 'f');
+  g.px(10 + gx, 13 + gy, 'F');
+  if (!blink) {
+    g.px(12 + gx, 12 + gy, 'e');
+    g.px(14 + gx, 12 + gy, 'e');
+  }
+  // Brass dome helmet
+  g.rect(9 + gx, 7 + gy, 7, 3, 'm');
+  g.rect(10 + gx, 6 + gy, 5, 2, 'M');
+  g.rect(10 + gx, 6 + gy, 3, 1, 'L');
+
+  // Angled fat brass siege mortar barrel (pointing up-right)
+  const my = recoilY;
+  g.rect(18, 15 + my, 9, 5, 'i');
+  g.rect(20, 12 + my, 9, 5, 'm');
+  g.rect(21, 10 + my, 8, 5, 'M');
+  g.rect(22, 9 + my, 6, 3, 'L');
+  g.rect(24, 8 + my, 5, 2, 'q'); // wide muzzle ring rim glow hint
+  g.rect(24, 8 + my, 4, 2, 'v'); // dark hollow bore
+  // Timber wedge mount
+  g.rect(17, 18, 12, 3, 'w');
+  g.rect(18, 18, 5, 2, 'W');
+  g.px(25, 19, 'L');
+
+  // Fuse sparks on rear breach
+  if (fuseLevel === 1) {
+    g.px(18, 14 + my, 'o');
+  } else if (fuseLevel === 2) {
+    g.px(17, 13 + my, 'o');
+    g.px(18, 12 + my, 'q');
+  } else if (fuseLevel >= 3) {
+    g.rect(16, 11 + my, 3, 3, 'o');
+    g.px(17, 12 + my, 'q');
+    g.px(16, 10 + my, 'h');
+  }
+
+  // Towering upward fiery mortar blast + rising smoke plume
+  if (blastLevel === 1) {
+    g.rect(24, 6 + my, 5, 3, 'q');
+    g.rect(25, 5 + my, 3, 3, 'h');
+  } else if (blastLevel === 2) {
+    g.rect(23, 3, 8, 6, 'o');
+    g.rect(24, 2, 6, 6, 'q');
+    g.rect(25, 4, 4, 3, 'h');
+    g.px(22, 2, 'o');
+    g.px(31, 3, 'o');
+    g.px(27, 1, 'q');
+  } else if (blastLevel === 3) {
+    g.rect(24, 2, 7, 5, 'o');
+    g.rect(25, 3, 5, 3, 'q');
+    g.rect(22, 0, 5, 3, 'p');
+    g.rect(27, 1 - Math.min(1, smokeShift), 5, 3, 'P');
+  } else if (blastLevel === 4) {
+    g.rect(25, 1, 5, 3, 'P');
+    g.rect(28, 3, 4, 2, 'p');
+    g.px(23, 2, 'p');
+  }
+}
+
+function buildMortarCharAnims(): Record<SpriteAnimState, string[][]> {
+  const idle = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const gy = f >= 4 && f <= 8 ? 1 : 0;
+    drawMortarCrew(g, 0, gy, f === 10, 0, f % 6 < 3 ? 1 : 2, 0, 0);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const walk = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const gx = Math.round(Math.sin((f / 15) * Math.PI * 2) * 1.5);
+    drawMortarCrew(g, gx, f % 4 === 1 ? -1 : 0, false, 0, 1, 0, 0);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const attack = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    let gx = 0;
+    let gy = 0;
+    let recoilY = 0;
+    let fuse = 1;
+    let blast = 0;
+    let smoke = 0;
+
+    if (f === 0) { gx = 1; fuse = 1; }
+    else if (f === 1) { gx = 1; gy = 1; fuse = 1; }
+    else if (f === 2) { gx = 1; fuse = 2; }
+    else if (f === 3) { fuse = 2; }
+    else if (f === 4) { gy = 1; fuse = 2; }
+    else if (f === 5) { gy = 1; fuse = 3; }
+    else if (f === 6) { gx = -1; gy = 1; fuse = 3; }
+    else if (f === 7) { gx = -1; gy = 2; fuse = 3; }
+    else if (f === 8) { gx = -1; gy = 2; fuse = 3; blast = 1; }
+    else if (f === 9) { gx = -2; gy = 2; recoilY = 3; fuse = 0; blast = 2; } // HUGE LOB BLAST!
+    else if (f === 10) { gx = -1; gy = 1; recoilY = 2; fuse = 0; blast = 3; smoke = 1; }
+    else if (f === 11) { recoilY = 2; fuse = 0; blast = 3; smoke = 2; }
+    else if (f === 12) { recoilY = 1; fuse = 0; blast = 4; smoke = 2; }
+    else if (f === 13) { recoilY = 0; fuse = 0; blast = 4; smoke = 1; }
+    else { fuse = 1; }
+
+    drawMortarCrew(g, gx, gy, f === 9 || f === 10, recoilY, fuse, blast, smoke);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const die = Array.from({ length: 5 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    if (f === 0) drawMortarCrew(g, -2, -1, true, 2, 0, 1, 0);
+    else if (f === 1) drawMortarCrew(g, -1, 2, true, 2, 0, 4, 1);
+    else if (f === 2) { g.rect(11, 15, 16, 5, 'm'); g.rect(14, 13, 9, 2, 'r'); }
+    else if (f === 3) { g.rect(14, 17, 11, 2, 'i'); g.px(18, 13, 'o'); g.px(25, 12, 'P'); }
+    else { g.px(19, 16, 'M'); g.px(24, 13, 'P'); }
+    g.outline('k');
+    return g.toRows();
+  });
+
+  return { idle, walk, attack, die };
+}
+
+// ---------------- 6. FROST GLACIER SPIRE (4 crystal glow frames + 50 char frames) ----------------
+const FROST_PALETTE: Record<string, string> = {
+  k: '#251b18',
+  H: '#f7fcff',
+  S: '#d9ecf7',
+  s: '#9abed4',
+  z: '#5f87a3',
+  v: '#294259',
+  B: '#7ad8ff',
+  b: '#2899db',
+  n: '#14588c',
+  C: '#d4f7ff',
+  c: '#4fd1ff',
+  a: '#187cb8',
+  h: '#ffffff',
+  I: '#e0f6ff',
+  i: '#8bcbe8',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#1f1614',
+  Y: '#dceeff',
+  y: '#7ba7c9',
+};
+
+function buildFrostBase(phase: 0 | 1 | 2 | 3): string[] {
+  const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+
+  // Carved marble & glacier ice plinth (y=38..44, footing row 45)
+  g.rect(9, 38, 22, 7, 's');
+  g.rect(9, 38, 22, 1, 'H');
+  g.rect(9, 43, 22, 2, 'z');
+  g.rect(26, 38, 5, 7, 'z');
+  g.rect(9, 44, 22, 1, 'v');
+
+  // Tapered frost-marble spire body with corner icicle crystals
+  g.rect(11, 24, 18, 14, 'S');
+  g.rect(11, 24, 7, 14, 'H');
+  g.rect(24, 24, 5, 14, 's');
+  g.rect(27, 24, 2, 14, 'z');
+  for (const ry of [28, 32, 36, 41]) g.line(11, ry, 28, ry, 's');
+
+  // Side crystal fins
+  g.rect(8, 33, 3, 5, 'b');
+  g.px(8, 32, 'B');
+  g.px(9, 33, 'C');
+  g.rect(29, 32, 3, 6, 'b');
+  g.px(30, 31, 'B');
+  g.px(30, 33, 'C');
+
+  // Glowing frost rune doorway
+  g.rect(16, 29, 8, 9, 'v');
+  g.rect(17, 27, 6, 2, 'v');
+  g.rect(17, 29, 6, 8, 'n');
+  const rMain = phase === 2 ? 'h' : phase === 1 || phase === 3 ? 'C' : 'c';
+  g.line(19, 30, 19, 35, rMain);
+  g.line(17, 32, 22, 32, rMain);
+  g.px(18, 31, 'B');
+  g.px(21, 31, 'B');
+  g.px(18, 34, 'B');
+  g.px(21, 34, 'B');
+
+  // Frosted sapphire balcony crown with icicle teeth
+  g.rect(8, 21, 24, 3, 'b');
+  g.rect(8, 20, 24, 1, 'C');
+  g.rect(8, 23, 24, 1, 'n');
+  g.px(10, 24, 'C');
+  g.px(15, 24, 'B');
+  g.px(24, 24, 'B');
+  g.px(29, 24, 'C');
+  g.rect(9, 19, 22, 1, 'I');
+
+  g.outline('k');
+  return g.toRows();
+}
+
+function drawFrostMage(
+  g: PixelGrid,
+  shiftX: number,
+  bobY: number,
+  blink: boolean,
+  staffRaise: number,
+  shardLevel: number, // 0..5
+  orbitAngle: number,
+) {
+  const rx = shiftX;
+  // White-silver & cyan glacial robe
+  g.rect(14 + rx, 13 + bobY, 9, 6, 'b');
+  g.rect(14 + rx, 13 + bobY, 4, 5, 'I');
+  g.rect(20 + rx, 13 + bobY, 3, 5, 'n');
+  g.rect(14 + rx, 17 + bobY, 9, 1, 'C');
+
+  // Face
+  g.rect(15 + rx, 9 + bobY, 7, 4, 'f');
+  g.px(15 + rx, 12 + bobY, 'F');
+  if (!blink) {
+    g.px(18 + rx, 11 + bobY, 'e');
+    g.px(20 + rx, 11 + bobY, 'e');
+  }
+
+  // Tall icy hood & silver crown brim
+  g.rect(12 + rx, 8 + bobY, 13, 2, 'n');
+  g.rect(13 + rx, 8 + bobY, 10, 1, 'c');
+  g.rect(15 + rx, 5 + bobY, 7, 3, 'b');
+  g.rect(16 + rx, 3 + bobY, 5, 2, 'B');
+  g.px(18 + rx, 1 + bobY, 'h');
+  g.rect(15 + rx, 7 + bobY, 7, 1, 'H');
+
+  // Forked glacier crystal staff
+  const sx = 28 + rx + (shardLevel === 4 ? 1 : 0);
+  const sy = 9 - staffRaise;
+  g.line(sx, sy, sx, Math.min(19, 19 - staffRaise + 1), 'i');
+  g.line(sx, sy, sx, Math.min(15, sy + 6), 'I');
+  g.px(sx - 1, sy, 'C');
+  g.px(sx + 1, sy, 'C');
+
+  const cy = sy - 3;
+  if (shardLevel === 0) {
+    g.rect(sx - 1, cy - 1, 3, 3, 'c');
+    g.px(sx, cy - 2, 'h');
+    g.px(sx, cy + 2, 'a');
+  } else if (shardLevel === 1) {
+    g.rect(sx - 1, cy - 2, 3, 3, 'C');
+    g.px(sx, cy - 3, 'h');
+    g.px(sx + 2, cy - 1, 'c');
+  } else if (shardLevel === 2) {
+    g.rect(sx - 2, cy - 1, 5, 3, 'c');
+    g.px(sx, cy, 'h');
+    const ox = Math.round(Math.cos(orbitAngle) * 4);
+    const oy = Math.round(Math.sin(orbitAngle) * 3);
+    g.px(sx + ox, cy + oy, 'h');
+    g.px(sx - ox, cy - oy, 'B');
+  } else if (shardLevel === 3) {
+    g.rect(sx - 2, cy - 2, 5, 5, 'C');
+    g.px(sx, cy, 'h');
+    g.px(sx, cy - 4, 'h');
+    g.px(sx - 4, cy, 'C');
+    g.px(sx + 4, cy, 'C');
+    g.px(sx + 3, cy - 3, 'h');
+    g.px(sx - 3, cy + 3, 'B');
+  } else if (shardLevel === 4) {
+    // Shattering Frost Nova star!
+    g.rect(sx - 1, cy - 3, 6, 6, 'c');
+    g.rect(sx, cy - 2, 4, 4, 'C');
+    g.rect(sx + 1, cy - 1, 2, 2, 'h');
+    g.line(sx + 2, cy - 4, sx + 2, cy + 4, 'h');
+    g.line(sx - 2, cy, sx + 6, cy, 'C');
+    g.px(sx + 6, cy - 3, 'h');
+    g.px(sx + 6, cy + 3, 'h');
+  } else {
+    g.rect(sx, cy - 1, 3, 3, 'C');
+    g.px(sx + 5, cy - 2, 'h');
+    g.px(sx + 6, cy + 1, 'B');
+    g.px(sx - 2, cy + 1, 'c');
+  }
+}
+
+function buildFrostCharAnims(): Record<SpriteAnimState, string[][]> {
+  const idle = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const bob = f >= 4 && f <= 9 ? 1 : 0;
+    drawFrostMage(g, 0, bob, f === 12, 0, f >= 5 && f <= 9 ? 1 : 0, (f / 15) * Math.PI * 2);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const walk = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    const rx = Math.round(Math.sin((f / 15) * Math.PI * 2) * 1.5);
+    drawFrostMage(g, rx, f % 3 === 1 ? -1 : 0, false, 0, 1, (f / 15) * Math.PI * 2);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const attack = Array.from({ length: 15 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    let rx = 0;
+    let bob = 0;
+    let raise = 0;
+    let shard = 0;
+    const ang = (f / 6) * Math.PI * 2;
+
+    if (f === 0) { raise = 1; shard = 1; }
+    else if (f === 1) { raise = 1; shard = 1; }
+    else if (f === 2) { raise = 2; shard = 2; }
+    else if (f === 3) { raise = 2; shard = 2; }
+    else if (f === 4) { raise = 2; shard = 2; }
+    else if (f === 5) { raise = 3; shard = 2; }
+    else if (f === 6) { raise = 3; shard = 3; }
+    else if (f === 7) { raise = 3; shard = 3; }
+    else if (f === 8) { rx = -1; raise = 3; shard = 3; }
+    else if (f === 9) { rx = 0; raise = 3; shard = 4; } // FROST NOVA!
+    else if (f === 10) { rx = -1; bob = 1; raise = 2; shard = 4; }
+    else if (f === 11) { raise = 2; shard = 5; }
+    else if (f === 12) { raise = 1; shard = 5; }
+    else if (f === 13) { raise = 1; shard = 1; }
+    else { raise = 0; shard = 0; }
+
+    drawFrostMage(g, rx, bob, f === 9, raise, shard, ang);
+    g.outline('k');
+    return g.toRows();
+  });
+
+  const die = Array.from({ length: 5 }, (_, f) => {
+    const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
+    if (f === 0) drawFrostMage(g, -2, -1, true, 0, 5, 0);
+    else if (f === 1) drawFrostMage(g, -1, 2, true, 0, 0, 0);
+    else if (f === 2) { g.rect(14, 15, 11, 5, 'b'); g.rect(15, 13, 8, 2, 'I'); g.px(25, 14, 'C'); }
+    else if (f === 3) { g.rect(15, 17, 9, 2, 'n'); g.px(16, 13, 'C'); g.px(23, 12, 'h'); }
+    else { g.px(19, 16, 'c'); g.px(22, 13, 'h'); }
+    g.outline('k');
+    return g.toRows();
+  });
+
+  return { idle, walk, attack, die };
+}
+
+// ---------------- BUILD ALL 6 SPECS & DATA URIs ----------------
 const ARCHER_BASES = [0, 1, 2, 3].map((p) => buildArcherBase(p as 0 | 1 | 2 | 3));
 const CANNON_BASES = [0, 1, 2, 3].map((p) => buildCannonBase(p as 0 | 1 | 2 | 3));
 const MAGE_BASES = [0, 1, 2, 3].map((p) => buildMageBase(p as 0 | 1 | 2 | 3));
+const CROSSBOW_BASES = [0, 1, 2, 3].map((p) => buildCrossbowBase(p as 0 | 1 | 2 | 3));
+const MORTAR_BASES = [0, 1, 2, 3].map((p) => buildMortarBase(p as 0 | 1 | 2 | 3));
+const FROST_BASES = [0, 1, 2, 3].map((p) => buildFrostBase(p as 0 | 1 | 2 | 3));
 
 const ARCHER_CHAR = buildArcherCharAnims();
 const CANNON_CHAR = buildCannonCharAnims();
 const MAGE_CHAR = buildMageCharAnims();
+const CROSSBOW_CHAR = buildCrossbowCharAnims();
+const MORTAR_CHAR = buildMortarCharAnims();
+const FROST_CHAR = buildFrostCharAnims();
 
 const ARCHER_COMPOSITE_15 = ARCHER_CHAR.attack.map((ch, i) =>
   compositeGrid(ARCHER_BASES[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT),
@@ -913,11 +1583,20 @@ const CANNON_COMPOSITE_15 = CANNON_CHAR.attack.map((ch, i) =>
 const MAGE_COMPOSITE_15 = MAGE_CHAR.attack.map((ch, i) =>
   compositeGrid(MAGE_BASES[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT),
 );
+const CROSSBOW_COMPOSITE_15 = CROSSBOW_CHAR.attack.map((ch, i) =>
+  compositeGrid(CROSSBOW_BASES[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT),
+);
+const MORTAR_COMPOSITE_15 = MORTAR_CHAR.attack.map((ch, i) =>
+  compositeGrid(MORTAR_BASES[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT),
+);
+const FROST_COMPOSITE_15 = FROST_CHAR.attack.map((ch, i) =>
+  compositeGrid(FROST_BASES[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT),
+);
 
 export const PIXEL_TOWER_SPECS: Record<TowerTypeId, PixelTowerSpec> = {
   archer: {
     id: 'archer',
-    label: 'Tháp Cung (Phổ biến)',
+    label: 'Tháp Cung',
     width: PIXEL_TOWER_WIDTH,
     height: PIXEL_TOWER_HEIGHT,
     fps: 12,
@@ -928,7 +1607,7 @@ export const PIXEL_TOWER_SPECS: Record<TowerTypeId, PixelTowerSpec> = {
   },
   cannon: {
     id: 'cannon',
-    label: 'Tháp Pháo (Phổ biến)',
+    label: 'Tháp Pháo',
     width: PIXEL_TOWER_WIDTH,
     height: PIXEL_TOWER_HEIGHT,
     fps: 12,
@@ -939,7 +1618,7 @@ export const PIXEL_TOWER_SPECS: Record<TowerTypeId, PixelTowerSpec> = {
   },
   mage: {
     id: 'mage',
-    label: 'Tháp Phép (Phổ biến)',
+    label: 'Tháp Phép',
     width: PIXEL_TOWER_WIDTH,
     height: PIXEL_TOWER_HEIGHT,
     fps: 12,
@@ -947,6 +1626,39 @@ export const PIXEL_TOWER_SPECS: Record<TowerTypeId, PixelTowerSpec> = {
     baseFrames: MAGE_BASES,
     charAnims: MAGE_CHAR,
     frames: MAGE_COMPOSITE_15,
+  },
+  crossbow: {
+    id: 'crossbow',
+    label: 'Tháp Nỏ',
+    width: PIXEL_TOWER_WIDTH,
+    height: PIXEL_TOWER_HEIGHT,
+    fps: 12,
+    palette: CROSSBOW_PALETTE,
+    baseFrames: CROSSBOW_BASES,
+    charAnims: CROSSBOW_CHAR,
+    frames: CROSSBOW_COMPOSITE_15,
+  },
+  mortar: {
+    id: 'mortar',
+    label: 'Tháp Cối',
+    width: PIXEL_TOWER_WIDTH,
+    height: PIXEL_TOWER_HEIGHT,
+    fps: 12,
+    palette: MORTAR_PALETTE,
+    baseFrames: MORTAR_BASES,
+    charAnims: MORTAR_CHAR,
+    frames: MORTAR_COMPOSITE_15,
+  },
+  frost: {
+    id: 'frost',
+    label: 'Tháp Băng',
+    width: PIXEL_TOWER_WIDTH,
+    height: PIXEL_TOWER_HEIGHT,
+    fps: 12,
+    palette: FROST_PALETTE,
+    baseFrames: FROST_BASES,
+    charAnims: FROST_CHAR,
+    frames: FROST_COMPOSITE_15,
   },
 };
 
@@ -978,6 +1690,9 @@ export const PIXEL_TOWER_LAYERS: Record<
   archer: renderTowerLayerSet(PIXEL_TOWER_SPECS.archer),
   cannon: renderTowerLayerSet(PIXEL_TOWER_SPECS.cannon),
   mage: renderTowerLayerSet(PIXEL_TOWER_SPECS.mage),
+  crossbow: renderTowerLayerSet(PIXEL_TOWER_SPECS.crossbow),
+  mortar: renderTowerLayerSet(PIXEL_TOWER_SPECS.mortar),
+  frost: renderTowerLayerSet(PIXEL_TOWER_SPECS.frost),
 };
 
 /** Full composite 15-frame attack sheets for thumbnails, lobby preview & build dock */
@@ -993,6 +1708,18 @@ export const PIXEL_TOWER_FRAMES: Record<TowerTypeId, { frames: string[]; fps: nu
   mage: {
     frames: MAGE_COMPOSITE_15.map((g) => renderPixelGridToDataUrl(g, MAGE_PALETTE, 4)),
     fps: PIXEL_TOWER_SPECS.mage.fps,
+  },
+  crossbow: {
+    frames: CROSSBOW_COMPOSITE_15.map((g) => renderPixelGridToDataUrl(g, CROSSBOW_PALETTE, 4)),
+    fps: PIXEL_TOWER_SPECS.crossbow.fps,
+  },
+  mortar: {
+    frames: MORTAR_COMPOSITE_15.map((g) => renderPixelGridToDataUrl(g, MORTAR_PALETTE, 4)),
+    fps: PIXEL_TOWER_SPECS.mortar.fps,
+  },
+  frost: {
+    frames: FROST_COMPOSITE_15.map((g) => renderPixelGridToDataUrl(g, FROST_PALETTE, 4)),
+    fps: PIXEL_TOWER_SPECS.frost.fps,
   },
 };
 
@@ -1029,6 +1756,9 @@ export function getTowerMuzzleOffset(
   facing: 1 | -1,
 ): { dx: number; dy: number } {
   if (typeId === 'cannon') return { dx: facing * 34, dy: -56 };
-  if (typeId === 'mage') return { dx: facing * 22, dy: -74 };
+  if (typeId === 'mortar') return { dx: facing * 24, dy: -70 };
+  if (typeId === 'mage' || typeId === 'frost') return { dx: facing * 22, dy: -74 };
+  if (typeId === 'crossbow') return { dx: facing * 30, dy: -58 };
   return { dx: facing * 26, dy: -58 };
 }
+

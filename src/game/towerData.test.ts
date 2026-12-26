@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_EQUIPPED_SQUAD,
   INITIAL_SANDBOX_GOLD,
+  MAX_SQUAD_SIZE,
+  MIN_SQUAD_SIZE,
   RARITY_ORDER,
   TOWER_DEFS,
   TOWER_LIST,
@@ -14,14 +17,21 @@ import {
   upgradeTowerOnSlot,
 } from './towerData.ts';
 
-test('defines exactly 3 manned defense towers with distinct roles and maxTargets 1->2->3', () => {
-  assert.equal(TOWER_LIST.length, 3);
+test('defines exactly 6 manned defense towers with squad bounds 1..5 and maxTargets 1->2->3', () => {
+  assert.equal(TOWER_LIST.length, 6);
   assert.deepEqual(
     TOWER_LIST.map((t) => t.id),
-    ['archer', 'cannon', 'mage'],
+    ['archer', 'cannon', 'mage', 'crossbow', 'mortar', 'frost'],
+  );
+  assert.equal(MIN_SQUAD_SIZE, 1);
+  assert.equal(MAX_SQUAD_SIZE, 5);
+  assert.ok(
+    DEFAULT_EQUIPPED_SQUAD.length >= MIN_SQUAD_SIZE &&
+      DEFAULT_EQUIPPED_SQUAD.length <= MAX_SQUAD_SIZE,
   );
   for (const def of TOWER_LIST) {
     assert.ok(def.buildCost > 0);
+    assert.ok(def.shortName.length > 0);
     assert.equal(def.levels.length, 3);
     assert.ok(def.levels[1].damage > def.levels[0].damage);
     assert.ok(def.levels[2].damage > def.levels[1].damage);
@@ -39,17 +49,20 @@ test('defines exactly 3 manned defense towers with distinct roles and maxTargets
   );
 
   // Verify distinct balance identity at every level 1..3:
-  // Range: archer > mage > cannon
-  // Fire rate: archer > mage > cannon
-  // Damage: cannon > mage > archer
   for (const lvl of [1, 2, 3] as const) {
     const a = getTowerStatsAtLevel('archer', lvl, 'common');
     const c = getTowerStatsAtLevel('cannon', lvl, 'common');
     const m = getTowerStatsAtLevel('mage', lvl, 'common');
+    const xb = getTowerStatsAtLevel('crossbow', lvl, 'common');
+    const mt = getTowerStatsAtLevel('mortar', lvl, 'common');
+    const fr = getTowerStatsAtLevel('frost', lvl, 'common');
     assert.ok(a.range > m.range && m.range > c.range, `L${lvl}: archer range > mage > cannon`);
     assert.ok(a.fireRate > m.fireRate && m.fireRate > c.fireRate, `L${lvl}: archer fireRate > mage > cannon`);
     assert.ok(c.damage > m.damage && m.damage > a.damage, `L${lvl}: cannon damage > mage > archer`);
     assert.ok((c.splashRadius ?? 0) >= 55, `L${lvl}: cannon must have meaningful AoE splash radius`);
+    assert.ok(xb.damage > a.damage && xb.range > m.range, `L${lvl}: crossbow hits harder than archer`);
+    assert.ok((mt.splashRadius ?? 0) > (c.splashRadius ?? 0) && mt.damage > c.damage, `L${lvl}: mortar wider & heavier than cannon`);
+    assert.ok((fr.slowFactor ?? 1) < 0.75 && (fr.slowDuration ?? 0) >= 1.5, `L${lvl}: frost meaningfully slows enemies`);
   }
 });
 

@@ -13,7 +13,7 @@ import {
   resolveTowerAnimFrame,
 } from './pixelTowers';
 
-const TOWER_IDS = ['archer', 'cannon', 'mage'] as const;
+const TOWER_IDS = ['archer', 'cannon', 'mage', 'crossbow', 'mortar', 'frost'] as const;
 const STATES: SpriteAnimState[] = ['idle', 'walk', 'attack', 'die'];
 
 function decodeSvgDataUrl(uri: string): string {
@@ -34,7 +34,7 @@ function getOpaqueSpan(row: string): { first: number; last: number } {
   return { first, last };
 }
 
-test('all 3 Common pixel towers use split unflipped bases + 50-frame (15/15/15/5) defender characters', () => {
+test('all 6 pixel towers use split unflipped bases + 50-frame (15/15/15/5) defender characters', () => {
   assert.equal(PIXEL_TOWER_ATTACK_FRAMES, 15);
 
   for (const id of TOWER_IDS) {

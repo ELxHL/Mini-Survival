@@ -8,6 +8,7 @@ import {
   equipTowerRarity,
   getMetaUpgradeCost,
   resetPlayerMeta,
+  toggleSquadTower,
   updatePlayerSettings,
   upgradeMetaBranch,
   type DrawnCardResult,
@@ -15,26 +16,36 @@ import {
   type PlayerMetaState,
 } from '../game/playerMetaStore';
 import {
+  ALL_TOWER_IDS,
+  MAX_SQUAD_SIZE,
+  MIN_SQUAD_SIZE,
   RARITY_ORDER,
   TOWER_DEFS,
   TOWER_RARITIES,
+  getTowerBuildCost,
+  getTowerStatsAtLevel,
   type TowerRarityId,
   type TowerTypeId,
 } from '../game/towerData';
 import { playHudClickSound } from '../hud/soundFx';
 import {
   PixelArrowUp,
+  PixelBolt,
   PixelCard,
   PixelClose,
   PixelCoin,
   PixelGem,
+  PixelGroup,
   PixelRefresh,
+  PixelSnowflake,
+  PixelSword,
+  PixelTarget,
   PixelVolumeOff,
   PixelVolumeOn,
 } from './PixelIcons';
 import { TowerUnit } from './TowerUnit';
 
-export type LobbyModalKind = 'upgrade' | 'summon' | 'settings';
+export type LobbyModalKind = 'squad' | 'upgrade' | 'summon' | 'settings';
 
 interface LobbyModalProps {
   kind: LobbyModalKind;
@@ -44,14 +55,7 @@ interface LobbyModalProps {
   onClose: () => void;
 }
 
-const UPGRADE_BRANCH_LIST: readonly MetaUpgradeBranch[] = [
-  'archer',
-  'cannon',
-  'mage',
-  'economy',
-];
-
-const TOWER_IDS: readonly TowerTypeId[] = ['archer', 'cannon', 'mage'];
+const UPGRADE_BRANCH_LIST: readonly MetaUpgradeBranch[] = [...ALL_TOWER_IDS, 'economy'];
 
 export function LobbyModal({
   kind,
@@ -62,6 +66,7 @@ export function LobbyModal({
 }: LobbyModalProps) {
   const [lastDrawn, setLastDrawn] = useState<DrawnCardResult[]>([]);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [squadNotice, setSquadNotice] = useState<string | null>(null);
 
   const handleUpgrade = (branch: MetaUpgradeBranch) => {
     const res = upgradeMetaBranch(meta, branch);
@@ -83,6 +88,31 @@ export function LobbyModal({
     onUpdateMeta(equipTowerRarity(meta, towerId, rarity));
   };
 
+  const handleToggleSquad = (towerId: TowerTypeId) => {
+    const res = toggleSquadTower(meta, towerId);
+    if (!res.ok) {
+      playHudClickSound(meta.settings.soundEnabled, 'soft');
+      setSquadNotice(
+        res.reason === 'min'
+          ? `Cần trang bị tối thiểu ${MIN_SQUAD_SIZE} tháp trong đội hình!`
+          : `Chỉ được trang bị tối đa ${MAX_SQUAD_SIZE} tháp mỗi trận!`,
+      );
+      return;
+    }
+    playHudClickSound(meta.settings.soundEnabled, 'shield');
+    setSquadNotice(null);
+    onUpdateMeta(res.meta);
+  };
+
+  const modalTitle =
+    kind === 'squad'
+      ? 'Lập Nhóm Tháp'
+      : kind === 'upgrade'
+        ? 'Nâng Cấp Tháp'
+        : kind === 'summon'
+          ? 'Rút Thẻ Tháp'
+          : 'Cài Đặt';
+
   return (
     <div
       className="fixed inset-0 z-[1400] flex items-center justify-center p-2.5 sm:p-4"
@@ -90,28 +120,28 @@ export function LobbyModal({
       onClick={onClose}
     >
       <div
-        className="pixel-panel flex max-h-[92dvh] w-[min(96vw,680px)] flex-col overflow-hidden"
+        className="pixel-panel flex max-h-[92dvh] w-[min(96vw,720px)] flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div className="flex shrink-0 items-center justify-between border-b-2 border-[#251b18] bg-[#e2d2b0] px-3 py-1.5 sm:px-4 sm:py-2.5">
           <div className="flex items-center gap-2">
-            {kind === 'upgrade' ? (
+            {kind === 'squad' ? (
+              <PixelGroup className="h-4 w-4" color="#3b6ea5" />
+            ) : kind === 'upgrade' ? (
               <PixelArrowUp className="h-4 w-4" color="#376b36" />
             ) : kind === 'summon' ? (
               <PixelCard className="h-4 w-4" color="#9942bd" />
             ) : null}
-            <h2 className="text-base text-[#251b18] sm:text-lg">
-              {kind === 'upgrade'
-                ? 'Nâng Cấp Tháp'
-                : kind === 'summon'
-                  ? 'Rút Thẻ Tháp'
-                  : 'Cài Đặt'}
-            </h2>
+            <h2 className="text-base text-[#251b18] sm:text-lg">{modalTitle}</h2>
           </div>
 
           <div className="flex items-center gap-2">
-            {kind !== 'settings' ? (
+            {kind === 'squad' ? (
+              <span className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-0.5 text-xs text-[#ffdf6b] tabular-nums">
+                {meta.equippedSquad.length}/{MAX_SQUAD_SIZE}
+              </span>
+            ) : kind !== 'settings' ? (
               <span className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-0.5 text-xs text-[#9ce4ff]">
                 <PixelGem className="h-3.5 w-3.5" />
                 <span className="tabular-nums">{meta.gems}</span>
@@ -131,8 +161,105 @@ export function LobbyModal({
           </div>
         </div>
 
-        {/* Scrollable Content Body (never clips even on mobile landscape) */}
+        {/* Scrollable Content Body */}
         <div className="flex-1 overflow-y-auto px-3 py-2 sm:px-4 sm:py-3">
+          {kind === 'squad' ? (
+            <div className="flex flex-col gap-2.5">
+              {/* Compact squad status bar */}
+              <div className="pixel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="text-[11px] text-[#3a2d27] sm:text-xs">
+                  Chọn từ {MIN_SQUAD_SIZE} đến {MAX_SQUAD_SIZE} tháp mang vào trận ({meta.equippedSquad.length}/{MAX_SQUAD_SIZE})
+                </span>
+                {squadNotice ? (
+                  <span className="text-[11px] text-[#a83630]">{squadNotice}</span>
+                ) : null}
+              </div>
+
+              {/* 6 Towers Grid */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {ALL_TOWER_IDS.map((towerId) => {
+                  const def = TOWER_DEFS[towerId];
+                  const eqRarity = meta.equippedRarity[towerId] ?? 'common';
+                  const rDef = TOWER_RARITIES[eqRarity];
+                  const stats = getTowerStatsAtLevel(towerId, 1, eqRarity);
+                  const cost = getTowerBuildCost(towerId, eqRarity);
+                  const squadIdx = meta.equippedSquad.indexOf(towerId);
+                  const isSelected = squadIdx !== -1;
+
+                  return (
+                    <button
+                      key={towerId}
+                      type="button"
+                      data-squad-tower={towerId}
+                      aria-pressed={isSelected}
+                      onClick={() => handleToggleSquad(towerId)}
+                      className={`relative flex cursor-pointer items-center gap-2.5 border-2 p-2 text-left transition-colors ${
+                        isSelected
+                          ? 'border-[#251b18] bg-[#e9f5d8] shadow-[inset_0_2px_0_#f7ffeb,0_3px_0_#251b18]'
+                          : 'border-[#59463f] bg-[#e6d7b9] opacity-85 hover:opacity-100'
+                      }`}
+                    >
+                      {/* Slot order badge */}
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center border border-[#251b18] text-[10px] tabular-nums absolute top-1.5 right-1.5 ${
+                          isSelected ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
+                        }`}
+                      >
+                        {isSelected ? squadIdx + 1 : '+'}
+                      </span>
+
+                      {/* 64×64 Tower Preview */}
+                      <div
+                        className="flex h-14 w-12 shrink-0 items-center justify-center border-2 border-[#251b18]"
+                        style={{ backgroundColor: isSelected ? '#362924' : '#4a3d36' }}
+                      >
+                        <div className="h-12 w-10">
+                          <TowerUnit typeId={towerId} level={1} rarity={eqRarity} compact />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 flex-1 pr-5 leading-tight">
+                        <div className="truncate text-xs text-[#251b18] sm:text-sm">{def.name}</div>
+                        <div className="mt-0.5 flex items-center gap-1 text-[10px] text-[#59463f]">
+                          <span style={{ color: eqRarity === 'common' ? '#695348' : rDef.borderColor }}>
+                            {rDef.shortLabel}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-0.5 text-[#8a5b10]">
+                            <PixelCoin className="h-3 w-3" />
+                            {cost}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#3a2d27]">
+                          <span className="inline-flex items-center gap-0.5">
+                            <PixelSword className="h-3 w-3" />
+                            {stats.damage}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <PixelTarget className="h-3 w-3" />
+                            {stats.range}
+                          </span>
+                          {stats.slowFactor ? (
+                            <span className="inline-flex items-center gap-0.5 text-[#0369a1]">
+                              <PixelSnowflake className="h-3 w-3" />
+                              Chậm
+                            </span>
+                          ) : stats.splashRadius ? (
+                            <span className="inline-flex items-center gap-0.5 text-[#b45309]">
+                              <PixelBolt className="h-3 w-3" color="#d97706" />
+                              Lan {stats.splashRadius}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-[#695348]">{def.role}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {kind === 'upgrade' ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {UPGRADE_BRANCH_LIST.map((branch) => {
@@ -147,7 +274,7 @@ export function LobbyModal({
                     className="pixel-inset flex flex-col justify-between gap-2 p-2.5"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-12 w-11 shrink-0 items-center justify-center bg-[#f0e4c8] border-2 border-[#251b18]">
+                      <div className="flex h-12 w-11 shrink-0 items-center justify-center border-2 border-[#251b18] bg-[#f0e4c8]">
                         {branch === 'economy' ? (
                           <PixelCoin className="h-6 w-6" />
                         ) : (
@@ -155,7 +282,7 @@ export function LobbyModal({
                             <TowerUnit
                               typeId={branch}
                               level={1}
-                              rarity={meta.equippedRarity[branch]}
+                              rarity={meta.equippedRarity[branch] ?? 'common'}
                               compact
                             />
                           </div>
@@ -173,7 +300,6 @@ export function LobbyModal({
                         <p className="mt-0.5 text-[11px] leading-snug text-[#59463f]">
                           {def.perLevelLabel}
                         </p>
-                        {/* 5-pip level bar */}
                         <div className="mt-1.5 flex items-center gap-1">
                           {Array.from({ length: MAX_META_UPGRADE_LEVEL }).map((_, idx) => (
                             <span
@@ -213,7 +339,7 @@ export function LobbyModal({
               {/* Summon Action Row */}
               <div className="pixel-inset flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[11px] leading-snug text-[#251b18] sm:text-xs">
-                  Rút thẻ để mở khóa phẩm chất cao hơn (tới Huyền thoại) và trang bị vào trận!
+                  Rút thẻ để mở khóa phẩm chất cao hơn cho cả 6 tháp (tới Huyền thoại)!
                 </p>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -277,12 +403,12 @@ export function LobbyModal({
                 </div>
               ) : null}
 
-              {/* Equipped Rarity Loadout per Tower */}
+              {/* Equipped Rarity Loadout for all 6 Towers */}
               <div className="flex flex-col gap-2">
                 <div className="text-xs text-[#59463f]">Trang bị phẩm chất vào trận:</div>
-                {TOWER_IDS.map((towerId) => {
-                  const unlocked = meta.unlockedRarities[towerId];
-                  const equipped = meta.equippedRarity[towerId];
+                {ALL_TOWER_IDS.map((towerId) => {
+                  const unlocked = meta.unlockedRarities[towerId] ?? ['common'];
+                  const equipped = meta.equippedRarity[towerId] ?? 'common';
                   return (
                     <div
                       key={towerId}
@@ -443,3 +569,4 @@ export function LobbyModal({
     </div>
   );
 }
+

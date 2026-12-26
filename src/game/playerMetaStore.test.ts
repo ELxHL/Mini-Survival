@@ -10,17 +10,19 @@ import {
   equipTowerRarity,
   getEffectiveStartingGold,
   getMetaUpgradeCost,
+  toggleSquadTower,
   upgradeMetaBranch,
 } from './playerMetaStore';
-import { getTowerStatsAtLevel } from './towerData';
+import { ALL_TOWER_IDS, DEFAULT_EQUIPPED_SQUAD, getTowerStatsAtLevel } from './towerData';
 
-test('default meta starts with Common towers equipped and affordable starter gems', () => {
+test('default meta starts with Common towers equipped, 5-tower squad, and affordable starter gems', () => {
   const meta = createDefaultPlayerMeta();
   assert.equal(meta.gems, 400);
-  assert.equal(meta.equippedRarity.archer, 'common');
-  assert.equal(meta.equippedRarity.cannon, 'common');
-  assert.equal(meta.equippedRarity.mage, 'common');
-  assert.deepEqual(meta.unlockedRarities.archer, ['common']);
+  for (const tid of ALL_TOWER_IDS) {
+    assert.equal(meta.equippedRarity[tid], 'common');
+    assert.deepEqual(meta.unlockedRarities[tid], ['common']);
+  }
+  assert.deepEqual(meta.equippedSquad, DEFAULT_EQUIPPED_SQUAD);
 });
 
 test('upgrading meta branches deducts gems and strengthens towers and starting gold', () => {
@@ -81,4 +83,38 @@ test('stage victory rewards gems proportional to stage and stars', () => {
   const first3 = computeStageGemReward(1, 3, true);
   const repeat1 = computeStageGemReward(1, 1, false);
   assert.ok(first3 > repeat1);
+});
+
+test('toggleSquadTower strictly enforces min 1 and max 5 equipped towers', () => {
+  let meta = createDefaultPlayerMeta();
+  assert.equal(meta.equippedSquad.length, 5);
+
+  // Attempting to add a 6th tower ('mortar') when full at 5 must be rejected
+  const full = toggleSquadTower(meta, 'mortar');
+  assert.equal(full.ok, false);
+  assert.equal(full.reason, 'max');
+  assert.equal(full.meta.equippedSquad.length, 5);
+
+  // Remove one ('mage'), then add 'mortar' cleanly
+  const removed = toggleSquadTower(meta, 'mage');
+  assert.equal(removed.ok, true);
+  assert.equal(removed.meta.equippedSquad.length, 4);
+  const added = toggleSquadTower(removed.meta, 'mortar');
+  assert.equal(added.ok, true);
+  assert.ok(added.meta.equippedSquad.includes('mortar'));
+  meta = added.meta;
+
+  // Remove down to 1 tower
+  for (const tid of ['archer', 'cannon', 'crossbow', 'frost'] as const) {
+    const r = toggleSquadTower(meta, tid);
+    assert.equal(r.ok, true);
+    meta = r.meta;
+  }
+  assert.deepEqual(meta.equippedSquad, ['mortar']);
+
+  // Cannot remove the last remaining tower
+  const minBlocked = toggleSquadTower(meta, 'mortar');
+  assert.equal(minBlocked.ok, false);
+  assert.equal(minBlocked.reason, 'min');
+  assert.deepEqual(minBlocked.meta.equippedSquad, ['mortar']);
 });

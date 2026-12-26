@@ -29,7 +29,6 @@ import { measurePolyline, samplePolylineAt } from '../game/roadMotion';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
   TOWER_DEFS,
-  TOWER_LIST,
   TOWER_RARITIES,
   buildTowerOnSlot,
   getSellRefund,
@@ -89,17 +88,35 @@ const RANGE_THEMES: Record<
     badgeBg: '#376b36',
     badgeText: '#f4ffd6',
   },
+  crossbow: {
+    fill: 'rgba(109, 232, 156, 0.22)',
+    ring: '#8df5b4',
+    badgeBg: '#235e44',
+    badgeText: '#e6fff0',
+  },
   cannon: {
     fill: 'rgba(245, 166, 66, 0.22)',
     ring: '#ffdf78',
     badgeBg: '#8c4b18',
     badgeText: '#fff5cc',
   },
+  mortar: {
+    fill: 'rgba(255, 122, 41, 0.24)',
+    ring: '#ffad66',
+    badgeBg: '#7a2b16',
+    badgeText: '#fff0e0',
+  },
   mage: {
     fill: 'rgba(82, 200, 247, 0.22)',
     ring: '#9cf0ff',
     badgeBg: '#1e5b8a',
     badgeText: '#e6fbff',
+  },
+  frost: {
+    fill: 'rgba(79, 209, 255, 0.24)',
+    ring: '#b8f3ff',
+    badgeBg: '#18547a',
+    badgeText: '#ebfaff',
   },
 };
 
@@ -370,6 +387,10 @@ export function StagePreviewScreen({
 
           for (const en of s.enemies) {
             en.hitFlash = Math.max(0, en.hitFlash - dt * 4.5);
+            if ((en.slowTimer ?? 0) > 0) {
+              en.slowTimer = Math.max(0, (en.slowTimer ?? 0) - dt);
+              if (en.slowTimer <= 0) en.slowFactor = 1;
+            }
             if (en.hp <= 0) {
               const p = samplePolylineAt(metrics, en.progress);
               s.dyingEnemies.push({
@@ -416,7 +437,8 @@ export function StagePreviewScreen({
               continue;
             }
 
-            en.progress += en.speed * dt;
+            const slowMult = (en.slowTimer ?? 0) > 0 ? en.slowFactor ?? 1 : 1;
+            en.progress += en.speed * slowMult * dt;
             if (en.progress >= 0.985) {
               en.progress = 0.985;
               en.state = 'attack';
@@ -533,10 +555,10 @@ export function StagePreviewScreen({
                 const originY = slot.y + muzzleOff.dy;
 
                 for (const t of targets) {
-                  if (tower.typeId === 'archer') {
+                  if (tower.typeId === 'archer' || tower.typeId === 'crossbow') {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: 'archer',
+                      kind: tower.typeId,
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -547,14 +569,14 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
                       progress: 0,
-                      duration: 0.24,
+                      duration: tower.typeId === 'crossbow' ? 0.21 : 0.24,
                       damage: stats.damage,
                       splashRadius: 0,
                     });
-                  } else if (tower.typeId === 'cannon') {
+                  } else if (tower.typeId === 'cannon' || tower.typeId === 'mortar') {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: 'cannon',
+                      kind: tower.typeId,
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -565,14 +587,14 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: 0,
                       progress: 0,
-                      duration: 0.44,
+                      duration: tower.typeId === 'mortar' ? 0.62 : 0.44,
                       damage: stats.damage,
-                      splashRadius: stats.splashRadius ?? 58,
+                      splashRadius: stats.splashRadius ?? (tower.typeId === 'mortar' ? 78 : 58),
                     });
                   } else {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: 'mage',
+                      kind: tower.typeId,
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -583,7 +605,7 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
                       progress: 0,
-                      duration: 0.32,
+                      duration: tower.typeId === 'frost' ? 0.30 : 0.32,
                       damage: stats.damage,
                       splashRadius: 0,
                     });
@@ -603,19 +625,25 @@ export function StagePreviewScreen({
             }
           }
 
-          // 4. Advance homing projectiles + Cannon AoE splash
+          // 4. Advance homing projectiles + Cannon/Mortar AoE splash + Frost slow
           const survivingProj = [];
           for (const p of s.projectiles) {
             p.progress += dt / p.duration;
+            const isBomb = p.kind === 'cannon' || p.kind === 'mortar';
             if (p.targetId !== null) {
               const liveEnemy = s.enemies.find((en) => en.id === p.targetId);
               if (liveEnemy) {
                 const ep = samplePolylineAt(metrics, liveEnemy.progress);
                 p.targetX = ep.x;
-                p.targetY = ep.y - (p.kind === 'cannon' ? 6 : 10);
+                p.targetY = ep.y - (isBomb ? 6 : 10);
               }
             }
-            const arc = p.kind === 'cannon' ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62 : 0;
+            const arc =
+              p.kind === 'mortar'
+                ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 96
+                : p.kind === 'cannon'
+                  ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62
+                  : 0;
             const t = Math.min(1, p.progress);
             const nx = p.startX + (p.targetX - p.startX) * t;
             const ny = p.startY + (p.targetY - p.startY) * t + arc;
@@ -624,15 +652,16 @@ export function StagePreviewScreen({
             p.y = ny;
 
             if (p.progress >= 1) {
-              if (p.kind === 'cannon') {
+              if (isBomb) {
+                const isMortar = p.kind === 'mortar';
                 s.blasts.push({
                   id: s.nextId++,
-                  kind: 'explosion',
+                  kind: isMortar ? 'mortar' : 'explosion',
                   x: p.targetX,
                   y: p.targetY,
                   radius: p.splashRadius,
                   age: 0,
-                  duration: 0.38,
+                  duration: isMortar ? 0.46 : 0.38,
                 });
                 let splashCount = 0;
                 for (const en of s.enemies) {
@@ -648,19 +677,20 @@ export function StagePreviewScreen({
                   x: p.targetX,
                   y: p.targetY - 24,
                   text: splashCount > 1 ? `-${p.damage}×${splashCount}` : `-${p.damage}`,
-                  color: '#ffdf6b',
+                  color: isMortar ? '#ffad66' : '#ffdf6b',
                   age: 0,
                   duration: 0.65,
                 });
               } else {
+                const isFrost = p.kind === 'frost';
                 s.blasts.push({
                   id: s.nextId++,
-                  kind: p.kind === 'mage' ? 'magic' : 'spark',
+                  kind: isFrost ? 'frost' : p.kind === 'mage' ? 'magic' : 'spark',
                   x: p.targetX,
                   y: p.targetY,
-                  radius: p.kind === 'mage' ? 24 + p.level * 5 : 12,
+                  radius: isFrost ? 28 + p.level * 5 : p.kind === 'mage' ? 24 + p.level * 5 : 12,
                   age: 0,
-                  duration: p.kind === 'mage' ? 0.28 : 0.18,
+                  duration: isFrost ? 0.32 : p.kind === 'mage' ? 0.28 : 0.18,
                 });
                 let hitEnemy: LiveEnemy | null = null;
                 let bestDist = 42;
@@ -675,12 +705,28 @@ export function StagePreviewScreen({
                 if (hitEnemy) {
                   hitEnemy.hp -= p.damage;
                   hitEnemy.hitFlash = 1;
+                  if (isFrost) {
+                    const frostLvl = TOWER_DEFS.frost.levels[p.level - 1];
+                    const nextSlow = frostLvl.slowFactor ?? 0.65;
+                    const nextDur = frostLvl.slowDuration ?? 2.0;
+                    hitEnemy.slowFactor =
+                      (hitEnemy.slowTimer ?? 0) > 0
+                        ? Math.min(hitEnemy.slowFactor ?? 1, nextSlow)
+                        : nextSlow;
+                    hitEnemy.slowTimer = Math.max(hitEnemy.slowTimer ?? 0, nextDur);
+                  }
                   s.pops.push({
                     id: s.nextId++,
                     x: p.targetX,
                     y: p.targetY - 18,
                     text: `-${p.damage}`,
-                    color: p.kind === 'mage' ? '#91ecff' : '#fff9e8',
+                    color: isFrost
+                      ? '#b8f3ff'
+                      : p.kind === 'mage'
+                        ? '#91ecff'
+                        : p.kind === 'crossbow'
+                          ? '#9ef5bc'
+                          : '#fff9e8',
                     age: 0,
                     duration: 0.54,
                   });
@@ -781,7 +827,7 @@ export function StagePreviewScreen({
         theme: RANGE_THEMES[selectedTower.typeId],
       };
     }
-    const showType = previewTypeId ?? 'archer';
+    const showType = previewTypeId ?? meta.equippedSquad[0] ?? 'archer';
     const eqRarity = meta.equippedRarity[showType] ?? 'common';
     const previewStats = applyMetaToTowerStats(
       getTowerStatsAtLevel(showType, 1, eqRarity),
@@ -794,7 +840,7 @@ export function StagePreviewScreen({
       rx: previewStats.range,
       ry: previewStats.range * 0.72,
       rangeVal: previewStats.range,
-      label: `${TOWER_DEFS[showType].name} · Tầm ${previewStats.range}`,
+      label: '',
       theme: RANGE_THEMES[showType],
     };
   }, [selectedSlot, selectedTower, previewTypeId, meta]);
@@ -958,89 +1004,102 @@ export function StagePreviewScreen({
           setPreviewTypeId(null);
         }}
         onCallNextWave={handleCallNextWave}
+        overlayNode={
+          selectedSlot && !selectedTower ? (
+            (() => {
+              const squadIds = meta.equippedSquad;
+              const padPctX = (selectedSlot.x / TRIO_ARENA_W) * 100;
+              const padPctY = (selectedSlot.y / TRIO_ARENA_H) * 100;
+              const nearCallBtn =
+                showWaveCallButton &&
+                Math.hypot(selectedSlot.x - callBtnX, selectedSlot.y - callBtnY) < 210;
+              const openRight = nearCallBtn && padPctX < 32;
+              const showAbove = selectedSlot.y > TRIO_ARENA_H * 0.44;
+              const stylePos = openRight
+                ? {
+                    left: `${Math.min(62, padPctX + 7)}%`,
+                    top: `${Math.max(10, Math.min(80, padPctY - 2))}%`,
+                    transform: 'translate(0%, -35%)',
+                  }
+                : {
+                    left: `${Math.max(20, Math.min(80, padPctX))}%`,
+                    top: `${showAbove ? Math.max(6, padPctY - 14) : Math.min(94, padPctY + 11)}%`,
+                    transform: showAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0%)',
+                  };
+
+              return (
+                <div
+                  data-build-popover
+                  onClick={(e) => e.stopPropagation()}
+                  style={stylePos}
+                  className="pixel-panel pointer-events-auto absolute z-[1200] flex max-w-[92%] items-center gap-1 p-1 shadow-[0_6px_0_rgba(24,18,14,0.45)] sm:gap-1.5 sm:p-1.5 [@media(max-height:480px)]:gap-0.5 [@media(max-height:480px)]:p-1"
+                >
+                  {squadIds.map((tid) => {
+                    const def = TOWER_DEFS[tid];
+                    const eqRarity = meta.equippedRarity[tid] ?? 'common';
+                    const rarityDef = TOWER_RARITIES[eqRarity];
+                    const cost = getTowerBuildCost(tid, eqRarity);
+                    const affordable = gold >= cost;
+                    const isPreviewing = previewTypeId === tid;
+
+                    return (
+                      <button
+                        key={tid}
+                        type="button"
+                        data-build-tower={tid}
+                        disabled={!affordable}
+                        onMouseEnter={() => setPreviewTypeId(tid)}
+                        onMouseLeave={() => setPreviewTypeId(null)}
+                        onFocus={() => setPreviewTypeId(tid)}
+                        onClick={() => handleBuild(tid)}
+                        aria-label={`Dựng ${def.name} giá ${cost} vàng`}
+                        style={{
+                          borderTopWidth: '3px',
+                          borderTopColor: eqRarity === 'common' ? '#d8c39b' : rarityDef.color,
+                        }}
+                        className={`${
+                          isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
+                        } flex w-[54px] shrink-0 cursor-pointer flex-col items-center gap-0.5 px-1 py-1 text-center disabled:cursor-not-allowed disabled:opacity-45 sm:w-[62px] [@media(max-height:480px)]:w-[44px] [@media(max-height:480px)]:px-0.5 [@media(max-height:480px)]:py-0.5`}
+                      >
+                        <span className="h-8 w-8 shrink-0 sm:h-10 sm:w-10 [@media(max-height:480px)]:h-7 [@media(max-height:480px)]:w-7">
+                          <TowerUnit typeId={tid} level={1} rarity={eqRarity} compact />
+                        </span>
+                        <span className="max-w-full truncate text-[9.5px] leading-none text-[#251b18] sm:text-[10.5px] [@media(max-height:480px)]:text-[8.5px]">
+                          {def.shortName}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-[9.5px] leading-none text-[#8a5b10] tabular-nums sm:text-[10px] [@media(max-height:480px)]:text-[8.5px]">
+                          <PixelCoin className="h-2.5 w-2.5 [@media(max-height:480px)]:h-2 [@media(max-height:480px)]:w-2" />
+                          {cost}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSlotIdx(null);
+                      setPreviewTypeId(null);
+                    }}
+                    aria-label="Đóng bảng dựng tháp"
+                    className="pixel-btn-dark ml-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center self-start sm:h-7 sm:w-7 [@media(max-height:480px)]:h-5 [@media(max-height:480px)]:w-5"
+                  >
+                    <PixelClose className="h-3 w-3 [@media(max-height:480px)]:h-2.5 [@media(max-height:480px)]:w-2.5" color="#fff9e8" />
+                  </button>
+                </div>
+              );
+            })()
+          ) : null
+        }
       />
 
-      {/* Sleek Single-Row Landscape-Ready Build / Upgrade Dock (ONLY shown when pad/tower selected) */}
-      {selectedSlotIdx !== null ? (
+      {/* Sleek Single-Row Upgrade / Sell Bar (ONLY shown when an existing tower is selected) */}
+      {selectedSlotIdx !== null && selectedTower ? (
         <footer
           className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
-          {!selectedTower ? (
-            <div className="pixel-panel pointer-events-auto flex max-w-[98vw] items-center gap-1.5 px-2 py-1 sm:gap-2.5 sm:px-3 sm:py-1.5">
-              {TOWER_LIST.map((def) => {
-                const eqRarity = meta.equippedRarity[def.id] ?? 'common';
-                const rarityDef = TOWER_RARITIES[eqRarity];
-                const cost = getTowerBuildCost(def.id, eqRarity);
-                const stats1 = applyMetaToTowerStats(
-                  getTowerStatsAtLevel(def.id, 1, eqRarity),
-                  def.id,
-                  meta,
-                );
-                const affordable = gold >= cost;
-                const isPreviewing = previewTypeId === def.id;
-
-                return (
-                  <button
-                    key={def.id}
-                    type="button"
-                    disabled={!affordable}
-                    onMouseEnter={() => setPreviewTypeId(def.id)}
-                    onMouseLeave={() => setPreviewTypeId(null)}
-                    onFocus={() => setPreviewTypeId(def.id)}
-                    onClick={() => handleBuild(def.id)}
-                    aria-label={`Dựng ${def.name} giá ${cost} vàng`}
-                    className={`${
-                      isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
-                    } flex shrink-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-2.5`}
-                  >
-                    <span className="h-9 w-9 shrink-0 sm:h-11 sm:w-11">
-                      <TowerUnit typeId={def.id} level={1} rarity={eqRarity} compact />
-                    </span>
-                    <div className="flex flex-col leading-tight">
-                      <span className="flex items-center gap-1 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
-                        <span>{def.name}</span>
-                        {eqRarity !== 'common' ? (
-                          <span
-                            className="hidden border border-[#251b18] px-1 text-[9px] sm:inline-block"
-                            style={{ backgroundColor: '#362924', color: rarityDef.color }}
-                          >
-                            {rarityDef.shortLabel}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="hidden items-center gap-2 whitespace-nowrap text-[10px] text-[#59463f] md:flex">
-                        <span className="inline-flex items-center gap-0.5">
-                          <PixelSword className="h-3 w-3" />
-                          {stats1.damage}
-                        </span>
-                        <span className="inline-flex items-center gap-0.5">
-                          <PixelTarget className="h-3 w-3" />
-                          {stats1.range}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#8a5b10]">
-                        <PixelCoin className="h-3.5 w-3.5" />
-                        {cost}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSlotIdx(null);
-                  setPreviewTypeId(null);
-                }}
-                aria-label="Đóng bảng dựng tháp"
-                className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
-              >
-                <PixelClose className="h-3.5 w-3.5" color="#fff9e8" />
-              </button>
-            </div>
-          ) : (
+          {
             (() => {
               const def = TOWER_DEFS[selectedTower.typeId];
               const rarityDef = TOWER_RARITIES[selectedTower.rarity];
@@ -1096,7 +1155,7 @@ export function StagePreviewScreen({
                       type="button"
                       disabled={!canUpgrade}
                       onClick={handleUpgrade}
-                      className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:px-3 sm:text-sm"
+                      className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs disabled:cursor-not-allowed disabled:opacity-65 disabled:brightness-90 sm:h-9 sm:px-3 sm:text-sm"
                     >
                       <PixelArrowUp className="h-3.5 w-3.5" color="#fff9e8" />
                       <span className="whitespace-nowrap">Nâng ({upgradeCost})</span>
@@ -1127,9 +1186,10 @@ export function StagePreviewScreen({
                 </div>
               );
             })()
-          )}
+          }
         </footer>
       ) : null}
+
 
       {/* Landscape-safe Pause Modal */}
       {isPaused && outcome === 'playing' ? (
@@ -1197,7 +1257,7 @@ export function StagePreviewScreen({
                 className="pixel-btn-dark inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm"
               >
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
-                <span>Về bản đồ</span>
+                <span>Về sảnh</span>
               </button>
             </div>
           </div>
@@ -1292,7 +1352,7 @@ export function StagePreviewScreen({
                 className="pixel-btn-dark inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 px-2 text-xs sm:h-10 sm:text-sm"
               >
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
-                <span className="whitespace-nowrap">Bản đồ</span>
+                <span className="whitespace-nowrap">Về sảnh</span>
               </button>
 
               {outcome === 'victory' && stage < TOTAL_STAGES ? (

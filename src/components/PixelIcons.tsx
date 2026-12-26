@@ -447,3 +447,40 @@ export function PixelGear({ className = 'h-4 w-4', color = INK }: IconProps) {
     </svg>
   );
 }
+
+export function PixelGroup({ className = 'h-4 w-4', color = '#3b6ea5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      {/* Center commander */}
+      <rect x="22" y="10" width="20" height="20" fill={INK} />
+      <rect x="26" y="14" width="12" height="12" fill="#f5cfa6" />
+      <rect x="22" y="8" width="20" height="8" fill={color} />
+      <rect x="16" y="30" width="32" height="24" fill={INK} />
+      <rect x="20" y="34" width="24" height="16" fill={color} />
+      <rect x="28" y="34" width="8" height="12" fill="#f5cc58" />
+      {/* Left ally */}
+      <rect x="6" y="18" width="14" height="14" fill={INK} />
+      <rect x="8" y="20" width="10" height="10" fill="#f5cfa6" />
+      <rect x="4" y="32" width="16" height="18" fill="#4e914a" />
+      {/* Right ally */}
+      <rect x="44" y="18" width="14" height="14" fill={INK} />
+      <rect x="46" y="20" width="10" height="10" fill="#f5cfa6" />
+      <rect x="44" y="32" width="16" height="18" fill="#c7523a" />
+    </svg>
+  );
+}
+
+export function PixelSnowflake({ className = 'h-4 w-4', color = '#38bdf8' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="28" y="6" width="8" height="52" fill={color} />
+      <rect x="6" y="28" width="52" height="8" fill={color} />
+      <rect x="14" y="14" width="8" height="8" fill={color} />
+      <rect x="42" y="14" width="8" height="8" fill={color} />
+      <rect x="14" y="42" width="8" height="8" fill={color} />
+      <rect x="42" y="42" width="8" height="8" fill={color} />
+      <rect x="24" y="24" width="16" height="16" fill="#e0f7ff" />
+    </svg>
+  );
+}
+

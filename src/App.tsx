@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { GAME_ASSETS } from './game/assetManifest';
 import {
   clearCampaignProgress,
+  getHighestUnlockedStage,
+  getNextPlayableStage,
   getStoryChapter,
   loadStageStars,
 } from './game/campaignWaves';
@@ -16,65 +18,54 @@ import {
   type PlayerMetaState,
 } from './game/playerMetaStore';
 import { getResolvedMapLayout } from './game/realCampaignData';
-import { TOWER_RARITIES } from './game/towerData';
+import {
+  ALL_TOWER_IDS,
+  TOWER_DEFS,
+  TOWER_RARITIES,
+  type TowerTypeId,
+} from './game/towerData';
 import { playHudClickSound } from './hud/soundFx';
-import { ChapterMapScreen } from './components/ChapterMapScreen';
 import { LobbyModal, type LobbyModalKind } from './components/LobbyModals';
 import {
   PixelArrowUp,
   PixelCard,
   PixelGear,
   PixelGem,
-  PixelMap,
+  PixelGroup,
   PixelPlay,
   PixelStar,
 } from './components/PixelIcons';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
 
-type AppView = 'chapter-map' | 'stage-preview' | 'lobby';
+type AppView = 'lobby' | 'stage-preview';
 
-const LOBBY_TOWERS = [
-  { id: 'archer' as const, label: 'Tháp Cung' },
-  { id: 'cannon' as const, label: 'Tháp Pháo' },
-  { id: 'mage' as const, label: 'Tháp Phép' },
-];
-
-const UPGRADE_BRANCHES: readonly MetaUpgradeBranch[] = [
-  'archer',
-  'cannon',
-  'mage',
-  'economy',
-];
-
-function getInitialPlayStage(): number {
-  const stars = loadStageStars();
-  for (let s = 1; s <= TOTAL_STAGES; s++) {
-    if (!stars[s]) return s;
-  }
-  return 1;
-}
+const UPGRADE_BRANCHES: readonly MetaUpgradeBranch[] = [...ALL_TOWER_IDS, 'economy'];
 
 function getInitialUrlParams(): { autostart: boolean; stageOverride: number | null } {
   if (typeof window === 'undefined') return { autostart: false, stageOverride: null };
   const params = new URLSearchParams(window.location.search);
   const autostart = params.get('autostart') === '1';
   const rawStage = Number(params.get('stage'));
+  const stars = loadStageStars();
+  const highest = getHighestUnlockedStage(stars);
   const stageOverride =
-    Number.isInteger(rawStage) && rawStage >= 1 && rawStage <= TOTAL_STAGES ? rawStage : null;
+    Number.isInteger(rawStage) && rawStage >= 1 && rawStage <= TOTAL_STAGES
+      ? Math.min(rawStage, highest)
+      : null;
   return { autostart, stageOverride };
 }
 
 /**
- * Main Pixel-Art Tower Defense App Shell.
- * - Real flex-column viewport layout (NO absolute overlapping header!).
- * - Dedicated 2-column horizontal layout on short mobile landscape phones (even 667×300!).
- * - Crisp 64×64 HD pixel-art animated tower showcase and 64×64 UI icons.
+ * Clean, compact Pixel-Art Tower Defense App Shell.
+ * - Sequential campaign progression: win stage N to unlock N+1 (no free stage skipping).
+ * - One primary hero CTA (`Bắt đầu`) + neat row of 4 optional buttons (`Lập nhóm`, `Nâng cấp`, `Rút thẻ`, `Cài đặt`).
+ * - Live 64×64 animated pedestal displays the player's equipped squad (1–5 towers).
  */
 export default function App() {
   const [urlInit] = useState(() => getInitialUrlParams());
   const [view, setView] = useState<AppView>(() => (urlInit.autostart ? 'stage-preview' : 'lobby'));
   const [selectedStage, setSelectedStage] = useState<number>(
-    () => urlInit.stageOverride ?? getInitialPlayStage(),
+    () => urlInit.stageOverride ?? getNextPlayableStage(loadStageStars()),
   );
   const [meta, setMeta] = useState<PlayerMetaState>(() => loadPlayerMeta());
   const [activeLobbyModal, setActiveLobbyModal] = useState<LobbyModalKind | null>(null);
@@ -100,40 +91,46 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [view, selectedStage]);
 
-  const totalStars = (() => {
+  const starsMap = useMemo(() => {
     void starTick;
-    const stars = loadStageStars();
-    return Object.values(stars).reduce((acc, s) => acc + s, 0);
-  })();
+    return loadStageStars();
+  }, [starTick]);
+
+  const totalStars = useMemo(
+    () => Object.values(starsMap).reduce((acc, s) => acc + s, 0),
+    [starsMap],
+  );
+
+  const highestUnlocked = getHighestUnlockedStage(starsMap);
 
   const hasAffordableUpgrade = UPGRADE_BRANCHES.some((b) => {
     const cost = getMetaUpgradeCost(b, meta.upgradeLevels[b] ?? 0);
     return cost !== null && meta.gems >= cost;
   });
 
-  // Pre-rendered crisp 64×64 PNG frame URLs (cached globally, zero SVG churn!)
-  const towerFrameUrls = useMemo(() => {
-    if (typeof document === 'undefined') return null;
-    return {
-      archer: getTowerCompositeThumb64('archer', frameTick % 15),
-      cannon: getTowerCompositeThumb64('cannon', (frameTick + 5) % 15),
-      mage: getTowerCompositeThumb64('mage', (frameTick + 10) % 15),
-    };
-  }, [frameTick]);
+  // Pre-rendered crisp 64×64 PNG frame URLs for the equipped squad (1–5 towers)
+  const squadFrameUrls = useMemo(() => {
+    if (typeof document === 'undefined') return {} as Partial<Record<TowerTypeId, string>>;
+    const map: Partial<Record<TowerTypeId, string>> = {};
+    meta.equippedSquad.forEach((tid, idx) => {
+      map[tid] = getTowerCompositeThumb64(tid, (frameTick + idx * 3) % 15);
+    });
+    return map;
+  }, [meta.equippedSquad, frameTick]);
 
-  if (view === 'chapter-map') {
-    return (
-      <ChapterMapScreen
-        selectedStage={selectedStage}
-        onSelectStage={setSelectedStage}
-        onOpenStagePreview={(stage) => {
-          setSelectedStage(stage);
-          setView('stage-preview');
-        }}
-        onBackToLobby={() => setView('lobby')}
-      />
-    );
-  }
+  // Allow Enter / Space to start directly from the clean lobby (when no modal is open)
+  useEffect(() => {
+    if (view !== 'lobby' || activeLobbyModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setSelectedStage(getNextPlayableStage(loadStageStars()));
+        setView('stage-preview');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, activeLobbyModal]);
 
   if (view === 'stage-preview') {
     return (
@@ -141,13 +138,25 @@ export default function App() {
         stage={selectedStage}
         meta={meta}
         onUpdateMeta={handleUpdateMeta}
-        onChangeStage={setSelectedStage}
-        onBackToMap={() => setView('chapter-map')}
+        onChangeStage={(nextStage) => {
+          const freshStars = loadStageStars();
+          const maxAllowed = getHighestUnlockedStage(freshStars);
+          const safeNext = Math.max(1, Math.min(maxAllowed, nextStage));
+          setStarTick((t) => t + 1);
+          setSelectedStage(safeNext);
+        }}
+        onBackToMap={() => {
+          const freshStars = loadStageStars();
+          setStarTick((t) => t + 1);
+          setSelectedStage(getNextPlayableStage(freshStars));
+          setView('lobby');
+        }}
       />
     );
   }
 
-  const chapter = getStoryChapter(selectedStage);
+  const chapter = getStoryChapter(highestUnlocked);
+  const squadCount = meta.equippedSquad.length;
 
   return (
     <main
@@ -174,11 +183,11 @@ export default function App() {
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'radial-gradient(circle at center, rgba(22, 16, 14, 0.22) 0%, rgba(22, 16, 14, 0.68) 100%)',
+            'radial-gradient(circle at center, rgba(22, 16, 14, 0.18) 0%, rgba(18, 13, 12, 0.72) 100%)',
         }}
       />
 
-      {/* Dedicated non-overlapping top resource bar (shrink-0, NEVER collides with hub!) */}
+      {/* Minimalist Top Bar (zero overlap, clean breathing room) */}
       <header className="relative z-20 flex h-[40px] shrink-0 items-center justify-between gap-2 px-3 sm:h-[48px] sm:px-5">
         <div className="flex items-center gap-1.5 sm:gap-2">
           <div className="pixel-panel-dark flex h-[28px] items-center gap-1.5 px-2 text-xs text-[#9ce4ff] sm:h-[32px] sm:px-2.5 sm:text-sm">
@@ -195,86 +204,93 @@ export default function App() {
 
         <div className="pixel-panel-dark flex h-[28px] items-center px-2.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:px-3 sm:text-sm">
           <span className="whitespace-nowrap">
-            Màn {selectedStage}/{TOTAL_STAGES} · {chapter.name}
+            Màn {highestUnlocked}/{TOTAL_STAGES} · {chapter.name}
           </span>
         </div>
       </header>
 
-      {/* Main flexible lobby area — switches to crisp 2-column horizontal layout on short landscape phones! */}
-      <div className="relative z-20 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-2 sm:px-5 sm:py-3">
-        <section className="grid w-full max-w-[600px] grid-cols-1 items-center gap-2.5 sm:gap-3.5 [@media(max-height:520px)]:max-w-[760px] [@media(max-height:520px)]:grid-cols-[1.08fr_0.92fr] [@media(max-height:520px)]:gap-4">
-          {/* LEFT (Landscape) / TOP (Portrait & Desktop): Title Crest + 64×64 Live Tower Trio */}
-          <div className="flex flex-col items-center gap-2 sm:gap-3">
-            <div className="pixel-panel w-full px-3 py-1.5 text-center sm:px-6 sm:py-3">
-              <h1 className="pixel-text-shadow-light text-xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:520px)]:text-2xl">
+      {/* Clean Centered Lobby Stage (switches gracefully to horizontal 2-col on short mobile landscape) */}
+      <div className="relative z-20 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-2 sm:px-6">
+        <section className="flex w-full max-w-[540px] flex-col items-center gap-3 sm:gap-4 [@media(max-height:480px)]:max-w-[740px] [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
+          {/* Brand Crest + Equipped Squad Live 64×64 Showcase */}
+          <div className="flex w-full flex-col items-center gap-2.5 sm:gap-3 [@media(max-height:480px)]:flex-1">
+            <div className="pixel-panel w-full px-4 py-2 text-center sm:px-6 sm:py-3">
+              <h1 className="pixel-text-shadow-light text-2xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:480px)]:text-2xl">
                 THỦ THÀNH PIXEL
               </h1>
-              <p className="mt-1 hidden text-xs text-[#695348] sm:block sm:text-sm [@media(max-height:520px)]:hidden">
-                50 Màn Chiến Dịch · Đồ Họa Pixel 64×64
+              <p className="mt-1 hidden text-xs text-[#695348] sm:block [@media(max-height:480px)]:hidden">
+                {chapter.name} · Vượt ải mở màn mới
               </p>
             </div>
 
-            <div className="pixel-panel-dark flex w-full items-end justify-around gap-2 px-2.5 py-2 sm:px-5 sm:py-3 [@media(max-height:520px)]:py-1.5">
-              {LOBBY_TOWERS.map((tw) => {
-                const eqRarity = meta.equippedRarity[tw.id];
-                const rarityDef = TOWER_RARITIES[eqRarity];
-                const src = towerFrameUrls?.[tw.id] ?? '';
-                return (
-                  <div key={tw.id} className="flex flex-col items-center gap-0.5 sm:gap-1">
-                    {src ? (
-                      <img
-                        src={src}
-                        alt={tw.label}
-                        draggable={false}
-                        className="pixelated h-16 w-16 sm:h-24 sm:w-24 [@media(max-height:520px)]:h-14 [@media(max-height:520px)]:w-14 [@media(max-height:360px)]:h-12 [@media(max-height:360px)]:w-12"
-                        style={{ imageRendering: 'pixelated' }}
+            {/* Live Equipped Squad Pedestal (1..5 crisp 64×64 towers) */}
+            <div className="pixel-panel-dark flex w-full flex-col gap-1.5 px-2.5 py-2 sm:px-4 sm:py-3 [@media(max-height:480px)]:py-2">
+              <div className="flex items-end justify-around gap-1.5 sm:gap-2">
+                {meta.equippedSquad.map((tid) => {
+                  const def = TOWER_DEFS[tid];
+                  const eqRarity = meta.equippedRarity[tid] ?? 'common';
+                  const rarityDef = TOWER_RARITIES[eqRarity];
+                  const src = squadFrameUrls[tid] ?? '';
+                  const imgSizeClass =
+                    squadCount >= 5
+                      ? 'h-12 w-12 sm:h-16 sm:w-16 [@media(max-height:480px)]:h-11 [@media(max-height:480px)]:w-11'
+                      : 'h-14 w-14 sm:h-20 sm:w-20 [@media(max-height:480px)]:h-12 [@media(max-height:480px)]:w-12';
+                  return (
+                    <div key={tid} className="flex min-w-0 flex-col items-center gap-0.5">
+                      {src ? (
+                        <img
+                          src={src}
+                          alt={def.name}
+                          draggable={false}
+                          className={`pixelated ${imgSizeClass}`}
+                          style={{ imageRendering: 'pixelated' }}
+                        />
+                      ) : null}
+                      <span
+                        className="h-[3px] w-7 sm:w-9"
+                        style={{ backgroundColor: rarityDef.borderColor }}
+                        aria-hidden="true"
                       />
-                    ) : null}
-                    <span className="text-[11px] text-[#fff7e2] sm:text-xs">{tw.label}</span>
-                    <span
-                      className="hidden text-[10px] sm:inline-block [@media(max-height:520px)]:hidden"
-                      style={{ color: rarityDef.color }}
-                    >
-                      {rarityDef.label}
-                    </span>
-                  </div>
-                );
-              })}
+                      <span className="truncate text-[10px] text-[#fff7e2] sm:text-xs">
+                        {def.shortName}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* RIGHT (Landscape) / BOTTOM (Portrait & Desktop): Clean Dedicated Button Slots */}
-          <div className="flex w-full flex-col gap-2 sm:gap-2.5">
-            {/* Primary Actions */}
-            <div className="grid grid-cols-2 gap-2 sm:gap-2.5 [@media(max-height:520px)]:grid-cols-1">
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'shield');
-                  setView('stage-preview');
-                }}
-                className="pixel-btn-green inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm sm:h-12 sm:text-base [@media(max-height:520px)]:h-11"
-              >
-                <PixelPlay className="h-4 w-4 shrink-0" color="#fff9e8" />
-                <span className="whitespace-nowrap">Bắt đầu</span>
-              </button>
+          {/* Action Hub: 1 Bold Hero CTA (`Bắt đầu`) + 4 Clean Secondary Controls */}
+          <div className="flex w-full flex-col gap-2 sm:gap-2.5 [@media(max-height:480px)]:w-[270px] [@media(max-height:480px)]:shrink-0">
+            <button
+              type="button"
+              data-start="true"
+              onClick={() => {
+                playHudClickSound(meta.settings.soundEnabled, 'shield');
+                setSelectedStage(getNextPlayableStage(loadStageStars()));
+                setView('stage-preview');
+              }}
+              className="pixel-btn-green inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 px-4 text-base tracking-wide sm:h-14 sm:text-lg [@media(max-height:480px)]:h-11"
+            >
+              <PixelPlay className="h-5 w-5 shrink-0" color="#fff9e8" />
+              <span className="whitespace-nowrap">Bắt đầu · Màn {highestUnlocked}</span>
+            </button>
 
+            <div className="grid w-full grid-cols-4 gap-1.5 sm:gap-2 [@media(max-height:480px)]:grid-cols-2">
               <button
                 type="button"
+                data-lobby-btn="squad"
                 onClick={() => {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setView('chapter-map');
+                  setActiveLobbyModal('squad');
                 }}
-                className="pixel-btn-gold inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm sm:h-12 sm:text-base [@media(max-height:520px)]:h-10"
+                className="pixel-btn-gold inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
               >
-                <PixelMap className="h-4 w-4 shrink-0" color="#251b18" />
-                <span className="whitespace-nowrap">Chọn màn</span>
+                <PixelGroup className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#3b6ea5" />
+                <span className="whitespace-nowrap">Lập nhóm</span>
               </button>
-            </div>
 
-            {/* Optional Feature Slots (zero forced selection!) */}
-            <div className="grid w-full grid-cols-3 gap-2">
               <button
                 type="button"
                 data-lobby-btn="upgrade"
@@ -282,9 +298,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('upgrade');
                 }}
-                className="pixel-btn relative inline-flex h-9 cursor-pointer flex-row items-center justify-center gap-1 px-1.5 text-[11px] sm:h-10 sm:gap-1.5 sm:px-2 sm:text-sm [@media(max-height:520px)]:h-11 [@media(max-height:520px)]:flex-col [@media(max-height:520px)]:gap-0.5"
+                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
               >
-                <PixelArrowUp className="h-4 w-4 shrink-0" color="#376b36" />
+                <PixelArrowUp className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#376b36" />
                 <span className="whitespace-nowrap">Nâng cấp</span>
                 {hasAffordableUpgrade ? (
                   <span
@@ -301,9 +317,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('summon');
                 }}
-                className="pixel-btn inline-flex h-9 cursor-pointer flex-row items-center justify-center gap-1 px-1.5 text-[11px] sm:h-10 sm:gap-1.5 sm:px-2 sm:text-sm [@media(max-height:520px)]:h-11 [@media(max-height:520px)]:flex-col [@media(max-height:520px)]:gap-0.5"
+                className="pixel-btn inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
               >
-                <PixelCard className="h-4 w-4 shrink-0" color="#9942bd" />
+                <PixelCard className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#9942bd" />
                 <span className="whitespace-nowrap">Rút thẻ</span>
               </button>
 
@@ -314,9 +330,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('settings');
                 }}
-                className="pixel-btn-dark inline-flex h-9 cursor-pointer flex-row items-center justify-center gap-1 px-1.5 text-[11px] sm:h-10 sm:gap-1.5 sm:px-2 sm:text-sm [@media(max-height:520px)]:h-11 [@media(max-height:520px)]:flex-col [@media(max-height:520px)]:gap-0.5"
+                className="pixel-btn-dark inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
               >
-                <PixelGear className="h-4 w-4 shrink-0" color="#fff9e8" />
+                <PixelGear className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#fff9e8" />
                 <span className="whitespace-nowrap">Cài đặt</span>
               </button>
             </div>
@@ -340,3 +356,4 @@ export default function App() {
     </main>
   );
 }
+

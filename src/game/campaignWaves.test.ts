@@ -7,7 +7,10 @@ import {
   evaluateWaveCallStatus,
   flattenWaveSpawns,
   getEarlyCallBonus,
+  getHighestUnlockedStage,
+  getNextPlayableStage,
   getStageWavePlan,
+  isStageUnlocked,
   selectTowerTargets,
 } from './campaignWaves.ts';
 
@@ -197,4 +200,32 @@ test('computeVictoryStars awards 3/2/1 stars cleanly and early call bonus scales
   assert.equal(computeVictoryStars(8, 20), 1);
   assert.equal(computeVictoryStars(1, 20), 1);
   assert.ok(getEarlyCallBonus(3) > getEarlyCallBonus(1));
+});
+
+test('sequential stage unlock strictly gates stage N+1 on clearing stage N', () => {
+  // Fresh player -> only stage 1 unlocked
+  assert.equal(getHighestUnlockedStage({}), 1);
+  assert.equal(isStageUnlocked(1, {}), true);
+  assert.equal(isStageUnlocked(2, {}), false);
+  assert.equal(getNextPlayableStage({}), 1);
+
+  // Even if stage 5 somehow had stars without stage 2, contiguous unlock stops at 2
+  const sparse = { 1: 3 as const, 5: 2 as const };
+  assert.equal(getHighestUnlockedStage(sparse), 2);
+  assert.equal(isStageUnlocked(2, sparse), true);
+  assert.equal(isStageUnlocked(3, sparse), false);
+  assert.equal(getNextPlayableStage(sparse), 2);
+
+  // Cleared stages 1..3 -> stage 4 is next playable
+  const prog = { 1: 3 as const, 2: 2 as const, 3: 1 as const };
+  assert.equal(getHighestUnlockedStage(prog), 4);
+  assert.equal(isStageUnlocked(4, prog), true);
+  assert.equal(isStageUnlocked(5, prog), false);
+  assert.equal(getNextPlayableStage(prog), 4);
+
+  // All 50 cleared -> capped cleanly at 50
+  const allCleared: Record<number, 1 | 2 | 3> = {};
+  for (let i = 1; i <= 50; i++) allCleared[i] = 3;
+  assert.equal(getHighestUnlockedStage(allCleared), 50);
+  assert.equal(getNextPlayableStage(allCleared), 50);
 });
