@@ -67,21 +67,12 @@ export function registerAssetServiceWorker(): void {
 }
 
 /**
- * Kick off non-blocking background preloading right after boot:
- * Lobby first -> Map & UI plates -> Arena & environment props.
+ * Kick off fast non-blocking background preloading right after boot:
+ * Lobby -> Stage 1 core textures + 50-stage Map zones -> remaining biome textures.
  */
 export function startProgressiveAssetPreload(): void {
   if (typeof window === 'undefined') return;
   void preloadAssetBatch(LOBBY_ASSET_URLS, 4).then(() => {
-    const loadNext = () => {
-      void preloadAssetBatch(MAP_ASSET_URLS, 3).then(() => {
-        void preloadAssetBatch(ARENA_ASSET_URLS, 3);
-      });
-    };
-    if ('requestIdleCallback' in window) {
-      (window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(loadNext);
-    } else {
-      globalThis.setTimeout(loadNext, 250);
-    }
+    void preloadAssetBatch([...MAP_ASSET_URLS, ...ARENA_ASSET_URLS], 6);
   });
 }

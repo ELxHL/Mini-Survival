@@ -334,3 +334,25 @@ export function PixelBolt({ className = 'h-3 w-3', color = '#f5cc58' }: IconProp
   );
 }
 
+export function PixelMap({ className = 'h-3.5 w-3.5', color = '#251b18' }: IconProps) {
+  return (
+    <svg viewBox="0 0 11 9" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="0" y="1" width="1" height="7" fill={color} />
+      <rect x="10" y="1" width="1" height="7" fill={color} />
+      <rect x="1" y="0" width="3" height="1" fill={color} />
+      <rect x="4" y="1" width="3" height="1" fill={color} />
+      <rect x="7" y="0" width="3" height="1" fill={color} />
+      <rect x="1" y="8" width="3" height="1" fill={color} />
+      <rect x="4" y="7" width="3" height="1" fill={color} />
+      <rect x="7" y="8" width="3" height="1" fill={color} />
+      <rect x="1" y="1" width="3" height="7" fill="#fff7e2" />
+      <rect x="4" y="2" width="3" height="5" fill="#d9c6a3" />
+      <rect x="7" y="1" width="3" height="7" fill="#fff7e2" />
+      <rect x="2" y="3" width="2" height="1" fill="#c73f3a" />
+      <rect x="5" y="4" width="2" height="1" fill="#4e914a" />
+      <rect x="8" y="3" width="1" height="2" fill="#c73f3a" />
+    </svg>
+  );
+}
+
+

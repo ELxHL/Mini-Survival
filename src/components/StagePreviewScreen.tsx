@@ -21,6 +21,7 @@ import {
   getTowerMuzzleOffset,
   resolveTowerAnimFrame,
 } from '../game/pixelTowers';
+import { prebakeModularStage } from '../game/modularMapBaker';
 import { getResolvedMapLayout } from '../game/realCampaignData';
 import { measurePolyline, samplePolylineAt } from '../game/roadMotion';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
@@ -44,8 +45,6 @@ import {
   PixelArrowLeft,
   PixelArrowUp,
   PixelBolt,
-  PixelChevronLeft,
-  PixelChevronRight,
   PixelClose,
   PixelCoin,
   PixelCrown,
@@ -207,6 +206,7 @@ export function StagePreviewScreen({
   const [hp, setHp] = useState<number>(wavePlan.maxHp);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [speedMult, setSpeedMult] = useState<1 | 2>(1);
   const [currentWave, setCurrentWave] = useState<number>(0); // 0 = before Wave 1
   const [queuePending, setQueuePending] = useState<number>(0);
   const [kills, setKills] = useState<number>(0);
@@ -246,6 +246,8 @@ export function StagePreviewScreen({
   metricsRef.current = roadMetrics;
   const pausedRef = useRef(isPaused);
   pausedRef.current = isPaused;
+  const speedMultRef = useRef<1 | 2>(speedMult);
+  speedMultRef.current = speedMult;
   const outcomeRef = useRef<MatchOutcome>(outcome);
   outcomeRef.current = outcome;
   const wavePlanRef = useRef(wavePlan);
@@ -320,9 +322,15 @@ export function StagePreviewScreen({
     [],
   );
 
-  // Reset campaign state cleanly whenever stage number changes
+  // Reset campaign state cleanly whenever stage number changes + pre-bake next stage quietly
   useEffect(() => {
     resetStageState(wavePlan);
+    if (stage < TOTAL_STAGES) {
+      const nextLayout = getResolvedMapLayout(stage + 1);
+      if (nextLayout.modular) {
+        prebakeModularStage(nextLayout.modular, `stage-${stage + 1}`);
+      }
+    }
   }, [stage, wavePlan, resetStageState]);
 
   const handleCallNextWave = useCallback(() => {
@@ -377,23 +385,27 @@ export function StagePreviewScreen({
     let lastTime = performance.now();
 
     const step = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(0.04, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const s = simRef.current;
-      s.elapsed += dt;
+      const subSteps = !pausedRef.current && outcomeRef.current === 'playing' ? speedMultRef.current : 1;
 
-      if (s.bannerTimer > 0) {
-        s.bannerTimer -= dt;
-        if (s.bannerTimer <= 0) {
-          setWaveBanner(null);
+      for (let sub = 0; sub < subSteps; sub++) {
+        const dt = rawDt;
+        s.elapsed += pausedRef.current && sub > 0 ? 0 : dt;
+
+        if (s.bannerTimer > 0) {
+          s.bannerTimer -= dt;
+          if (s.bannerTimer <= 0) {
+            setWaveBanner(null);
+          }
         }
-      }
 
-      s.flagHitFlash = Math.max(0, s.flagHitFlash - dt * 2.6);
+        s.flagHitFlash = Math.max(0, s.flagHitFlash - dt * 2.6);
 
-      if (!pausedRef.current && outcomeRef.current === 'playing') {
-        const metrics = metricsRef.current;
-        const activeTowers = towersRef.current;
+        if (!pausedRef.current && outcomeRef.current === 'playing') {
+          const metrics = metricsRef.current;
+          const activeTowers = towersRef.current;
 
         // 1. Drain wave spawn queue at exact per-group cadence
         if (s.spawnQueue.length > 0) {
@@ -765,6 +777,7 @@ export function StagePreviewScreen({
           setWaveBanner(null);
         }
       }
+      }
 
       setSimSnap({
         elapsed: s.elapsed,
@@ -820,13 +833,6 @@ export function StagePreviewScreen({
       theme: RANGE_THEMES[showType],
     };
   }, [selectedSlot, selectedTower, previewTypeId]);
-
-  const handleShiftStage = (delta: number) => {
-    const next = Math.max(1, Math.min(TOTAL_STAGES, stage + delta));
-    if (next === stage) return;
-    playHudClickSound(true, 'soft');
-    onChangeStage(next);
-  };
 
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
@@ -911,18 +917,8 @@ export function StagePreviewScreen({
           </div>
         </div>
 
-        <div className="pixel-panel pointer-events-auto flex h-[30px] items-center gap-1 px-1 sm:h-[34px] sm:gap-1.5 sm:px-1.5">
-          <button
-            type="button"
-            disabled={stage <= 1}
-            onClick={() => handleShiftStage(-1)}
-            aria-label="Màn trước"
-            className="pixel-btn-dark flex h-[22px] w-[22px] cursor-pointer items-center justify-center disabled:opacity-40 sm:h-6 sm:w-6"
-          >
-            <PixelChevronLeft className="h-3 w-3" color="#fff9e8" />
-          </button>
-
-          <div className="flex items-center gap-1 px-1 text-xs text-[#251b18] sm:text-sm">
+        <div className="pixel-panel pointer-events-auto flex h-[30px] items-center gap-1 px-2.5 sm:h-[34px] sm:px-3.5">
+          <div className="flex items-center gap-1 text-xs text-[#251b18] sm:text-sm">
             <span className="whitespace-nowrap">
               Màn {wavePlan.stage} · Đợt {currentWave}/{totalWaves}
             </span>
@@ -931,16 +927,6 @@ export function StagePreviewScreen({
               {wavePlan.chapterName}
             </span>
           </div>
-
-          <button
-            type="button"
-            disabled={stage >= TOTAL_STAGES}
-            onClick={() => handleShiftStage(1)}
-            aria-label="Màn tiếp"
-            className="pixel-btn-dark flex h-[22px] w-[22px] cursor-pointer items-center justify-center disabled:opacity-40 sm:h-6 sm:w-6"
-          >
-            <PixelChevronRight className="h-3 w-3" color="#fff9e8" />
-          </button>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
@@ -948,6 +934,22 @@ export function StagePreviewScreen({
             <PixelSword className="h-3 w-3" />
             <span className="tabular-nums">{kills}</span>
           </div>
+
+          <button
+            type="button"
+            data-speed-toggle
+            aria-pressed={speedMult === 2}
+            aria-label={speedMult === 2 ? 'Tốc độ x2 (nhấn để về x1)' : 'Bật tốc độ x2'}
+            onClick={() => {
+              playHudClickSound(true, 'soft');
+              setSpeedMult((v) => (v === 1 ? 2 : 1));
+            }}
+            className={`${
+              speedMult === 2 ? 'pixel-btn-gold' : 'pixel-btn-dark'
+            } flex h-[30px] min-w-[34px] cursor-pointer items-center justify-center px-1.5 text-xs tabular-nums sm:h-[34px] sm:min-w-[38px] sm:text-sm`}
+          >
+            x{speedMult}
+          </button>
 
           <button
             type="button"

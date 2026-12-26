@@ -12,6 +12,8 @@ import {
   getZoneForScrollX,
   type StageNode,
 } from '../game/chapterMapData';
+import { prebakeModularStage } from '../game/modularMapBaker';
+import { getResolvedMapLayout } from '../game/realCampaignData';
 import { playHudClickSound } from '../hud/soundFx';
 import {
   PixelArrowLeft,
@@ -20,14 +22,12 @@ import {
   PixelCrown,
   PixelPlay,
   PixelStar,
-  PixelTower,
 } from './PixelIcons';
 
 interface ChapterMapScreenProps {
   selectedStage: number;
   onSelectStage: (stage: number) => void;
   onOpenStagePreview: (stage: number) => void;
-  onOpenTowerShowcase?: () => void;
   onBackToLobby: () => void;
 }
 
@@ -41,7 +41,6 @@ export function ChapterMapScreen({
   selectedStage,
   onSelectStage,
   onOpenStagePreview,
-  onOpenTowerShowcase,
   onBackToLobby,
 }: ChapterMapScreenProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -57,6 +56,10 @@ export function ChapterMapScreen({
 
   useEffect(() => {
     setSavedStars(loadStageStars());
+    const layout = getResolvedMapLayout(selectedStage);
+    if (layout.modular) {
+      prebakeModularStage(layout.modular, `stage-${selectedStage}`);
+    }
   }, [selectedStage]);
 
   const trailPath = useMemo(() => buildSmoothSvgPath(CHAPTER_1_STAGES), []);
@@ -154,20 +157,6 @@ export function ChapterMapScreen({
               <PixelArrowLeft className="h-3 w-3.5" color="#251b18" />
               <span className="hidden sm:inline">Trang chủ</span>
             </button>
-
-            {onOpenTowerShowcase ? (
-              <button
-                type="button"
-                onClick={() => {
-                  playHudClickSound(true, 'soft');
-                  onOpenTowerShowcase();
-                }}
-                className="pixel-btn-gold inline-flex h-[32px] cursor-pointer items-center gap-1.5 px-2.5 text-xs sm:h-[36px] sm:px-3 sm:text-sm"
-              >
-                <PixelTower className="h-3.5 w-3.5" color="#251b18" />
-                <span className="whitespace-nowrap">Thử tháp</span>
-              </button>
-            ) : null}
           </div>
 
           <div className="pixel-panel pointer-events-auto flex h-[32px] max-w-[50vw] items-center px-3 text-xs text-[#251b18] sm:h-[36px] sm:px-4 sm:text-sm">

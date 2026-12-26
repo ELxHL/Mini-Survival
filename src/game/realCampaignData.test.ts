@@ -9,6 +9,7 @@ import {
   getResolvedMapLayout,
 } from './realCampaignData';
 
+import { countCannonRoadHits } from './modularMapGen';
 import { IMPORTED_CAMPAIGN_STAGES } from './importedCampaignStages';
 
 test('campaign has exactly 50 stages with BOSS strictly at 20, 35, 50 and all 50 imported maps loaded', () => {
@@ -25,10 +26,10 @@ test('campaign has exactly 50 stages with BOSS strictly at 20, 35, 50 and all 50
   assert.ok(REAL_STAGES.every((s) => s.mode === 'modular'));
 });
 
-test('all boss defs & all 50 imported resolved stages stay within arena bounds', () => {
+test('all boss defs & all 50 resolved stages have 5-6 Cannon-reachable slots within arena bounds', () => {
   for (const mapDef of Object.values(REAL_MAP_DEFS)) {
     assert.ok(mapDef.lowerLane.length >= 6, `${mapDef.id} lowerLane needs smooth waypoints`);
-    assert.equal(mapDef.towerSlots.length, 3, `${mapDef.id} must have 3 tower slots`);
+    assert.ok(mapDef.towerSlots.length >= 5 && mapDef.towerSlots.length <= 6, `${mapDef.id} must have 5-6 tower slots`);
     for (const pt of [...mapDef.lowerLane, ...(mapDef.upperLane ?? []), ...mapDef.towerSlots, mapDef.spawnPt, mapDef.exitPt]) {
       assert.ok(pt.x >= 0 && pt.x <= 1000 && pt.y >= 0 && pt.y <= 560, `${mapDef.id} point out of bounds: ${pt.x},${pt.y}`);
     }
@@ -40,6 +41,16 @@ test('all boss defs & all 50 imported resolved stages stay within arena bounds',
     assert.equal(layout.mode, 'modular');
     assert.ok(layout.modular, `Stage ${s} must resolve modular map data`);
     assert.ok(layout.lowerLane.length >= 2, `Stage ${s} must have a playable road`);
+    assert.ok(
+      layout.towerSlots.length >= 5 && layout.towerSlots.length <= 6,
+      `Stage ${s} must have 5-6 tower slots, got ${layout.towerSlots.length}`,
+    );
+    for (const slot of layout.towerSlots) {
+      assert.ok(
+        countCannonRoadHits(slot, layout.lowerLane, layout.upperLane) >= 4,
+        `Stage ${s} slot (${slot.x},${slot.y}) cannot be reached well by Level 1 Tháp Pháo`,
+      );
+    }
     for (const pt of [...layout.lowerLane, ...(layout.upperLane ?? []), ...layout.towerSlots, layout.spawnPt, layout.exitPt]) {
       assert.ok(pt.x >= 0 && pt.x <= 1000 && pt.y >= 0 && pt.y <= 560);
     }

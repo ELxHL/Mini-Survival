@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { GAME_ASSETS } from './game/assetManifest';
+import { loadStageStars } from './game/campaignWaves';
+import { TOTAL_STAGES } from './game/chapterMapData';
+import { prebakeModularStage } from './game/modularMapBaker';
 import { PIXEL_TOWER_FRAMES } from './game/pixelTowers';
+import { getResolvedMapLayout } from './game/realCampaignData';
 import { playHudClickSound } from './hud/soundFx';
 import { ChapterMapScreen } from './components/ChapterMapScreen';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
-import { SvgTrioShowcase } from './components/SvgTrioShowcase';
-import { PixelPlay, PixelTower } from './components/PixelIcons';
+import { PixelMap, PixelPlay } from './components/PixelIcons';
 
-type AppView = 'chapter-map' | 'stage-preview' | 'svg-trio' | 'lobby';
+type AppView = 'chapter-map' | 'stage-preview' | 'lobby';
 
 const LOBBY_TOWERS = [
   { id: 'archer' as const, label: 'Tháp Cung' },
@@ -15,22 +18,34 @@ const LOBBY_TOWERS = [
   { id: 'mage' as const, label: 'Tháp Phép' },
 ];
 
+function getInitialPlayStage(): number {
+  const stars = loadStageStars();
+  for (let s = 1; s <= TOTAL_STAGES; s++) {
+    if (!stars[s]) return s;
+  }
+  return 1;
+}
+
 /**
  * Main Pixel-Art Tower Defense app shell.
- * Opens on the main medieval pixel-art Lobby (`lobby`), then navigates to
- * the 50-stage campaign map (`chapter-map`) and playable stages (`stage-preview`).
+ * Opens on the main medieval pixel-art Lobby (`lobby`) with direct `Bắt đầu`
+ * gameplay entry and `Chọn màn` 50-stage campaign selector.
  */
 export default function App() {
   const [view, setView] = useState<AppView>('lobby');
-  const [selectedStage, setSelectedStage] = useState<number>(1);
+  const [selectedStage, setSelectedStage] = useState<number>(() => getInitialPlayStage());
   const [bgReady, setBgReady] = useState<boolean>(false);
   const [frameTick, setFrameTick] = useState<number>(0);
 
   useEffect(() => {
     if (view !== 'lobby') return;
+    const layout = getResolvedMapLayout(selectedStage);
+    if (layout.modular) {
+      prebakeModularStage(layout.modular, `stage-${selectedStage}`);
+    }
     const id = window.setInterval(() => setFrameTick((t) => (t + 1) % 15), 110);
     return () => window.clearInterval(id);
-  }, [view]);
+  }, [view, selectedStage]);
 
   if (view === 'chapter-map') {
     return (
@@ -41,7 +56,6 @@ export default function App() {
           setSelectedStage(stage);
           setView('stage-preview');
         }}
-        onOpenTowerShowcase={() => setView('svg-trio')}
         onBackToLobby={() => setView('lobby')}
       />
     );
@@ -57,14 +71,6 @@ export default function App() {
     );
   }
 
-  if (view === 'svg-trio') {
-    return (
-      <SvgTrioShowcase
-        onOpenLegacyMap={() => setView('chapter-map')}
-      />
-    );
-  }
-
   return (
     <main
       className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#2b3f57] select-none"
@@ -75,7 +81,7 @@ export default function App() {
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Full-bleed atmospheric backdrop with seamless dark gradient (ZERO horizontal cut stripes) */}
+      {/* Full-bleed atmospheric backdrop with seamless dark gradient */}
       <img
         src={GAME_ASSETS.bg.lobbyWinter}
         alt="Bối cảnh lâu đài mùa đông"
@@ -83,8 +89,8 @@ export default function App() {
         decoding="async"
         fetchPriority="high"
         onLoad={() => setBgReady(true)}
-        className={`pixelated pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ${
-          bgReady ? 'opacity-100' : 'opacity-90'
+        className={`pixelated pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-200 ${
+          bgReady ? 'opacity-100' : 'opacity-95'
         }`}
         style={{ imageRendering: 'pixelated' }}
       />
@@ -127,33 +133,34 @@ export default function App() {
           })}
         </div>
 
-        {/* Clean Primary Actions (zero duplicate buttons, zero mismatched cartoon icons) */}
+        {/* Clean Primary Actions: Bắt đầu (vào chơi ngay) + Chọn màn (bản đồ 50 màn) */}
         <div className="flex w-full items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               playHudClickSound(true, 'shield');
-              setView('chapter-map');
+              setView('stage-preview');
             }}
             className="pixel-btn-green inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 px-4 text-sm sm:h-11 sm:text-base"
           >
             <PixelPlay className="h-3.5 w-3.5" color="#fff9e8" />
-            <span className="whitespace-nowrap">Chơi Ngay</span>
+            <span className="whitespace-nowrap">Bắt đầu</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
               playHudClickSound(true, 'soft');
-              setView('svg-trio');
+              setView('chapter-map');
             }}
             className="pixel-btn-gold inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 px-4 text-sm sm:h-11 sm:text-base"
           >
-            <PixelTower className="h-3.5 w-3.5" color="#251b18" />
-            <span className="whitespace-nowrap">Thử 3 Tháp</span>
+            <PixelMap className="h-4 w-4" color="#251b18" />
+            <span className="whitespace-nowrap">Chọn màn</span>
           </button>
         </div>
       </div>
     </main>
   );
 }
+

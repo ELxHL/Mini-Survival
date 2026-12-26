@@ -6,6 +6,7 @@ import { GAME_ASSETS } from './assetManifest';
 import {
   MOD_MAP_H,
   MOD_MAP_W,
+  countCannonRoadHits,
   generateModularStageMap,
 } from './modularMapGen';
 
@@ -18,7 +19,7 @@ test('all 10 seamless AI textures exist on disk and stay lightweight', () => {
   }
 });
 
-test('every regular stage generates a genuinely unique, deterministic, in-bounds map', () => {
+test('every regular stage generates a genuinely unique, deterministic, in-bounds map with 5-6 Cannon-reachable slots', () => {
   const signatures = new Set<string>();
   const biomesSeen = new Set<string>();
   let totalBridges = 0;
@@ -37,18 +38,24 @@ test('every regular stage generates a genuinely unique, deterministic, in-bounds
     biomesSeen.add(m.biome.id);
     totalBridges += m.bridges.length;
 
-    // Bounds & tower separation sanity
-    assert.equal(m.towerSlots.length, 3);
+    // Bounds, Cannon-reach, & tower separation sanity
+    assert.ok(m.towerSlots.length >= 5 && m.towerSlots.length <= 6, `Stage ${s} must have 5-6 tower slots, got ${m.towerSlots.length}`);
+    for (const slot of m.towerSlots) {
+      assert.ok(
+        countCannonRoadHits(slot, m.lowerLane, m.upperLane) >= 4,
+        `Stage ${s} slot (${slot.x},${slot.y}) is too far from road for Level 1 Tháp Pháo`,
+      );
+    }
     for (const pt of [...m.lowerLane, ...(m.upperLane ?? []), ...m.towerSlots, m.spawnPt, m.exitPt]) {
       assert.ok(pt.x >= 0 && pt.x <= MOD_MAP_W && pt.y >= 0 && pt.y <= MOD_MAP_H, `Stage ${s} out of bounds`);
     }
-    for (let i = 0; i < 3; i++) {
-      for (let j = i + 1; j < 3; j++) {
+    for (let i = 0; i < m.towerSlots.length; i++) {
+      for (let j = i + 1; j < m.towerSlots.length; j++) {
         const d = Math.hypot(
           m.towerSlots[i].x - m.towerSlots[j].x,
           m.towerSlots[i].y - m.towerSlots[j].y,
         );
-        assert.ok(d >= 90, `Stage ${s} towers too close: ${d.toFixed(1)}px`);
+        assert.ok(d >= 84, `Stage ${s} towers too close: ${d.toFixed(1)}px`);
       }
     }
   }

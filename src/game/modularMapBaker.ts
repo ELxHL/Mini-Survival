@@ -43,12 +43,28 @@ function loadTexture(src: string): Promise<HTMLImageElement> {
   const p = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = (err) => reject(err);
+    img.decoding = 'async';
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => resolve(img), () => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
+    img.onerror = (err) => {
+      imageCache.delete(src);
+      reject(err);
+    };
     img.src = src;
   });
   imageCache.set(src, p);
   return p;
+}
+
+export function prebakeModularStage(map: ModularMapData, cacheKey?: string): void {
+  if (typeof document === 'undefined') return;
+  if (getCachedBakedStageUrl(map.stage, cacheKey)) return;
+  void bakeModularStageImage(map, cacheKey).catch(() => {});
 }
 
 function tracePolyline(ctx: CanvasRenderingContext2D, pts: readonly Point2D[]): void {
@@ -253,7 +269,9 @@ export async function bakeModularStageImage(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, MOD_MAP_W, MOD_MAP_H);
 
-  // Layer 7: Medieval Pixel-Art harmonization pass (exact 4x uniform square pixels: 250x140 -> 1000x560)
+  // Layer 7: Medieval Pixel-Art harmonization pass (exact 4x uniform square pixels: 250x140)
+  // Export directly at 250x140 so PNG encoding is ~16x faster & SVG <image style="image-rendering: pixelated">
+  // upscales crisply to 1000x560 on GPU with zero blur or extra memory bloat!
   const pxW = 250;
   const pxH = 140;
   const pxCanvas = document.createElement('canvas');
@@ -271,7 +289,6 @@ export async function bakeModularStageImage(
       const g = d[i + 1];
       const b = d[i + 2];
       const lum = r * 0.299 + g * 0.587 + b * 0.114;
-      // 28% desaturation toward warm neutral so pixel towers & heroes pop crisply
       const mr = r * 0.72 + lum * 0.28 + 2;
       const mg = g * 0.72 + lum * 0.28;
       const mb = b * 0.70 + lum * 0.30 - 3;
@@ -282,12 +299,11 @@ export async function bakeModularStageImage(
     }
     pctx.putImageData(imgData, 0, 0);
 
-    ctx.clearRect(0, 0, MOD_MAP_W, MOD_MAP_H);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(pxCanvas, 0, 0, MOD_MAP_W, MOD_MAP_H);
+    const url = pxCanvas.toDataURL('image/png');
+    bakedUrlCache.set(key, url);
+    return url;
   }
 
-  // Crisp PNG preserves sharp pixel-art edges without lossy WebP ringing
   const url = canvas.toDataURL('image/png');
   bakedUrlCache.set(key, url);
   return url;

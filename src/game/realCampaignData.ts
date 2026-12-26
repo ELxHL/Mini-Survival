@@ -31,8 +31,8 @@ export interface RealMapDef {
   lowerLane: readonly Point2D[];
   /** Optional secondary upper road waypoints for dual-lane loop maps */
   upperLane?: readonly Point2D[];
-  /** Exact 3 tower clearing spots calibrated inside the open central terrain */
-  towerSlots: readonly [Point2D, Point2D, Point2D];
+  /** Roadside tower clearing spots (5-6 per map) calibrated within short-range Cannon reach */
+  towerSlots: readonly Point2D[];
   /** Spawn & exit anchor points for optional gate/castle sprites */
   spawnPt: Point2D;
   exitPt: Point2D;
@@ -74,9 +74,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 944, y: 264 },
     ],
     towerSlots: [
-      { x: 282, y: 248 },
-      { x: 496, y: 256 },
-      { x: 710, y: 248 },
+      { x: 245, y: 230 },
+      { x: 375, y: 215 },
+      { x: 500, y: 345 },
+      { x: 635, y: 215 },
+      { x: 755, y: 230 },
     ],
     spawnPt: { x: 52, y: 266 },
     exitPt: { x: 944, y: 264 },
@@ -100,9 +102,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 948, y: 256 },
     ],
     towerSlots: [
-      { x: 345, y: 228 },
-      { x: 495, y: 238 },
-      { x: 645, y: 228 },
+      { x: 245, y: 230 },
+      { x: 365, y: 185 },
+      { x: 495, y: 185 },
+      { x: 625, y: 185 },
+      { x: 745, y: 230 },
     ],
     spawnPt: { x: 48, y: 256 },
     exitPt: { x: 948, y: 256 },
@@ -125,9 +129,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 948, y: 258 },
     ],
     towerSlots: [
-      { x: 488, y: 242 },
-      { x: 626, y: 248 },
-      { x: 572, y: 334 },
+      { x: 195, y: 300 },
+      { x: 340, y: 195 },
+      { x: 488, y: 230 },
+      { x: 626, y: 230 },
+      { x: 760, y: 280 },
     ],
     spawnPt: { x: 48, y: 454 },
     exitPt: { x: 948, y: 258 },
@@ -161,9 +167,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 952, y: 262 },
     ],
     towerSlots: [
-      { x: 348, y: 232 },
-      { x: 500, y: 224 },
-      { x: 652, y: 232 },
+      { x: 270, y: 225 },
+      { x: 385, y: 205 },
+      { x: 500, y: 325 },
+      { x: 615, y: 205 },
+      { x: 730, y: 225 },
     ],
     spawnPt: { x: 48, y: 262 },
     exitPt: { x: 952, y: 262 },
@@ -189,9 +197,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 952, y: 232 },
     ],
     towerSlots: [
-      { x: 390, y: 162 },
-      { x: 492, y: 164 },
-      { x: 594, y: 162 },
+      { x: 180, y: 205 },
+      { x: 320, y: 325 },
+      { x: 465, y: 305 },
+      { x: 625, y: 355 },
+      { x: 750, y: 295 },
     ],
     spawnPt: { x: 48, y: 232 },
     exitPt: { x: 952, y: 232 },
@@ -226,9 +236,11 @@ export const REAL_MAP_DEFS: Record<RealMapId, RealMapDef> = {
       { x: 948, y: 270 },
     ],
     towerSlots: [
-      { x: 360, y: 204 },
-      { x: 500, y: 204 },
-      { x: 640, y: 204 },
+      { x: 240, y: 220 },
+      { x: 370, y: 205 },
+      { x: 500, y: 320 },
+      { x: 630, y: 205 },
+      { x: 760, y: 220 },
     ],
     spawnPt: { x: 52, y: 270 },
     exitPt: { x: 948, y: 270 },
@@ -335,7 +347,7 @@ export function getResolvedMapLayout(stage: number): {
   modular?: ModularMapData;
   lowerLane: readonly Point2D[];
   upperLane?: readonly Point2D[];
-  towerSlots: readonly [Point2D, Point2D, Point2D];
+  towerSlots: readonly Point2D[];
   spawnPt: Point2D;
   exitPt: Point2D;
 } {

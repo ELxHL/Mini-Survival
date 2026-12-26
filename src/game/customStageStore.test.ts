@@ -20,7 +20,7 @@ test('blank custom stage starts empty with safe tower slots', () => {
   assert.equal(blank.upperCtrl.length, 0);
   assert.equal(blank.streamCtrl.length, 0);
   assert.equal(blank.props.length, 0);
-  assert.equal(blank.towerSlots.length, 3);
+  assert.equal(blank.towerSlots.length, 5);
 
   const mod = buildModularDataFromCustom(blank);
   assert.equal(mod.lowerLane.length, 0);

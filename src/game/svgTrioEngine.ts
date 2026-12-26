@@ -338,12 +338,15 @@ function normalizeAngle(from: number, to: number): number {
 }
 
 function buildActiveSlots(
-  towerSlots: readonly [Point2D, Point2D, Point2D],
+  towerSlots: readonly Point2D[],
 ): readonly [TrioTowerSlotDef, TrioTowerSlotDef, TrioTowerSlotDef] {
+  const s0 = towerSlots[0] ?? { x: 282, y: 248 };
+  const s1 = towerSlots[1] ?? { x: 496, y: 256 };
+  const s2 = towerSlots[2] ?? { x: 710, y: 248 };
   return [
-    { slotIndex: 0, typeId: 'archer', x: towerSlots[0].x, y: towerSlots[0].y },
-    { slotIndex: 1, typeId: 'cannon', x: towerSlots[1].x, y: towerSlots[1].y },
-    { slotIndex: 2, typeId: 'mage', x: towerSlots[2].x, y: towerSlots[2].y },
+    { slotIndex: 0, typeId: 'archer', x: s0.x, y: s0.y },
+    { slotIndex: 1, typeId: 'cannon', x: s1.x, y: s1.y },
+    { slotIndex: 2, typeId: 'mage', x: s2.x, y: s2.y },
   ];
 }
 

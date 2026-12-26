@@ -275,7 +275,7 @@ export interface ModularMapData {
   streamWidth: number;
   roadWidth: number;
   bridges: readonly ModularBridge[];
-  towerSlots: readonly [Point2D, Point2D, Point2D];
+  towerSlots: readonly Point2D[];
   spawnPt: Point2D;
   exitPt: Point2D;
   groundPatches: readonly GroundPatch[];
@@ -451,7 +451,7 @@ function buildRoadsAndSlots(
   archetype: RoadArchetype;
   lowerLane: Point2D[];
   upperLane?: Point2D[];
-  towerSlots: [Point2D, Point2D, Point2D];
+  towerSlots: Point2D[];
   streamXBase: number;
   hasStream: boolean;
 } {
@@ -603,42 +603,159 @@ function buildRoadsAndSlots(
   };
 }
 
-function nudgeSlotsAwayFromHazards(
-  slots: [Point2D, Point2D, Point2D],
+/**
+ * Counts how many sampled road points fall cleanly inside Level 1 Tháp Pháo's
+ * elliptical range (rx = 144, ry = 144 * 0.72 = 103.68, inner radius <= 0.90)
+ * so every tower slot is guaranteed useful for short-range Cannon towers.
+ */
+export function countCannonRoadHits(
+  pt: Point2D,
+  lowerLane: readonly Point2D[],
+  upperLane?: readonly Point2D[],
+): number {
+  const rx = 144;
+  const ry = 144 * 0.72;
+  let hits = 0;
+  for (const p of lowerLane) {
+    const nx = (p.x - pt.x) / rx;
+    const ny = (p.y - pt.y) / ry;
+    if (nx * nx + ny * ny <= 0.90) hits++;
+  }
+  if (upperLane) {
+    for (const p of upperLane) {
+      const nx = (p.x - pt.x) / rx;
+      const ny = (p.y - pt.y) / ry;
+      if (nx * nx + ny * ny <= 0.90) hits++;
+    }
+  }
+  return hits;
+}
+
+/**
+ * Generates 5–6 well-spaced, unobstructed tower pads nestled alongside the road
+ * so every single pad sits clear of water/lava/spawn/exit AND is comfortably
+ * within Level 1 Tháp Pháo blast range.
+ */
+export function placeRoadsideTowerSlots(
   lowerLane: readonly Point2D[],
   upperLane: readonly Point2D[] | undefined,
   stream: readonly Point2D[] | undefined,
-): [Point2D, Point2D, Point2D] {
-  const placed: Point2D[] = [];
-  return slots.map((base) => {
-    let best = { ...base };
-    let bestScore = -Infinity;
+  seedSlots: readonly Point2D[],
+  targetCount = 5,
+): Point2D[] {
+  const spawnPt = lowerLane[0] ?? { x: 54, y: 274 };
+  const exitPt = lowerLane[lowerLane.length - 1] ?? { x: 946, y: 274 };
 
-    const score = (p: Point2D): number => {
-      if (p.x < 165 || p.x > 835 || p.y < 146 || p.y > 372) return -9999;
-      let dRoad = minDistToPolyline(p, lowerLane);
-      if (upperLane) dRoad = Math.min(dRoad, minDistToPolyline(p, upperLane));
-      const dStream = stream ? minDistToPolyline(p, stream) : 140;
-      const dPeer = placed.length > 0 ? Math.min(...placed.map((q) => Math.hypot(p.x - q.x, p.y - q.y))) : 200;
-      if (dRoad < 60 || dStream < 60 || dPeer < 120) {
-        return Math.min(dRoad, dStream, dPeer) - 1000;
+  const inSafeBounds = (p: Point2D) =>
+    p.x >= 116 &&
+    p.x <= 884 &&
+    p.y >= 108 &&
+    p.y <= 424 &&
+    Math.hypot(p.x - spawnPt.x, p.y - spawnPt.y) >= 88 &&
+    Math.hypot(p.x - exitPt.x, p.y - exitPt.y) >= 88;
+
+  const getRoadDist = (p: Point2D) => {
+    let d = minDistToPolyline(p, lowerLane);
+    if (upperLane && upperLane.length > 1) d = Math.min(d, minDistToPolyline(p, upperLane));
+    return d;
+  };
+
+  const getStreamDist = (p: Point2D) => (stream && stream.length > 1 ? minDistToPolyline(p, stream) : 140);
+
+  // Build dense pool of roadside normal-offset candidates along both lanes
+  const pool: Array<{ pt: Point2D; dRoad: number; dStream: number; hits: number }> = [];
+  const tryPush = (rawX: number, rawY: number, minRoad = 55, maxRoad = 92, minStream = 48) => {
+    const pt = { x: Math.round(rawX), y: Math.round(rawY) };
+    if (!inSafeBounds(pt)) return;
+    const dRoad = getRoadDist(pt);
+    if (dRoad < minRoad || dRoad > maxRoad) return;
+    const dStream = getStreamDist(pt);
+    if (dStream < minStream) return;
+    const hits = countCannonRoadHits(pt, lowerLane, upperLane);
+    if (hits < 4) return;
+    pool.push({ pt, dRoad, dStream, hits });
+  };
+
+  const lanes = upperLane && upperLane.length > 1 ? [lowerLane, upperLane] : [lowerLane];
+  for (const lane of lanes) {
+    const startIdx = Math.max(1, Math.floor(lane.length * 0.08));
+    const endIdx = Math.min(lane.length - 2, Math.ceil(lane.length * 0.92));
+    for (let i = startIdx; i <= endIdx; i++) {
+      const prev = lane[Math.max(0, i - 1)];
+      const next = lane[Math.min(lane.length - 1, i + 1)];
+      const tx = next.x - prev.x;
+      const ty = next.y - prev.y;
+      const len = Math.hypot(tx, ty) || 1;
+      const nx = -ty / len;
+      const ny = tx / len;
+      for (const offset of [60, 68, 76, 84, -60, -68, -76, -84]) {
+        tryPush(lane[i].x + nx * offset, lane[i].y + ny * offset);
       }
-      return Math.min(dRoad, 95) + Math.min(dStream, 85) * 0.45 - Math.hypot(p.x - base.x, p.y - base.y) * 0.35;
-    };
+    }
+  }
 
-    for (let dx = -64; dx <= 64; dx += 16) {
-      for (let dy = -64; dy <= 64; dy += 16) {
+  // Fallback coarse interior grid sweep in case tight curves create pockets
+  for (let gx = 128; gx <= 872; gx += 26) {
+    for (let gy = 114; gy <= 418; gy += 26) {
+      tryPush(gx, gy, 54, 94, 46);
+    }
+  }
+
+  const placed: Point2D[] = [];
+
+  // 1. Try keeping nudged seed slots that respect Cannon range & clearances
+  for (const base of seedSlots) {
+    let best: Point2D | null = null;
+    let bestScore = -Infinity;
+    for (let dx = -48; dx <= 48; dx += 12) {
+      for (let dy = -48; dy <= 48; dy += 12) {
         const cand = { x: Math.round(base.x + dx), y: Math.round(base.y + dy) };
-        const sc = score(cand);
-        if (sc > bestScore) {
-          bestScore = sc;
+        if (!inSafeBounds(cand)) continue;
+        const dRoad = getRoadDist(cand);
+        const dStream = getStreamDist(cand);
+        const hits = countCannonRoadHits(cand, lowerLane, upperLane);
+        if (dRoad < 56 || dRoad > 90 || dStream < 48 || hits < 5) continue;
+        const dPeer = placed.length > 0 ? Math.min(...placed.map((q) => Math.hypot(cand.x - q.x, cand.y - q.y))) : 240;
+        if (dPeer < 108) continue;
+        const score = hits * 3 + Math.min(dStream, 80) * 0.4 - Math.abs(dRoad - 70) * 0.8 - Math.hypot(dx, dy) * 0.3;
+        if (score > bestScore) {
+          bestScore = score;
           best = cand;
         }
       }
     }
-    placed.push(best);
-    return best;
-  }) as [Point2D, Point2D, Point2D];
+    if (best) placed.push(best);
+    if (placed.length >= targetCount) break;
+  }
+
+  // 2. Fill up to targetCount with maximum spatial spread & strong Cannon coverage
+  for (const minPeerDist of [112, 98, 86]) {
+    while (placed.length < targetCount) {
+      let bestCand: Point2D | null = null;
+      let bestScore = -Infinity;
+      for (const c of pool) {
+        const dPeer =
+          placed.length > 0
+            ? Math.min(...placed.map((q) => Math.hypot(c.pt.x - q.x, c.pt.y - q.y)))
+            : 260;
+        if (dPeer < minPeerDist) continue;
+        // Favor wide horizontal spread, sweet-spot distance from road (~68px), and high Cannon road coverage
+        const score =
+          Math.min(dPeer, 220) * 1.15 +
+          Math.min(c.hits, 14) * 5.2 +
+          Math.min(c.dStream, 85) * 0.35 -
+          Math.abs(c.dRoad - 68) * 1.25;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCand = c.pt;
+        }
+      }
+      if (!bestCand) break;
+      placed.push(bestCand);
+    }
+  }
+
+  return placed.sort((a, b) => a.x - b.x || a.y - b.y);
 }
 
 function buildStreamCurve(
@@ -663,7 +780,7 @@ function placeScenicProps(
   lowerLane: readonly Point2D[],
   upperLane: readonly Point2D[] | undefined,
   stream: readonly Point2D[] | undefined,
-  slots: readonly [Point2D, Point2D, Point2D],
+  slots: readonly Point2D[],
   bridges: readonly ModularBridge[],
   spawnPt: Point2D,
   exitPt: Point2D,
@@ -776,11 +893,13 @@ export function generateModularStageMap(stage: number): ModularMapData {
   const biome = getBiomeForStage(clamped);
   const shape = buildRoadsAndSlots(clamped, rng);
   const streamPoints = shape.hasStream ? buildStreamCurve(shape.streamXBase, rng) : undefined;
-  const towerSlots = nudgeSlotsAwayFromHazards(
-    shape.towerSlots,
+  const targetSlotCount = clamped % 2 === 0 ? 6 : 5;
+  const towerSlots = placeRoadsideTowerSlots(
     shape.lowerLane,
     shape.upperLane,
     streamPoints,
+    shape.towerSlots,
+    targetSlotCount,
   );
 
   const bridges: ModularBridge[] = [];

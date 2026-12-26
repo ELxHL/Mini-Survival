@@ -36,7 +36,7 @@ export interface CustomStageData {
   lowerCtrl: Point2D[];
   upperCtrl: Point2D[];
   streamCtrl: Point2D[];
-  towerSlots: [Point2D, Point2D, Point2D];
+  towerSlots: Point2D[];
   props: CustomStageProp[];
   updatedAt: number;
 }
@@ -152,9 +152,11 @@ export function buildBlankCustomStage(
     upperCtrl: [],
     streamCtrl: [],
     towerSlots: [
-      { x: 320, y: 260 },
-      { x: 500, y: 260 },
-      { x: 680, y: 260 },
+      { x: 210, y: 210 },
+      { x: 360, y: 330 },
+      { x: 500, y: 210 },
+      { x: 645, y: 330 },
+      { x: 790, y: 210 },
     ],
     props: [],
     updatedAt: Date.now(),
@@ -182,11 +184,10 @@ export function seedCustomFromExistingStage(stage: number): CustomStageData {
     lowerCtrl: pickEven(mod.lowerLane, 7),
     upperCtrl: mod.upperLane ? pickEven(mod.upperLane, 7) : [],
     streamCtrl: mod.streamPoints ? pickEven(mod.streamPoints, 5) : [],
-    towerSlots: [
-      { x: Math.round(mod.towerSlots[0].x), y: Math.round(mod.towerSlots[0].y) },
-      { x: Math.round(mod.towerSlots[1].x), y: Math.round(mod.towerSlots[1].y) },
-      { x: Math.round(mod.towerSlots[2].x), y: Math.round(mod.towerSlots[2].y) },
-    ],
+    towerSlots: mod.towerSlots.map((slot) => ({
+      x: Math.round(slot.x),
+      y: Math.round(slot.y),
+    })),
     props: mod.props.map((p, idx) => ({
       uid: `seed-${stage}-${idx}`,
       id: p.id,
@@ -260,11 +261,10 @@ export function buildModularDataFromCustom(data: CustomStageData): ModularMapDat
     streamWidth: 46,
     roadWidth: 64,
     bridges,
-    towerSlots: [
-      { x: Math.round(data.towerSlots[0].x), y: Math.round(data.towerSlots[0].y) },
-      { x: Math.round(data.towerSlots[1].x), y: Math.round(data.towerSlots[1].y) },
-      { x: Math.round(data.towerSlots[2].x), y: Math.round(data.towerSlots[2].y) },
-    ],
+    towerSlots: data.towerSlots.map((slot) => ({
+      x: Math.round(slot.x),
+      y: Math.round(slot.y),
+    })),
     spawnPt,
     exitPt,
     groundPatches: [
@@ -417,7 +417,7 @@ export function generateStagesExportHtml(stages: readonly CustomStageData[]): st
             Nền: <b>${escapeHtml(mod.biome.label)}</b> |
             Loại đường: <b>${st.roadKind === 'stone' ? 'Đá cuội' : 'Đất'}</b> |
             Loại nước: <b>${st.streamKind === 'lava' ? 'Dung nham' : 'Sông nước'}</b> |
-            3 tháp: ${st.towerSlots.map((t, i) => `T${i + 1}(${t.x},${t.y})`).join(', ')}
+            ${st.towerSlots.length} tháp: ${st.towerSlots.map((t, i) => `T${i + 1}(${t.x},${t.y})`).join(', ')}
           </p>
         </section>
       `;

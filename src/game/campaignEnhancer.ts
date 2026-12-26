@@ -9,6 +9,7 @@ import {
   BIOME_PALETTES,
   MOD_MAP_H,
   MOD_MAP_W,
+  placeRoadsideTowerSlots,
   type ModularBiomeId,
 } from './modularMapGen';
 
@@ -197,7 +198,7 @@ function buildGeometry(
   lowerCtrl: Point2D[];
   upperCtrl: Point2D[];
   streamCtrl: Point2D[];
-  towerSlots: [Point2D, Point2D, Point2D];
+  towerSlots: Point2D[];
 } {
   const j = (amp: number) => (rng() - 0.5) * 2 * amp;
   let lower: Point2D[] = [];
@@ -550,35 +551,18 @@ function buildGeometry(
         ]
     : [];
 
-  // Nudge tower slots cleanly away from roads and streams so towers always sit on solid ground
-  const lowerSample = sampleEditorSpline(lowerCtrl, 6, true);
-  const upperSample = upperCtrl.length >= 2 ? sampleEditorSpline(upperCtrl, 6, true) : undefined;
+  // Generate 5–6 well-spaced roadside tower slots where EVERY slot reaches the road even with Level 1 Tháp Pháo
+  const lowerSample = sampleEditorSpline(lowerCtrl, 7, true);
+  const upperSample = upperCtrl.length >= 2 ? sampleEditorSpline(upperCtrl, 7, true) : undefined;
   const streamSample = streamCtrl.length >= 2 ? sampleEditorSpline(streamCtrl, 6, false) : undefined;
-  const placedSlots: Point2D[] = [];
-
-  const towerSlots = rawSlots.map((base) => {
-    let best = clampPt(base.x, base.y, 165, 835, 148, 378);
-    let bestScore = -Infinity;
-    for (let dx = -64; dx <= 64; dx += 16) {
-      for (let dy = -64; dy <= 64; dy += 16) {
-        const cand = clampPt(base.x + dx, base.y + dy, 160, 840, 144, 386);
-        let dRoad = minDistToPolyline(cand, lowerSample);
-        if (upperSample) dRoad = Math.min(dRoad, minDistToPolyline(cand, upperSample));
-        const dStream = streamSample ? minDistToPolyline(cand, streamSample) : 140;
-        const dPeer = placedSlots.length > 0 ? Math.min(...placedSlots.map((q) => Math.hypot(cand.x - q.x, cand.y - q.y))) : 200;
-        const score =
-          dRoad < 58 || dStream < 56 || dPeer < 116
-            ? Math.min(dRoad, dStream, dPeer) - 1000
-            : Math.min(dRoad, 92) + Math.min(dStream, 82) * 0.45 - Math.hypot(cand.x - base.x, cand.y - base.y) * 0.35;
-        if (score > bestScore) {
-          bestScore = score;
-          best = cand;
-        }
-      }
-    }
-    placedSlots.push(best);
-    return best;
-  }) as [Point2D, Point2D, Point2D];
+  const targetSlotCount = stage === 20 || stage === 35 || stage === 50 || stage % 2 === 0 ? 6 : 5;
+  const towerSlots = placeRoadsideTowerSlots(
+    lowerSample,
+    upperSample,
+    streamSample,
+    rawSlots,
+    targetSlotCount,
+  );
 
   return { lowerCtrl, upperCtrl, streamCtrl, towerSlots };
 }
@@ -609,7 +593,7 @@ function placeRichScenery(
   lowerCtrl: readonly Point2D[],
   upperCtrl: readonly Point2D[],
   streamCtrl: readonly Point2D[],
-  towerSlots: readonly [Point2D, Point2D, Point2D],
+  towerSlots: readonly Point2D[],
   rng: () => number,
 ): CustomStageProp[] {
   const palette = BIOME_PALETTES[biomeId];
@@ -668,7 +652,7 @@ function placeRichScenery(
 
   const tryAdd = (id: AssetPropId, minGap: number, preferEdge: boolean, scaleRange: [number, number]): boolean => {
     const meta = PROP_META[id];
-    for (let attempt = 0; attempt < 95; attempt++) {
+    for (let attempt = 0; attempt < 135; attempt++) {
       const scale = Number((scaleRange[0] + rng() * (scaleRange[1] - scaleRange[0])).toFixed(2));
       const w = Math.round(meta.w * scale);
       let x: number;
@@ -729,15 +713,19 @@ function placeRichScenery(
   const treeTarget = 10 + (stage % 3);
   for (let i = 0; i < treeTarget; i++) {
     const id = palette.treeProps[Math.floor(rng() * palette.treeProps.length)];
-    tryAdd(id, 50, true, [0.78, 1.12]);
+    tryAdd(id, 48, true, [0.78, 1.12]);
   }
 
-  // Pass 4: Cozy ground details & resource clusters (7–9 pieces)
+  // Pass 4: Cozy ground details & resource clusters (ensuring >= 18 rich props total)
   const detailTarget = 8 + (stage % 2);
   for (let i = 0; i < detailTarget; i++) {
     const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
     const meta = PROP_META[id];
-    tryAdd(id, meta.isGroundDetail ? 38 : 44, false, meta.isGroundDetail ? [0.72, 1.02] : [0.72, 0.98]);
+    tryAdd(id, meta.isGroundDetail ? 36 : 42, false, meta.isGroundDetail ? [0.72, 1.02] : [0.72, 0.98]);
+  }
+  for (let extra = 0; extra < 10 && placed.length < 18; extra++) {
+    const id = palette.detailProps[Math.floor(rng() * palette.detailProps.length)];
+    tryAdd(id, 34, false, [0.7, 0.95]);
   }
 
   return placed.sort((a, b) => a.y - b.y);

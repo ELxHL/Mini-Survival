@@ -167,43 +167,29 @@ export const PROP_META: Record<AssetPropId, PropCatalogItem> = PROP_CATALOG.redu
 
 export const LOBBY_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.lobbyWinter,
-  ...Object.values(GAME_ASSETS.hud),
 ];
 
 export const MAP_ASSET_URLS: readonly string[] = [
   GAME_ASSETS.bg.zone1,
   GAME_ASSETS.bg.zone2,
   GAME_ASSETS.bg.zone3,
-  ...Object.values(GAME_ASSETS.ui),
 ];
 
 export const ARENA_ASSET_URLS: readonly string[] = [
-  GAME_ASSETS.bg.arenaMeadow,
-  GAME_ASSETS.bg.arenaAutumn,
-  GAME_ASSETS.bg.arenaValley,
-  GAME_ASSETS.bg.arenaRuins,
-  GAME_ASSETS.bg.arenaHighland,
-  GAME_ASSETS.bg.arenaSunset,
-  GAME_ASSETS.bg.arenaBamboo,
-  GAME_ASSETS.bg.arenaCoast,
-  GAME_ASSETS.bg.arenaCanyon,
-  GAME_ASSETS.bg.arenaBlossom,
-  GAME_ASSETS.bg.stageRealVillage,
-  GAME_ASSETS.bg.stageRealBlossom,
-  GAME_ASSETS.bg.stageRealAutumn,
-  GAME_ASSETS.bg.stageBoss20,
-  GAME_ASSETS.bg.stageBoss35,
-  GAME_ASSETS.bg.stageBoss50,
-  ...Object.values(GAME_ASSETS.arena),
-  ...Object.values(GAME_ASSETS.textures),
-  ...Object.values(GAME_ASSETS.towers),
-  ...Object.values(GAME_ASSETS.defenders),
-  ...Object.values(GAME_ASSETS.enemies),
-  ...Object.values(GAME_ASSETS.props),
+  GAME_ASSETS.textures.grass,
+  GAME_ASSETS.textures.roadDirt,
+  GAME_ASSETS.textures.water,
+  GAME_ASSETS.textures.autumn,
+  GAME_ASSETS.textures.swamp,
+  GAME_ASSETS.textures.roadStone,
+  GAME_ASSETS.textures.desert,
+  GAME_ASSETS.textures.snow,
+  GAME_ASSETS.textures.volcanic,
+  GAME_ASSETS.textures.lava,
 ];
 
 export const ALL_GAME_ASSET_URLS: readonly string[] = [
   ...LOBBY_ASSET_URLS,
   ...MAP_ASSET_URLS,
-  ...ARENA_ASSET_URLS,
+  ...Object.values(GAME_ASSETS.textures),
 ];
