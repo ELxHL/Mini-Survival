@@ -5,6 +5,7 @@ import {
   MIN_SQUAD_SIZE,
   RARITY_ORDER,
   TOWER_DEFS,
+  getTowerMinRarity,
   type TowerLevelStats,
   type TowerRarityId,
   type TowerTypeId,
@@ -123,26 +124,26 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       economy: 0,
     },
     unlockedRarities: {
-      archer: ['common'],
-      cannon: ['common'],
-      mage: ['common'],
+      archer: ['uncommon'],
+      cannon: ['uncommon'],
+      mage: ['uncommon'],
       crossbow: ['common'],
       mortar: ['common'],
       frost: ['common'],
     },
     equippedRarity: {
-      archer: 'common',
-      cannon: 'common',
-      mage: 'common',
+      archer: 'uncommon',
+      cannon: 'uncommon',
+      mage: 'uncommon',
       crossbow: 'common',
       mortar: 'common',
       frost: 'common',
     },
     equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
     cardCopies: {
-      'archer:common': 1,
-      'cannon:common': 1,
-      'mage:common': 1,
+      'archer:uncommon': 1,
+      'cannon:uncommon': 1,
+      'mage:uncommon': 1,
       'crossbow:common': 1,
       'mortar:common': 1,
       'frost:common': 1,
@@ -156,11 +157,16 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
   };
 }
 
-function sanitizeRarityList(raw: unknown): TowerRarityId[] {
-  const set = new Set<TowerRarityId>(['common']);
+function sanitizeRarityList(raw: unknown, minRarity: TowerRarityId = 'common'): TowerRarityId[] {
+  const minIdx = RARITY_ORDER.indexOf(minRarity);
+  const set = new Set<TowerRarityId>([minRarity]);
   if (Array.isArray(raw)) {
     for (const r of raw) {
-      if (typeof r === 'string' && (RARITY_ORDER as readonly string[]).includes(r)) {
+      if (
+        typeof r === 'string' &&
+        (RARITY_ORDER as readonly string[]).includes(r) &&
+        RARITY_ORDER.indexOf(r as TowerRarityId) >= minIdx
+      ) {
         set.add(r as TowerRarityId);
       }
     }
@@ -208,13 +214,14 @@ export function loadPlayerMeta(): PlayerMetaState {
     >;
 
     for (const tid of ALL_TOWER_IDS) {
-      const list = sanitizeRarityList(parsed.unlockedRarities?.[tid]);
+      const minRarity = getTowerMinRarity(tid);
+      const list = sanitizeRarityList(parsed.unlockedRarities?.[tid], minRarity);
       unlockedRarities[tid] = list;
       const eq = parsed.equippedRarity?.[tid];
       equippedRarity[tid] =
         typeof eq === 'string' && list.includes(eq as TowerRarityId)
           ? (eq as TowerRarityId)
-          : 'common';
+          : minRarity;
       upgradeLevels[tid] = clampUpgrade(parsed.upgradeLevels?.[tid]);
     }
 
@@ -365,7 +372,8 @@ export function drawTowerCards(
   let gemsRemaining = meta.gems - cost;
   const nextUnlocked = {} as Record<TowerTypeId, TowerRarityId[]>;
   for (const tid of ALL_TOWER_IDS) {
-    nextUnlocked[tid] = [...(meta.unlockedRarities[tid] ?? ['common'])];
+    const minRarity = getTowerMinRarity(tid);
+    nextUnlocked[tid] = sanitizeRarityList(meta.unlockedRarities[tid], minRarity);
   }
   const nextEquipped: Record<TowerTypeId, TowerRarityId> = { ...meta.equippedRarity };
   const nextCopies: Record<string, number> = { ...meta.cardCopies };
@@ -373,14 +381,15 @@ export function drawTowerCards(
 
   for (let i = 0; i < count; i++) {
     const towerId = ALL_TOWER_IDS[Math.floor(rng() * ALL_TOWER_IDS.length) % ALL_TOWER_IDS.length];
-    const guarantee = count === 3 && i === count - 1;
+    const minRarity = getTowerMinRarity(towerId);
+    const guarantee = (count === 3 && i === count - 1) || minRarity !== 'common';
     const rarity = rollRarity(rng(), guarantee);
     const list = nextUnlocked[towerId];
     const isNewUnlock = !list.includes(rarity);
     if (isNewUnlock) {
       list.push(rarity);
       nextUnlocked[towerId] = RARITY_ORDER.filter((r) => list.includes(r));
-      if (RARITY_ORDER.indexOf(rarity) > RARITY_ORDER.indexOf(nextEquipped[towerId] ?? 'common')) {
+      if (RARITY_ORDER.indexOf(rarity) > RARITY_ORDER.indexOf(nextEquipped[towerId] ?? minRarity)) {
         nextEquipped[towerId] = rarity;
       }
     }
@@ -416,7 +425,9 @@ export function equipTowerRarity(
   towerId: TowerTypeId,
   rarity: TowerRarityId,
 ): PlayerMetaState {
-  if (!(meta.unlockedRarities[towerId] ?? ['common']).includes(rarity)) return meta;
+  const minRarity = getTowerMinRarity(towerId);
+  if (RARITY_ORDER.indexOf(rarity) < RARITY_ORDER.indexOf(minRarity)) return meta;
+  if (!(meta.unlockedRarities[towerId] ?? [minRarity]).includes(rarity)) return meta;
   return {
     ...meta,
     equippedRarity: {

@@ -13,15 +13,29 @@ import {
   toggleSquadTower,
   upgradeMetaBranch,
 } from './playerMetaStore';
-import { ALL_TOWER_IDS, DEFAULT_EQUIPPED_SQUAD, getTowerStatsAtLevel } from './towerData';
+import {
+  ALL_TOWER_IDS,
+  CORE_TOWER_IDS,
+  DEFAULT_EQUIPPED_SQUAD,
+  getTowerMinRarity,
+  getTowerSkinRarity,
+  getTowerStatsAtLevel,
+} from './towerData';
 
-test('default meta starts with Common towers equipped, 5-tower squad, and affordable starter gems', () => {
+test('default meta starts core trio at Thông thường (uncommon) with Phổ biến skin, new trio at Phổ biến', () => {
   const meta = createDefaultPlayerMeta();
   assert.equal(meta.gems, 400);
   for (const tid of ALL_TOWER_IDS) {
-    assert.equal(meta.equippedRarity[tid], 'common');
-    assert.deepEqual(meta.unlockedRarities[tid], ['common']);
+    const expectedMin = getTowerMinRarity(tid);
+    assert.equal(meta.equippedRarity[tid], expectedMin);
+    assert.deepEqual(meta.unlockedRarities[tid], [expectedMin]);
   }
+  for (const coreId of CORE_TOWER_IDS) {
+    assert.equal(meta.equippedRarity[coreId], 'uncommon');
+    assert.equal(getTowerSkinRarity(coreId, 'uncommon'), 'common');
+    assert.equal(getTowerSkinRarity(coreId, 'legendary'), 'common');
+  }
+  assert.equal(getTowerSkinRarity('crossbow', 'rare'), 'rare');
   assert.deepEqual(meta.equippedSquad, DEFAULT_EQUIPPED_SQUAD);
 });
 
@@ -61,9 +75,17 @@ test('card draw unlocks higher rarities, auto-equips upgrades, and refunds dupli
   assert.ok(single.meta.unlockedRarities.archer.includes('legendary'));
   assert.equal(single.meta.equippedRarity.archer, 'legendary');
 
-  // Switch back to common cleanly
-  const swapped = equipTowerRarity(single.meta, 'archer', 'common');
-  assert.equal(swapped.equippedRarity.archer, 'common');
+  // Core tower archer cannot drop down to common; switch back to uncommon cleanly
+  const blockedCommon = equipTowerRarity(single.meta, 'archer', 'common');
+  assert.equal(blockedCommon.equippedRarity.archer, 'legendary');
+  const swapped = equipTowerRarity(single.meta, 'archer', 'uncommon');
+  assert.equal(swapped.equippedRarity.archer, 'uncommon');
+
+  // Even lowest RNG roll (0.0) MUST yield at least Thông thường (uncommon) for archer/cannon/mage
+  const lowRoll = drawTowerCards(meta, 1, () => 0.0);
+  assert.equal(lowRoll.ok, true);
+  assert.equal(lowRoll.drawn[0].towerId, 'archer');
+  assert.equal(lowRoll.drawn[0].rarity, 'uncommon');
 
   // Duplicate pull refunds gems
   let step2 = 0;

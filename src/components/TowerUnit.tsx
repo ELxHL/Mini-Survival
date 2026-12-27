@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { getTowerCompositeThumb64 } from '../game/canvasSpriteCache';
 import { resolveTowerAnimFrame } from '../game/pixelTowers';
-import { TOWER_RARITIES, type TowerRarityId, type TowerTypeId } from '../game/towerData';
+import {
+  TOWER_RARITIES,
+  getTowerSkinRarity,
+  type TowerRarityId,
+  type TowerTypeId,
+} from '../game/towerData';
 
 interface TowerUnitProps {
   typeId: TowerTypeId;
@@ -40,7 +45,8 @@ export function TowerUnit({
     return getTowerCompositeThumb64(typeId, frameIdx);
   }, [typeId, frameIdx]);
 
-  const rar = TOWER_RARITIES[rarity];
+  const skinRarity = getTowerSkinRarity(typeId, rarity);
+  const rar = TOWER_RARITIES[skinRarity];
 
   return (
     <span className="relative block h-full w-full select-none">
@@ -54,7 +60,7 @@ export function TowerUnit({
         />
       ) : null}
 
-      {!compact && rarity !== 'common' ? (
+      {!compact && skinRarity !== 'common' ? (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute bottom-[-4%] left-1/2 h-[18%] w-[86%] -translate-x-1/2 border-2"

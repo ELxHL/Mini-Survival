@@ -1,7 +1,7 @@
 import { getArcherSpreadAngles } from '../game/roadMotion';
 import { evalBowStringVibration } from '../game/geoArcherEngine';
 import { PIXEL_TOWER_LAYERS, resolveTowerAnimFrame } from '../game/pixelTowers';
-import type { TowerRarityId, TowerTypeId } from '../game/towerData';
+import { getTowerSkinRarity, type TowerRarityId, type TowerTypeId } from '../game/towerData';
 
 export interface SimpleSvgTowerProps {
   typeId: TowerTypeId;
@@ -323,7 +323,8 @@ export function SimpleSvgTower({
   customTowerHref,
   customHeroHref,
 }: SimpleSvgTowerProps) {
-  const mat = getMaterial(typeId, rarity);
+  const skinRarity = getTowerSkinRarity(typeId, rarity);
+  const mat = getMaterial(typeId, skinRarity);
   const scale =
     buildAnim >= 1
       ? 1
@@ -335,7 +336,7 @@ export function SimpleSvgTower({
   const flagSkew = Math.sin(elapsed * 4.8) * 6;
   const draw = Math.max(0, Math.min(1, drawProgress));
   const clampedAim = Math.max(-32, Math.min(32, aimAngleDeg));
-  const isLegend = rarity === 'legendary';
+  const isLegend = skinRarity === 'legendary';
 
   const clampMuzzle = Math.max(0, Math.min(1, muzzleFlash));
   const usePixelCommon = !customTowerHref && !customHeroHref;

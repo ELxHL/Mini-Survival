@@ -255,6 +255,32 @@ export const DEFAULT_EQUIPPED_SQUAD: readonly TowerTypeId[] = [
 
 export const TOWER_LIST: readonly TowerDef[] = ALL_TOWER_IDS.map((id) => TOWER_DEFS[id]);
 
+export const CORE_TOWER_IDS: readonly CoreTowerTypeId[] = ['archer', 'cannon', 'mage'] as const;
+
+export function isCoreTower(typeId: TowerTypeId): typeId is CoreTowerTypeId {
+  return typeId === 'archer' || typeId === 'cannon' || typeId === 'mage';
+}
+
+/**
+ * Minimum rarity tier for a tower (both default ownership and card draw floor).
+ * Core trio (Tháp Cung, Tháp Pháo/bom, Tháp Phép) start at Thông thường ('uncommon').
+ * Newer standard trio (Tháp Nỏ, Tháp Cối, Tháp Băng) start at Phổ biến ('common').
+ */
+export function getTowerMinRarity(typeId: TowerTypeId): TowerRarityId {
+  return isCoreTower(typeId) ? 'uncommon' : 'common';
+}
+
+/**
+ * Visual skin rarity rendered for a tower.
+ * Keeps Tháp Cung, Tháp Pháo/bom, and Tháp Phép visually on their classic Phổ biến ('common') skin.
+ */
+export function getTowerSkinRarity(
+  typeId: TowerTypeId,
+  rarity: TowerRarityId,
+): TowerRarityId {
+  return isCoreTower(typeId) ? 'common' : rarity;
+}
+
 export function getTowerBuildCost(typeId: TowerTypeId, rarity: TowerRarityId = 'common'): number {
   return Math.round(TOWER_DEFS[typeId].buildCost * TOWER_RARITIES[rarity].costMult);
 }

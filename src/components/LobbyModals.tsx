@@ -23,7 +23,9 @@ import {
   TOWER_DEFS,
   TOWER_RARITIES,
   getTowerBuildCost,
+  getTowerMinRarity,
   getTowerStatsAtLevel,
+  isCoreTower,
   type TowerRarityId,
   type TowerTypeId,
 } from '../game/towerData';
@@ -339,7 +341,7 @@ export function LobbyModal({
               {/* Summon Action Row */}
               <div className="pixel-inset flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[11px] leading-snug text-[#251b18] sm:text-xs">
-                  Rút thẻ để mở khóa phẩm chất cao hơn cho cả 6 tháp (tới Huyền thoại)!
+                  Rút thẻ nâng độ hiếm (Cung, Pháo, Phép từ Thông thường · skin giữ Phổ biến).
                 </p>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -407,8 +409,14 @@ export function LobbyModal({
               <div className="flex flex-col gap-2">
                 <div className="text-xs text-[#59463f]">Trang bị phẩm chất vào trận:</div>
                 {ALL_TOWER_IDS.map((towerId) => {
-                  const unlocked = meta.unlockedRarities[towerId] ?? ['common'];
-                  const equipped = meta.equippedRarity[towerId] ?? 'common';
+                  const minRarity = getTowerMinRarity(towerId);
+                  const minIdx = RARITY_ORDER.indexOf(minRarity);
+                  const unlocked = meta.unlockedRarities[towerId] ?? [minRarity];
+                  const equipped = meta.equippedRarity[towerId] ?? minRarity;
+                  const availableRarities = RARITY_ORDER.filter(
+                    (rId) => RARITY_ORDER.indexOf(rId) >= minIdx,
+                  );
+                  const keepsCommonSkin = isCoreTower(towerId);
                   return (
                     <div
                       key={towerId}
@@ -418,13 +426,18 @@ export function LobbyModal({
                         <div className="h-10 w-8 shrink-0">
                           <TowerUnit typeId={towerId} level={1} rarity={equipped} compact />
                         </div>
-                        <span className="text-xs text-[#251b18] sm:text-sm">
-                          {TOWER_DEFS[towerId].name}
-                        </span>
+                        <div className="leading-tight">
+                          <div className="text-xs text-[#251b18] sm:text-sm">
+                            {TOWER_DEFS[towerId].name}
+                          </div>
+                          {keepsCommonSkin ? (
+                            <div className="text-[10px] text-[#695348]">Skin: Phổ biến</div>
+                          ) : null}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1">
-                        {RARITY_ORDER.map((rId) => {
+                        {availableRarities.map((rId) => {
                           const rDef = TOWER_RARITIES[rId];
                           const isUnlocked = unlocked.includes(rId);
                           const isEq = equipped === rId;
