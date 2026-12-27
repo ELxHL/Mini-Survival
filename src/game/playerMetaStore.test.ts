@@ -20,14 +20,14 @@ import {
   getTowerStatsAtLevel,
 } from './towerData';
 
-test('default meta starts all 3 towers at Thông thường (uncommon) with full squad equipped', () => {
+test('default meta unlocks both Phổ biến (common) and Thông thường (uncommon) with upgraded skin equipped', () => {
   const meta = createDefaultPlayerMeta();
   assert.equal(meta.gems, 400);
   assert.deepEqual(ALL_TOWER_IDS, ['archer', 'cannon', 'mage']);
   for (const tid of ALL_TOWER_IDS) {
-    assert.equal(getTowerMinRarity(tid), 'uncommon');
+    assert.equal(getTowerMinRarity(tid), 'common');
     assert.equal(meta.equippedRarity[tid], 'uncommon');
-    assert.deepEqual(meta.unlockedRarities[tid], ['uncommon']);
+    assert.deepEqual(meta.unlockedRarities[tid], ['common', 'uncommon']);
   }
   assert.deepEqual(meta.equippedSquad, DEFAULT_EQUIPPED_SQUAD);
 });
@@ -68,17 +68,17 @@ test('card draw unlocks higher rarities, auto-equips upgrades, and refunds dupli
   assert.ok(single.meta.unlockedRarities.archer.includes('legendary'));
   assert.equal(single.meta.equippedRarity.archer, 'legendary');
 
-  // Core tower archer cannot drop down to common; switch back to uncommon cleanly
-  const blockedCommon = equipTowerRarity(single.meta, 'archer', 'common');
-  assert.equal(blockedCommon.equippedRarity.archer, 'legendary');
-  const swapped = equipTowerRarity(single.meta, 'archer', 'uncommon');
+  // Players can freely switch between Phổ biến (classic skin) and Thông thường (upgraded skin)
+  const switchedCommon = equipTowerRarity(single.meta, 'archer', 'common');
+  assert.equal(switchedCommon.equippedRarity.archer, 'common');
+  const swapped = equipTowerRarity(switchedCommon, 'archer', 'uncommon');
   assert.equal(swapped.equippedRarity.archer, 'uncommon');
 
-  // Even lowest RNG roll (0.0) MUST yield at least Thông thường (uncommon) for archer/cannon/mage
+  // Lowest RNG roll (0.0) yields Phổ biến (common)
   const lowRoll = drawTowerCards(meta, 1, () => 0.0);
   assert.equal(lowRoll.ok, true);
   assert.equal(lowRoll.drawn[0].towerId, 'archer');
-  assert.equal(lowRoll.drawn[0].rarity, 'uncommon');
+  assert.equal(lowRoll.drawn[0].rarity, 'common');
 
   // Duplicate pull refunds gems
   let step2 = 0;

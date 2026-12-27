@@ -25,7 +25,13 @@ type ResolvedMapLayout = ReturnType<typeof getResolvedMapLayout>;
 import { samplePolylineAt, type PolylineMetrics } from '../game/roadMotion';
 import { resolveAnimatedFrameIndex } from '../game/spriteStudioStore';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
-import { TOWER_DEFS, type BuiltTower, type TowerTypeId } from '../game/towerData';
+import { SPELL_DEFS, type SpellId } from '../game/combatExtras';
+import {
+  TOWER_BRANCH_DEFS,
+  TOWER_DEFS,
+  type BuiltTower,
+  type TowerTypeId,
+} from '../game/towerData';
 
 const INK = '#251b18';
 
@@ -36,6 +42,9 @@ export interface LiveEnemy {
   maxHp: number;
   speed: number;
   hitFlash: number;
+  slowFactor: number;
+  slowTimer: number;
+  stunTimer: number;
   enemyKey: PixelEnemyKey;
   rewardGold: number;
   hpDamage: number;
@@ -61,11 +70,16 @@ export interface ActiveProjectile {
   duration: number;
   damage: number;
   splashRadius: number;
+  critChance: number;
+  critMult: number;
+  stunDuration: number;
+  slowFactor: number;
+  slowDuration: number;
 }
 
 export interface BlastEffect {
   id: number;
-  kind: 'explosion' | 'magic' | 'spark';
+  kind: 'explosion' | 'magic' | 'spark' | 'arrowRain' | 'meteor' | 'freezeRing';
   x: number;
   y: number;
   radius: number;
@@ -120,6 +134,7 @@ export interface BattleSimState {
   lastCooldownDisplay: number;
   flagHitFlash: number;
   bannerTimer: number;
+  shakeTimer: number;
 }
 
 export interface RangeOverlayData {
@@ -154,6 +169,8 @@ interface BattlefieldCanvasProps {
   onSelectSlot: (idx: number) => void;
   onDeselect: () => void;
   onCallNextWave: () => void;
+  activeSpellTargeting?: SpellId | null;
+  onCastSpellAt?: (x: number, y: number) => void;
   overlayNode?: React.ReactNode;
 }
 
@@ -476,6 +493,8 @@ export function BattlefieldCanvas({
   onSelectSlot,
   onDeselect,
   onCallNextWave,
+  activeSpellTargeting,
+  onCastSpellAt,
   overlayNode,
 }: BattlefieldCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -606,6 +625,14 @@ export function BattlefieldCanvas({
       const padBmp = getTowerPadBitmap64();
 
       ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      if (s.shakeTimer > 0) {
+        const amp = Math.min(8, s.shakeTimer * 18);
+        ctx.translate(
+          Math.round((Math.sin(s.elapsed * 95) * amp)),
+          Math.round((Math.cos(s.elapsed * 82) * amp * 0.7)),
+        );
+      }
 
       // 1. Crisp 500×280 baked terrain blit (1 GPU call, < 0.2ms!)
       if (terrainRef.current) {
@@ -715,11 +742,12 @@ export function BattlefieldCanvas({
           const isAttacking = attackProg >= 0 || isFiringFrame || drawProg > 0.04;
           const frameIdx = resolveTowerAnimFrame(s.elapsed, isFiringFrame, drawProg, 10, attackProg);
 
-          const baseBmp = getTowerBaseBitmap64(built.typeId, baseIdx);
+          const baseBmp = getTowerBaseBitmap64(built.typeId, baseIdx, built.rarity);
           const charBmp = getTowerCharBitmap64(
             built.typeId,
             isAttacking ? 'attack' : 'idle',
             frameIdx,
+            built.rarity,
           );
 
           // Crisp 64×64 tower rendered at 104×104 arena units (super readable!)
@@ -739,15 +767,22 @@ export function BattlefieldCanvas({
             ctx.drawImage(charBmp, twX, twY, twSize, twSize);
           }
 
-          // Crisp 3-star upgrade badge below tower
+          // Crisp 3-star upgrade badge below tower (with branch evolution crest color!)
+          const branchColor =
+            built.level === 3 && built.branch ? TOWER_BRANCH_DEFS[built.branch]?.badgeColor : null;
+          if (branchColor) {
+            ctx.strokeStyle = branchColor;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(sx - 28, sy + 4, 56, 12);
+          }
           ctx.fillStyle = INK;
           ctx.fillRect(sx - 22, sy + 15, 44, 14);
-          ctx.fillStyle = '#362924';
+          ctx.fillStyle = branchColor ? '#261f2d' : '#362924';
           ctx.fillRect(sx - 20, sy + 17, 40, 10);
           for (let lvl = 1; lvl <= 3; lvl++) {
             const lx = sx + (lvl - 2) * 12;
             const filled = lvl <= built.level;
-            ctx.fillStyle = filled ? '#f5cc58' : '#5e524d';
+            ctx.fillStyle = filled ? (branchColor ?? '#f5cc58') : '#5e524d';
             ctx.fillRect(lx - 1, sy + 19, 2, 6);
             ctx.fillRect(lx - 3, sy + 21, 6, 2);
             ctx.fillStyle = filled ? '#fff4bd' : '#7a6d67';
@@ -786,6 +821,21 @@ export function BattlefieldCanvas({
         ctx.fillRect(x - (en.isBoss ? 20 : 14), y + 2, en.isBoss ? 40 : 28, 6);
 
         ctx.drawImage(bmp, x - size / 2, drawY, size, size);
+
+        // Signature Slow (icy ring) & Stun (golden stars) status overlays
+        if (en.slowTimer > 0) {
+          ctx.strokeStyle = '#7ce8ff';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x - 16, y - 6, 32, 12);
+          ctx.fillStyle = 'rgba(124, 232, 255, 0.24)';
+          ctx.fillRect(x - size * 0.3, drawY + size * 0.25, size * 0.6, size * 0.65);
+        }
+        if (en.stunTimer > 0) {
+          const wob = Math.round(Math.sin(s.elapsed * 14 + en.id) * 5);
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillRect(x - 8 + wob, headY - 14, 5, 5);
+          ctx.fillRect(x + 4 - wob, headY - 12, 5, 5);
+        }
 
         if (en.isBoss) {
           ctx.fillStyle = INK;
@@ -888,6 +938,61 @@ export function BattlefieldCanvas({
           ctx.strokeRect(bx - sz, by - sz, sz * 2, sz * 2);
           ctx.fillStyle = '#f5feff';
           ctx.fillRect(bx - sz * 0.4, by - sz * 0.4, sz * 0.8, sz * 0.8);
+        } else if (b.kind === 'arrowRain') {
+          ctx.beginPath();
+          ctx.ellipse(bx, by, b.radius, b.radius * 0.7, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(125, 232, 137, 0.22)';
+          ctx.fill();
+          ctx.strokeStyle = '#7de889';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          for (let i = 0; i < 12; i++) {
+            const ang = (i * 2.3999) + t * 0.6;
+            const dist = (i % 4) * (b.radius * 0.24) + 12;
+            const ax = Math.round(bx + Math.cos(ang) * dist);
+            const ay = Math.round(by + Math.sin(ang) * dist * 0.65 - (1 - t) * 140);
+            ctx.fillStyle = '#694224';
+            ctx.fillRect(ax - 2, ay - 22, 4, 22);
+            ctx.fillStyle = '#7de889';
+            ctx.fillRect(ax - 4, ay - 26, 8, 6);
+            ctx.fillStyle = '#fff9e8';
+            ctx.fillRect(ax - 3, ay, 6, 8);
+          }
+        } else if (b.kind === 'meteor') {
+          ctx.beginPath();
+          ctx.ellipse(bx, by, Math.round(b.radius * (0.4 + t * 0.72)), Math.round(b.radius * 0.7 * (0.4 + t * 0.72)), 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 110, 45, 0.30)';
+          ctx.fill();
+          ctx.strokeStyle = '#ffdf6b';
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          if (t < 0.48) {
+            const drop = (0.48 - t) * 540;
+            const mx = Math.round(bx + drop * 0.45);
+            const my = Math.round(by - drop);
+            ctx.fillStyle = INK;
+            ctx.fillRect(mx - 26, my - 26, 52, 52);
+            ctx.fillStyle = '#d9452b';
+            ctx.fillRect(mx - 22, my - 22, 44, 44);
+            ctx.fillStyle = '#ffdf6b';
+            ctx.fillRect(mx - 14, my - 14, 28, 28);
+            ctx.fillStyle = '#fff9e6';
+            ctx.fillRect(mx - 6, my - 6, 12, 12);
+          } else {
+            const burst = Math.round(b.radius * (0.9 - (t - 0.48) * 0.8));
+            ctx.fillStyle = '#ff9d47';
+            ctx.fillRect(bx - burst * 0.6, by - burst * 0.35, burst * 1.2, burst * 0.7);
+            ctx.fillStyle = '#fff4bd';
+            ctx.fillRect(bx - burst * 0.3, by - burst * 0.25, burst * 0.6, burst * 0.5);
+          }
+        } else if (b.kind === 'freezeRing') {
+          ctx.fillStyle = `rgba(124, 232, 255, ${(0.28 * (1 - t)).toFixed(2)})`;
+          ctx.fillRect(0, 0, TRIO_ARENA_W, TRIO_ARENA_H);
+          ctx.beginPath();
+          ctx.ellipse(TRIO_ARENA_W / 2, TRIO_ARENA_H / 2, t * 620, t * 380, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = '#c2f6ff';
+          ctx.lineWidth = 8;
+          ctx.stroke();
         } else {
           ctx.fillStyle = '#ffdf6b';
           ctx.fillRect(bx - sz / 2, by - sz / 2, sz, sz);
@@ -947,6 +1052,7 @@ export function BattlefieldCanvas({
         ctx.fillText(pop.text, px, py);
       }
       ctx.globalAlpha = 1;
+      ctx.restore();
 
       rafId = requestAnimationFrame(render);
     };
@@ -1038,6 +1144,24 @@ export function BattlefieldCanvas({
         ) : null}
 
         {overlayNode}
+
+        {activeSpellTargeting && onCastSpellAt ? (
+          <div
+            data-spell-target-overlay={activeSpellTargeting}
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ax = Math.max(0, Math.min(TRIO_ARENA_W, ((e.clientX - rect.left) / rect.width) * TRIO_ARENA_W));
+              const ay = Math.max(0, Math.min(TRIO_ARENA_H, ((e.clientY - rect.top) / rect.height) * TRIO_ARENA_H));
+              onCastSpellAt(ax, ay);
+            }}
+            className="absolute inset-0 z-[1250] cursor-crosshair bg-black/15"
+          >
+            <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 pixel-panel-dark px-2.5 py-1 text-[11px] text-[#ffdf6b]">
+              Chạm bản đồ để thả {SPELL_DEFS[activeSpellTargeting].name} (nhấn lại để hủy)
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

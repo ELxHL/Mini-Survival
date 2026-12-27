@@ -17,6 +17,16 @@ import {
   type MetaUpgradeBranch,
   type PlayerMetaState,
 } from './game/playerMetaStore';
+import {
+  advanceQuestProgress,
+  claimQuestReward,
+  countClaimableQuests,
+  loadQuestState,
+  resetQuestState,
+  saveQuestState,
+  type QuestEventKind,
+  type QuestState,
+} from './game/questStore';
 import { getResolvedMapLayout } from './game/realCampaignData';
 import {
   ALL_TOWER_IDS,
@@ -29,10 +39,13 @@ import { LobbyModal, type LobbyModalKind } from './components/LobbyModals';
 import {
   PixelArrowUp,
   PixelCard,
+  PixelChevronLeft,
+  PixelChevronRight,
   PixelGear,
   PixelGem,
   PixelGroup,
   PixelPlay,
+  PixelScroll,
   PixelStar,
 } from './components/PixelIcons';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
@@ -68,6 +81,7 @@ export default function App() {
     () => urlInit.stageOverride ?? getNextPlayableStage(loadStageStars()),
   );
   const [meta, setMeta] = useState<PlayerMetaState>(() => loadPlayerMeta());
+  const [questState, setQuestState] = useState<QuestState>(() => loadQuestState());
   const [activeLobbyModal, setActiveLobbyModal] = useState<LobbyModalKind | null>(null);
   const [starTick, setStarTick] = useState(0);
   const [frameTick, setFrameTick] = useState<number>(0);
@@ -75,6 +89,25 @@ export default function App() {
   const handleUpdateMeta = (next: PlayerMetaState) => {
     setMeta(next);
     savePlayerMeta(next);
+  };
+
+  const handleRecordQuest = (event: QuestEventKind, amount = 1) => {
+    setQuestState((prev) => {
+      const next = advanceQuestProgress(prev, event, amount);
+      saveQuestState(next);
+      return next;
+    });
+  };
+
+  const handleClaimQuest = (questId: string) => {
+    const res = claimQuestReward(questState, questId);
+    if (!res.ok) return;
+    setQuestState(res.state);
+    saveQuestState(res.state);
+    handleUpdateMeta({
+      ...meta,
+      gems: meta.gems + res.rewardGems,
+    });
   };
 
   useEffect(() => {
@@ -108,15 +141,21 @@ export default function App() {
     return cost !== null && meta.gems >= cost;
   });
 
+  const claimableQuestsCount = countClaimableQuests(questState);
+
   // Pre-rendered crisp 64×64 PNG frame URLs for the equipped squad (1–5 towers)
   const squadFrameUrls = useMemo(() => {
     if (typeof document === 'undefined') return {} as Partial<Record<TowerTypeId, string>>;
     const map: Partial<Record<TowerTypeId, string>> = {};
     meta.equippedSquad.forEach((tid, idx) => {
-      map[tid] = getTowerCompositeThumb64(tid, (frameTick + idx * 3) % 15);
+      map[tid] = getTowerCompositeThumb64(
+        tid,
+        (frameTick + idx * 3) % 15,
+        meta.equippedRarity[tid] ?? 'uncommon',
+      );
     });
     return map;
-  }, [meta.equippedSquad, frameTick]);
+  }, [meta.equippedSquad, meta.equippedRarity, frameTick]);
 
   // Allow Enter / Space to start directly from the clean lobby (when no modal is open)
   useEffect(() => {
@@ -138,6 +177,7 @@ export default function App() {
         stage={selectedStage}
         meta={meta}
         onUpdateMeta={handleUpdateMeta}
+        onRecordQuest={handleRecordQuest}
         onChangeStage={(nextStage) => {
           const freshStars = loadStageStars();
           const maxAllowed = getHighestUnlockedStage(freshStars);
@@ -148,14 +188,15 @@ export default function App() {
         onBackToMap={() => {
           const freshStars = loadStageStars();
           setStarTick((t) => t + 1);
-          setSelectedStage(getNextPlayableStage(freshStars));
+          setSelectedStage(Math.min(selectedStage, getHighestUnlockedStage(freshStars)));
           setView('lobby');
         }}
       />
     );
   }
 
-  const chapter = getStoryChapter(highestUnlocked);
+  const activeLobbyStage = Math.max(1, Math.min(highestUnlocked, selectedStage));
+  const chapter = getStoryChapter(activeLobbyStage);
   const squadCount = meta.equippedSquad.length;
 
   return (
@@ -202,10 +243,38 @@ export default function App() {
           </div>
         </div>
 
-        <div className="pixel-panel-dark flex h-[28px] items-center px-2.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:px-3 sm:text-sm">
-          <span className="whitespace-nowrap">
-            Màn {highestUnlocked}/{TOTAL_STAGES} · {chapter.name}
+        <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-1.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:gap-1.5 sm:px-2 sm:text-sm">
+          {highestUnlocked > 1 ? (
+            <button
+              type="button"
+              aria-label="Chọn màn trước"
+              disabled={activeLobbyStage <= 1}
+              onClick={() => {
+                playHudClickSound(meta.settings.soundEnabled, 'soft');
+                setSelectedStage((s) => Math.max(1, s - 1));
+              }}
+              className="flex h-5 w-5 cursor-pointer items-center justify-center hover:bg-[#4f3e36] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <PixelChevronLeft className="h-3 w-3" color="#fff9e8" />
+            </button>
+          ) : null}
+          <span className="whitespace-nowrap px-1">
+            Màn {activeLobbyStage}/{TOTAL_STAGES} · {chapter.name}
           </span>
+          {highestUnlocked > 1 ? (
+            <button
+              type="button"
+              aria-label="Chọn màn sau"
+              disabled={activeLobbyStage >= highestUnlocked}
+              onClick={() => {
+                playHudClickSound(meta.settings.soundEnabled, 'soft');
+                setSelectedStage((s) => Math.min(highestUnlocked, s + 1));
+              }}
+              className="flex h-5 w-5 cursor-pointer items-center justify-center hover:bg-[#4f3e36] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <PixelChevronRight className="h-3 w-3" color="#fff9e8" />
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -278,16 +347,20 @@ export default function App() {
               data-start="true"
               onClick={() => {
                 playHudClickSound(meta.settings.soundEnabled, 'shield');
-                setSelectedStage(getNextPlayableStage(loadStageStars()));
+                setSelectedStage(activeLobbyStage);
                 setView('stage-preview');
               }}
               className="pixel-btn-green inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 px-4 text-base tracking-wide sm:h-14 sm:text-lg [@media(max-height:480px)]:h-11"
             >
               <PixelPlay className="h-5 w-5 shrink-0" color="#fff9e8" />
-              <span className="whitespace-nowrap">Bắt đầu · Màn {highestUnlocked}</span>
+              <span className="whitespace-nowrap">
+                {activeLobbyStage < highestUnlocked
+                  ? `Chơi lại · Màn ${activeLobbyStage}`
+                  : `Bắt đầu · Màn ${activeLobbyStage}`}
+              </span>
             </button>
 
-            <div className="grid w-full grid-cols-4 gap-1.5 sm:gap-2 [@media(max-height:480px)]:grid-cols-2">
+            <div className="grid w-full grid-cols-5 gap-1.5 sm:gap-2 [@media(max-height:480px)]:grid-cols-3">
               <button
                 type="button"
                 data-lobby-btn="squad"
@@ -295,7 +368,7 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('squad');
                 }}
-                className="pixel-btn-gold inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
+                className="pixel-btn-gold inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
                 <PixelGroup className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#3b6ea5" />
                 <span className="whitespace-nowrap">Lập nhóm</span>
@@ -308,7 +381,7 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('upgrade');
                 }}
-                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
+                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
                 <PixelArrowUp className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#376b36" />
                 <span className="whitespace-nowrap">Nâng cấp</span>
@@ -327,10 +400,29 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('summon');
                 }}
-                className="pixel-btn inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
+                className="pixel-btn inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
                 <PixelCard className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#9942bd" />
                 <span className="whitespace-nowrap">Rút thẻ</span>
+              </button>
+
+              <button
+                type="button"
+                data-lobby-btn="quests"
+                onClick={() => {
+                  playHudClickSound(meta.settings.soundEnabled, 'soft');
+                  setActiveLobbyModal('quests');
+                }}
+                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+              >
+                <PixelScroll className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
+                <span className="whitespace-nowrap">Nhiệm vụ</span>
+                {claimableQuestsCount > 0 ? (
+                  <span
+                    aria-label={`${claimableQuestsCount} nhiệm vụ chờ nhận`}
+                    className="absolute top-1 right-1 h-2.5 w-2.5 border border-[#251b18] bg-[#4ade80]"
+                  />
+                ) : null}
               </button>
 
               <button
@@ -340,7 +432,7 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('settings');
                 }}
-                className="pixel-btn-dark inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] sm:h-14 sm:text-xs"
+                className="pixel-btn-dark inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
                 <PixelGear className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#fff9e8" />
                 <span className="whitespace-nowrap">Cài đặt</span>
@@ -354,9 +446,13 @@ export default function App() {
         <LobbyModal
           kind={activeLobbyModal}
           meta={meta}
+          questState={questState}
+          onClaimQuest={handleClaimQuest}
+          onCardDrawn={(count) => handleRecordQuest('draw', count)}
           onUpdateMeta={handleUpdateMeta}
           onResetCampaign={() => {
             clearCampaignProgress();
+            setQuestState(resetQuestState());
             setSelectedStage(1);
             setStarTick((t) => t + 1);
           }}

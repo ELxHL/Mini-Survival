@@ -41,8 +41,8 @@ export function TowerUnit({
 
   const src = useMemo(() => {
     if (typeof document === 'undefined') return '';
-    return getTowerCompositeThumb64(typeId, frameIdx);
-  }, [typeId, frameIdx]);
+    return getTowerCompositeThumb64(typeId, frameIdx, rarity);
+  }, [typeId, frameIdx, rarity]);
 
   const rar = TOWER_RARITIES[rarity];
 

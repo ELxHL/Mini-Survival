@@ -28,9 +28,26 @@ import { getResolvedMapLayout } from '../game/realCampaignData';
 import { measurePolyline, samplePolylineAt } from '../game/roadMotion';
 import { TRIO_ARENA_H, TRIO_ARENA_W } from '../game/svgTrioEngine';
 import {
+  SPELL_DEFS,
+  SPELL_ORDER,
+  TARGET_MODE_LABELS,
+  computeEffectiveEnemySpeed,
+  formatWavePreviewCompact,
+  getSpellDamage,
+  getWavePreviewSummary,
+  isSpellReady,
+  resolveArcherCrit,
+  tickSpellCooldowns,
+  type SpellId,
+} from '../game/combatExtras';
+import type { QuestEventKind } from '../game/questStore';
+import {
+  TOWER_BRANCH_DEFS,
+  TOWER_BRANCH_OPTIONS,
   TOWER_DEFS,
   TOWER_RARITIES,
   buildTowerOnSlot,
+  cycleTowerTargetMode,
   getSellRefund,
   getTowerBuildCost,
   getTowerStatsAtLevel,
@@ -38,6 +55,7 @@ import {
   sellTowerOnSlot,
   upgradeTowerOnSlot,
   type BuiltTower,
+  type TowerBranchId,
   type TowerTypeId,
 } from '../game/towerData';
 import { playHudClickSound } from '../hud/soundFx';
@@ -49,6 +67,7 @@ import {
 } from './BattlefieldCanvas';
 import {
   PixelArrowLeft,
+  PixelArrowRain,
   PixelArrowUp,
   PixelBolt,
   PixelClose,
@@ -56,9 +75,11 @@ import {
   PixelCrown,
   PixelGem,
   PixelHeart,
+  PixelMeteor,
   PixelPause,
   PixelPlay,
   PixelRefresh,
+  PixelSnowflake,
   PixelStar,
   PixelSword,
   PixelTarget,
@@ -74,6 +95,7 @@ interface StagePreviewScreenProps {
   stage: number;
   meta?: PlayerMetaState;
   onUpdateMeta?: (next: PlayerMetaState) => void;
+  onRecordQuest?: (event: QuestEventKind, amount?: number) => void;
   onChangeStage: (nextStage: number) => void;
   onBackToMap: () => void;
 }
@@ -106,6 +128,7 @@ export function StagePreviewScreen({
   stage,
   meta: externalMeta,
   onUpdateMeta,
+  onRecordQuest,
   onChangeStage,
   onBackToMap,
 }: StagePreviewScreenProps) {
@@ -145,6 +168,17 @@ export function StagePreviewScreen({
   const [earnedStars, setEarnedStars] = useState<1 | 2 | 3>(3);
   const [earnedGems, setEarnedGems] = useState<number>(0);
   const [waveBanner, setWaveBanner] = useState<string | null>(null);
+  const [spellCooldowns, setSpellCooldowns] = useState<Record<SpellId, number>>({
+    arrowRain: 0,
+    meteor: 0,
+    freeze: 0,
+  });
+  const [activeSpellTargeting, setActiveSpellTargeting] = useState<SpellId | null>(null);
+  const [activeBossBar, setActiveBossBar] = useState<{
+    name: string;
+    hp: number;
+    maxHp: number;
+  } | null>(null);
 
   const roadMetrics = useMemo(() => measurePolyline(layout.lowerLane), [layout.lowerLane]);
   const spawn = layout.spawnPt;
@@ -179,6 +213,11 @@ export function StagePreviewScreen({
   metaRef.current = meta;
   const applyMetaRef = useRef(applyMetaUpdate);
   applyMetaRef.current = applyMetaUpdate;
+  const recordQuestRef = useRef(onRecordQuest);
+  recordQuestRef.current = onRecordQuest;
+  const spellCdRef = useRef<Record<SpellId, number>>({ arrowRain: 0, meteor: 0, freeze: 0 });
+  const lastSpellDisplayRef = useRef<string>('0:0:0');
+  const lastBossHudRef = useRef<string>('');
 
   const simRef = useRef<BattleSimState>({
     elapsed: 0,
@@ -196,6 +235,7 @@ export function StagePreviewScreen({
     lastCooldownDisplay: 0,
     flagHitFlash: 0,
     bannerTimer: 0,
+    shakeTimer: 0,
   });
 
   const resetStageState = useCallback(
@@ -220,6 +260,12 @@ export function StagePreviewScreen({
       outcomeRef.current = 'playing';
       setIsPaused(false);
       setWaveBanner(null);
+      setActiveSpellTargeting(null);
+      setActiveBossBar(null);
+      spellCdRef.current = { arrowRain: 0, meteor: 0, freeze: 0 };
+      lastSpellDisplayRef.current = '0:0:0';
+      lastBossHudRef.current = '';
+      setSpellCooldowns({ arrowRain: 0, meteor: 0, freeze: 0 });
       const s = simRef.current;
       s.enemies = [];
       s.dyingEnemies = [];
@@ -234,6 +280,7 @@ export function StagePreviewScreen({
       s.lastCooldownDisplay = 0;
       s.flagHitFlash = 0;
       s.bannerTimer = 0;
+      s.shakeTimer = 0;
     },
     [],
   );
@@ -329,10 +376,24 @@ export function StagePreviewScreen({
         }
 
         s.flagHitFlash = Math.max(0, s.flagHitFlash - dt * 2.6);
+        s.shakeTimer = Math.max(0, s.shakeTimer - dt);
 
         if (!pausedRef.current && outcomeRef.current === 'playing') {
           const metrics = metricsRef.current;
           const activeTowers = towersRef.current;
+
+          // Tick active spell cooldowns (only update React when integer second changes!)
+          const tickedSpells = tickSpellCooldowns(spellCdRef.current, dt);
+          spellCdRef.current = tickedSpells;
+          const spellKey = `${Math.ceil(tickedSpells.arrowRain)}:${Math.ceil(tickedSpells.meteor)}:${Math.ceil(tickedSpells.freeze)}`;
+          if (spellKey !== lastSpellDisplayRef.current) {
+            lastSpellDisplayRef.current = spellKey;
+            setSpellCooldowns({
+              arrowRain: Math.ceil(tickedSpells.arrowRain),
+              meteor: Math.ceil(tickedSpells.meteor),
+              freeze: Math.ceil(tickedSpells.freeze),
+            });
+          }
 
           // 1. Drain wave spawn queue
           if (s.spawnQueue.length > 0) {
@@ -348,6 +409,9 @@ export function StagePreviewScreen({
                 maxHp,
                 speed: arch.baseSpeed * next.speedMult,
                 hitFlash: 0,
+                slowFactor: 0,
+                slowTimer: 0,
+                stunTimer: 0,
                 enemyKey: next.enemyKey,
                 rewardGold: next.rewardGold,
                 hpDamage: next.isBoss ? 5 : arch.hpDamage,
@@ -369,6 +433,13 @@ export function StagePreviewScreen({
 
           for (const en of s.enemies) {
             en.hitFlash = Math.max(0, en.hitFlash - dt * 4.5);
+            if (en.slowTimer > 0) {
+              en.slowTimer = Math.max(0, en.slowTimer - dt);
+              if (en.slowTimer <= 0) en.slowFactor = 0;
+            }
+            if (en.stunTimer > 0) {
+              en.stunTimer = Math.max(0, en.stunTimer - dt);
+            }
             if (en.hp <= 0) {
               const p = samplePolylineAt(metrics, en.progress);
               s.dyingEnemies.push({
@@ -415,7 +486,8 @@ export function StagePreviewScreen({
               continue;
             }
 
-            en.progress += en.speed * dt;
+            const effSpeed = computeEffectiveEnemySpeed(en.speed, en.slowFactor, en.stunTimer);
+            en.progress += effSpeed * dt;
             if (en.progress >= 0.985) {
               en.progress = 0.985;
               en.state = 'attack';
@@ -424,6 +496,22 @@ export function StagePreviewScreen({
             survivingEnemies.push(en);
           }
           s.enemies = survivingEnemies;
+
+          // Update top Boss HP bar cleanly only when value changes
+          const liveBoss = s.enemies.find((en) => en.isBoss) ?? null;
+          const bossHudKey = liveBoss ? `${liveBoss.id}:${Math.max(0, Math.round(liveBoss.hp))}` : '';
+          if (bossHudKey !== lastBossHudRef.current) {
+            lastBossHudRef.current = bossHudKey;
+            setActiveBossBar(
+              liveBoss
+                ? {
+                    name: liveBoss.bossName ?? ENEMY_ARCHETYPES[liveBoss.enemyKey].label,
+                    hp: Math.max(0, Math.round(liveBoss.hp)),
+                    maxHp: liveBoss.maxHp,
+                  }
+                : null,
+            );
+          }
 
           if (s.enemies.length !== aliveRef.current) {
             aliveRef.current = s.enemies.length;
@@ -434,6 +522,7 @@ export function StagePreviewScreen({
           if (killsGained > 0) {
             killsRef.current += killsGained;
             setKills(killsRef.current);
+            recordQuestRef.current?.('kill', killsGained);
           }
           if (hpLost > 0) {
             const nextHp = Math.max(0, hpRef.current - hpLost);
@@ -457,24 +546,29 @@ export function StagePreviewScreen({
             if (!tower || !slot) continue;
 
             const stats = applyMetaToTowerStats(
-              getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity),
+              getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity, tower.branch),
               tower.typeId,
               metaRef.current,
             );
             const firePeriod = 1 / stats.fireRate;
             s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
 
-            const inRange: Array<{ id: number; progress: number; x: number; y: number }> = [];
+            const inRange: Array<{ id: number; progress: number; hp: number; x: number; y: number }> = [];
             for (const en of s.enemies) {
               const p = samplePolylineAt(metrics, en.progress);
               const nx = (p.x - slot.x) / stats.range;
               const ny = (p.y - slot.y) / (stats.range * 0.72);
               if (nx * nx + ny * ny <= 1.04) {
-                inRange.push({ id: en.id, progress: en.progress, x: p.x, y: p.y });
+                inRange.push({ id: en.id, progress: en.progress, hp: en.hp, x: p.x, y: p.y });
               }
             }
 
-            const targets = selectTowerTargets(inRange, stats.maxTargets);
+            const targets = selectTowerTargets(
+              inRange,
+              stats.maxTargets,
+              tower.targetMode ?? 'first',
+              slot,
+            );
             const primary = targets[0] ?? null;
 
             const prevAnim = s.towerAnims[slotIdx] ?? {
@@ -549,6 +643,11 @@ export function StagePreviewScreen({
                       duration: 0.24,
                       damage: stats.damage,
                       splashRadius: 0,
+                      critChance: stats.critChance ?? 0.16,
+                      critMult: stats.critMult ?? 1.8,
+                      stunDuration: 0,
+                      slowFactor: 0,
+                      slowDuration: 0,
                     });
                   } else if (tower.typeId === 'cannon') {
                     s.projectiles.push({
@@ -567,6 +666,11 @@ export function StagePreviewScreen({
                       duration: 0.44,
                       damage: stats.damage,
                       splashRadius: stats.splashRadius ?? 58,
+                      critChance: 0,
+                      critMult: 1,
+                      stunDuration: stats.stunDuration ?? 0.28,
+                      slowFactor: 0,
+                      slowDuration: 0,
                     });
                   } else {
                     s.projectiles.push({
@@ -584,7 +688,12 @@ export function StagePreviewScreen({
                       progress: 0,
                       duration: 0.32,
                       damage: stats.damage,
-                      splashRadius: 0,
+                      splashRadius: stats.splashRadius ?? 0,
+                      critChance: 0,
+                      critMult: 1,
+                      stunDuration: 0,
+                      slowFactor: stats.slowFactor ?? 0.25,
+                      slowDuration: stats.slowDuration ?? 1.7,
                     });
                   }
                 }
@@ -640,6 +749,9 @@ export function StagePreviewScreen({
                   if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
                     en.hp -= p.damage;
                     en.hitFlash = 1;
+                    if (p.stunDuration > 0) {
+                      en.stunTimer = Math.max(en.stunTimer, p.stunDuration);
+                    }
                     splashCount += 1;
                   }
                 }
@@ -658,7 +770,7 @@ export function StagePreviewScreen({
                   kind: p.kind === 'mage' ? 'magic' : 'spark',
                   x: p.targetX,
                   y: p.targetY,
-                  radius: p.kind === 'mage' ? 24 + p.level * 5 : 12,
+                  radius: p.kind === 'mage' ? Math.max(24 + p.level * 5, p.splashRadius) : 12,
                   age: 0,
                   duration: p.kind === 'mage' ? 0.28 : 0.18,
                 });
@@ -673,17 +785,47 @@ export function StagePreviewScreen({
                   }
                 }
                 if (hitEnemy) {
-                  hitEnemy.hp -= p.damage;
-                  hitEnemy.hitFlash = 1;
-                  s.pops.push({
-                    id: s.nextId++,
-                    x: p.targetX,
-                    y: p.targetY - 18,
-                    text: `-${p.damage}`,
-                    color: p.kind === 'mage' ? '#91ecff' : '#fff9e8',
-                    age: 0,
-                    duration: 0.54,
-                  });
+                  if (p.kind === 'archer') {
+                    const crit = resolveArcherCrit(p.damage, p.critChance, p.critMult);
+                    hitEnemy.hp -= crit.damage;
+                    hitEnemy.hitFlash = 1;
+                    s.pops.push({
+                      id: s.nextId++,
+                      x: p.targetX,
+                      y: p.targetY - (crit.isCrit ? 24 : 18),
+                      text: crit.isCrit ? `CHÍ MẠNG -${crit.damage}!` : `-${crit.damage}`,
+                      color: crit.isCrit ? '#ffdf6b' : '#fff9e8',
+                      age: 0,
+                      duration: crit.isCrit ? 0.72 : 0.54,
+                    });
+                  } else {
+                    // Mage signature slow + optional Frost Spire AoE chill
+                    if (p.splashRadius > 0) {
+                      for (const en of s.enemies) {
+                        const sp = samplePolylineAt(metrics, en.progress);
+                        if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
+                          en.hp -= en.id === hitEnemy.id ? p.damage : Math.round(p.damage * 0.65);
+                          en.hitFlash = 1;
+                          en.slowFactor = Math.max(en.slowFactor, p.slowFactor);
+                          en.slowTimer = Math.max(en.slowTimer, p.slowDuration);
+                        }
+                      }
+                    } else {
+                      hitEnemy.hp -= p.damage;
+                      hitEnemy.hitFlash = 1;
+                      hitEnemy.slowFactor = Math.max(hitEnemy.slowFactor, p.slowFactor);
+                      hitEnemy.slowTimer = Math.max(hitEnemy.slowTimer, p.slowDuration);
+                    }
+                    s.pops.push({
+                      id: s.nextId++,
+                      x: p.targetX,
+                      y: p.targetY - 18,
+                      text: `-${p.damage}`,
+                      color: '#91ecff',
+                      age: 0,
+                      duration: 0.54,
+                    });
+                  }
                 }
               }
             } else {
@@ -732,9 +874,11 @@ export function StagePreviewScreen({
               ...metaRef.current,
               gems: metaRef.current.gems + gemReward,
             });
+            recordQuestRef.current?.('victory', 1);
             outcomeRef.current = 'victory';
             setOutcome('victory');
             setWaveBanner(null);
+            setActiveBossBar(null);
           }
         }
       }
@@ -767,17 +911,26 @@ export function StagePreviewScreen({
     if (!selectedSlot) return null;
     if (selectedTower) {
       const stats = applyMetaToTowerStats(
-        getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity),
+        getTowerStatsAtLevel(
+          selectedTower.typeId,
+          selectedTower.level,
+          selectedTower.rarity,
+          selectedTower.branch,
+        ),
         selectedTower.typeId,
         meta,
       );
+      const branchLabel =
+        selectedTower.level === 3 && selectedTower.branch
+          ? ` · ${TOWER_BRANCH_DEFS[selectedTower.branch].shortName}`
+          : '';
       return {
         cx: selectedSlot.x,
         cy: selectedSlot.y,
         rx: stats.range,
         ry: stats.range * 0.72,
         rangeVal: stats.range,
-        label: `${TOWER_DEFS[selectedTower.typeId].name} · Tầm ${stats.range}`,
+        label: `${TOWER_DEFS[selectedTower.typeId].name}${branchLabel} · Tầm ${stats.range}`,
         theme: RANGE_THEMES[selectedTower.typeId],
       };
     }
@@ -799,6 +952,120 @@ export function StagePreviewScreen({
     };
   }, [selectedSlot, selectedTower, previewTypeId, meta]);
 
+  const handleCastSpellAt = useCallback(
+    (x: number, y: number, spellOverride?: SpellId) => {
+      const spellId = spellOverride ?? activeSpellTargeting;
+      if (!spellId || outcomeRef.current !== 'playing') return;
+      if (!isSpellReady(spellCdRef.current[spellId])) return;
+
+      const def = SPELL_DEFS[spellId];
+      const dmg = getSpellDamage(spellId, wavePlanRef.current.stage);
+      const s = simRef.current;
+      const metrics = metricsRef.current;
+
+      playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+      spellCdRef.current = { ...spellCdRef.current, [spellId]: def.cooldownSec };
+      lastSpellDisplayRef.current = '';
+      setSpellCooldowns((prev) => ({ ...prev, [spellId]: def.cooldownSec }));
+      setActiveSpellTargeting(null);
+      recordQuestRef.current?.('spell', 1);
+
+      if (spellId === 'freeze') {
+        s.blasts.push({
+          id: s.nextId++,
+          kind: 'freezeRing',
+          x: TRIO_ARENA_W / 2,
+          y: TRIO_ARENA_H / 2,
+          radius: 620,
+          age: 0,
+          duration: 0.75,
+        });
+        for (const en of s.enemies) {
+          en.hp -= dmg;
+          en.hitFlash = 0.8;
+          en.slowFactor = Math.max(en.slowFactor, def.slowFactor);
+          en.slowTimer = Math.max(en.slowTimer, def.slowDuration);
+        }
+        s.pops.push({
+          id: s.nextId++,
+          x: TRIO_ARENA_W / 2,
+          y: 130,
+          text: `ĐÓNG BĂNG -${dmg}`,
+          color: '#7ce8ff',
+          age: 0,
+          duration: 1.0,
+        });
+      } else {
+        s.blasts.push({
+          id: s.nextId++,
+          kind: spellId === 'meteor' ? 'meteor' : 'arrowRain',
+          x,
+          y,
+          radius: def.radius,
+          age: 0,
+          duration: spellId === 'meteor' ? 0.78 : 0.65,
+        });
+        if (spellId === 'meteor') {
+          s.shakeTimer = 0.38;
+        }
+        let hitCount = 0;
+        for (const en of s.enemies) {
+          const ep = samplePolylineAt(metrics, en.progress);
+          if (Math.hypot(ep.x - x, ep.y - y) <= def.radius + 18) {
+            en.hp -= dmg;
+            en.hitFlash = 1;
+            if (def.stunDuration > 0) {
+              en.stunTimer = Math.max(en.stunTimer, def.stunDuration);
+            }
+            hitCount += 1;
+          }
+        }
+        s.pops.push({
+          id: s.nextId++,
+          x,
+          y: y - 30,
+          text: hitCount > 0 ? `${def.name.toUpperCase()} -${dmg}×${hitCount}` : def.name.toUpperCase(),
+          color: def.accentColor,
+          age: 0,
+          duration: 0.9,
+        });
+      }
+    },
+    [activeSpellTargeting],
+  );
+
+  const handleSpellButton = useCallback(
+    (spellId: SpellId) => {
+      if (outcomeRef.current !== 'playing') return;
+      if (!isSpellReady(spellCdRef.current[spellId])) return;
+      const def = SPELL_DEFS[spellId];
+      if (!def.targeted) {
+        handleCastSpellAt(TRIO_ARENA_W / 2, TRIO_ARENA_H / 2, spellId);
+        return;
+      }
+      playHudClickSound(metaRef.current.settings.soundEnabled, 'soft');
+      setSelectedSlotIdx(null);
+      setActiveSpellTargeting((prev) => (prev === spellId ? null : spellId));
+    },
+    [handleCastSpellAt],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (outcomeRef.current !== 'playing') return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        setActiveSpellTargeting(null);
+        return;
+      }
+      if (k === 'q') handleSpellButton('arrowRain');
+      else if (k === 'w') handleSpellButton('meteor');
+      else if (k === 'e') handleSpellButton('freeze');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSpellButton]);
+
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
     const eqRarity = meta.equippedRarity[typeId] ?? 'uncommon';
@@ -810,13 +1077,23 @@ export function StagePreviewScreen({
     setPreviewTypeId(null);
   };
 
-  const handleUpgrade = () => {
+  const handleUpgrade = (branch?: TowerBranchId) => {
     if (selectedSlotIdx === null) return;
-    const res = upgradeTowerOnSlot(gold, towers, selectedSlotIdx);
+    const prev = towers[selectedSlotIdx];
+    const res = upgradeTowerOnSlot(gold, towers, selectedSlotIdx, branch);
     if (!res.ok) return;
     playHudClickSound(meta.settings.soundEnabled, 'shield');
     setGold(res.gold);
     setTowers(res.towers);
+    if (prev && prev.level === 2) {
+      recordQuestRef.current?.('evolve', 1);
+    }
+  };
+
+  const handleCycleTargetMode = () => {
+    if (selectedSlotIdx === null) return;
+    playHudClickSound(meta.settings.soundEnabled, 'soft');
+    setTowers((prev) => cycleTowerTargetMode(prev, selectedSlotIdx));
   };
 
   const handleSell = () => {
@@ -916,13 +1193,62 @@ export function StagePreviewScreen({
         </div>
       </header>
 
+      {/* Big Boss HP Bar (shown cleanly when a Boss is alive) */}
+      {activeBossBar && outcome === 'playing' ? (
+        <div
+          data-boss-bar="true"
+          className="pointer-events-none fixed inset-x-0 top-[42px] z-[1060] flex justify-center px-3 sm:top-[48px]"
+        >
+          <div className="pixel-panel-dark flex w-full max-w-[420px] flex-col gap-1 px-3 py-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+              <span className="inline-flex items-center gap-1 truncate text-[#ffdf6b]">
+                <PixelCrown className="h-3.5 w-4 shrink-0" color="#f5cc58" />
+                {activeBossBar.name}
+              </span>
+              <span className="shrink-0 tabular-nums text-[#fff3e6]">
+                {activeBossBar.hp}/{activeBossBar.maxHp}
+              </span>
+            </div>
+            <div className="h-3 w-full border-2 border-[#251b18] bg-[#402320]">
+              <div
+                className="h-full"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (activeBossBar.hp / activeBossBar.maxHp) * 100))}%`,
+                  backgroundColor: '#d94545',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* Brief wave announcement banner */}
-      {waveBanner && outcome === 'playing' ? (
+      {waveBanner && !activeBossBar && outcome === 'playing' ? (
         <div className="pointer-events-none fixed inset-x-0 top-[44px] z-[1050] flex justify-center px-3 sm:top-[52px]">
           <div className="pixel-panel-dark max-w-[92vw] px-3 py-1 text-center text-[11px] text-[#fff3b0] sm:text-xs">
             {waveBanner}
           </div>
         </div>
+      ) : null}
+
+      {/* Compact upcoming wave preview chip (shown between waves when ready to call) */}
+      {showWaveCallButton && waveCallStatus.canCall && !activeBossBar && outcome === 'playing' ? (
+        (() => {
+          const nextWaveDef = wavePlan.waves[nextWaveNumber - 1];
+          const previewItems = getWavePreviewSummary(nextWaveDef);
+          const line = formatWavePreviewCompact(previewItems);
+          return line ? (
+            <div
+              data-wave-preview="true"
+              className="pointer-events-none fixed top-[44px] left-2.5 z-[1040] hidden max-w-[340px] sm:top-[50px] sm:block"
+            >
+              <div className="pixel-panel-dark truncate px-2.5 py-1 text-[10.5px] text-[#fff3e6]">
+                <span className="text-[#ffdf6b]">Đợt {nextWaveNumber}: </span>
+                <span>{line}</span>
+              </div>
+            </div>
+          ) : null;
+        })()
       ) : null}
 
       {/* Blazing-fast 60fps crisp 64×64 HTML5 Canvas Battlefield */}
@@ -945,11 +1271,14 @@ export function StagePreviewScreen({
         callBtnX={callBtnX}
         callBtnY={callBtnY}
         spawnAngleDeg={spawnAngleDeg}
+        activeSpellTargeting={activeSpellTargeting}
+        onCastSpellAt={handleCastSpellAt}
         onSelectSlot={(idx) => {
           playHudClickSound(
             meta.settings.soundEnabled,
             selectedSlotIdx === idx ? 'soft' : 'shield',
           );
+          setActiveSpellTargeting(null);
           setSelectedSlotIdx(selectedSlotIdx === idx ? null : idx);
           setPreviewTypeId(null);
         }}
@@ -1047,7 +1376,60 @@ export function StagePreviewScreen({
         }
       />
 
-      {/* Sleek Single-Row Upgrade / Sell Bar (ONLY shown when an existing tower is selected) */}
+      {/* Compact Bottom Active Commander Spell Bar (hidden when a tower is selected so footers never overlap!) */}
+      {outcome === 'playing' && !(selectedSlotIdx !== null && selectedTower) ? (
+        <footer
+          data-spell-bar="true"
+          className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center gap-2 px-2 sm:bottom-2"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <div className="pixel-panel-dark pointer-events-auto flex items-center gap-1.5 px-2 py-1">
+            {SPELL_ORDER.map((spellId) => {
+              const def = SPELL_DEFS[spellId];
+              const cd = Math.ceil(spellCooldowns[spellId] ?? 0);
+              const ready = cd <= 0;
+              const isAiming = activeSpellTargeting === spellId;
+              return (
+                <button
+                  key={spellId}
+                  type="button"
+                  data-spell-btn={spellId}
+                  disabled={!ready}
+                  aria-label={`${def.name} (${def.hotkey})${ready ? '' : ` hồi ${cd} giây`}`}
+                  aria-pressed={isAiming}
+                  onClick={() => handleSpellButton(spellId)}
+                  style={{
+                    backgroundColor: isAiming ? '#eab242' : def.bgColor,
+                    borderColor: isAiming ? '#fff4bd' : ready ? def.accentColor : '#5e524d',
+                  }}
+                  className="relative flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-11 sm:w-14"
+                >
+                  <span className="h-4 w-4 sm:h-5 sm:w-5">
+                    {spellId === 'arrowRain' ? (
+                      <PixelArrowRain className="h-full w-full" color={isAiming ? '#251b18' : def.accentColor} />
+                    ) : spellId === 'meteor' ? (
+                      <PixelMeteor className="h-full w-full" color={isAiming ? '#251b18' : def.accentColor} />
+                    ) : (
+                      <PixelSnowflake className="h-full w-full" color={isAiming ? '#251b18' : def.accentColor} />
+                    )}
+                  </span>
+                  <span
+                    className="text-[9px] leading-none sm:text-[9.5px]"
+                    style={{ color: isAiming ? '#251b18' : '#fff9e8' }}
+                  >
+                    {ready ? def.shortName : `${cd}s`}
+                  </span>
+                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-80">
+                    {def.hotkey}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </footer>
+      ) : null}
+
+      {/* Sleek Single-Row Upgrade / Branch Evolution / Target Mode / Sell Bar */}
       {selectedSlotIdx !== null && selectedTower ? (
         <footer
           className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
@@ -1058,17 +1440,29 @@ export function StagePreviewScreen({
               const def = TOWER_DEFS[selectedTower.typeId];
               const rarityDef = TOWER_RARITIES[selectedTower.rarity];
               const stats = applyMetaToTowerStats(
-                getTowerStatsAtLevel(selectedTower.typeId, selectedTower.level, selectedTower.rarity),
+                getTowerStatsAtLevel(
+                  selectedTower.typeId,
+                  selectedTower.level,
+                  selectedTower.rarity,
+                  selectedTower.branch,
+                ),
                 selectedTower.typeId,
                 meta,
               );
               const upgradeCost = getUpgradeCost(selectedTower);
               const refund = getSellRefund(selectedTower);
               const canUpgrade = upgradeCost !== null && gold >= upgradeCost;
+              const targetMode = selectedTower.targetMode ?? 'first';
+              const branchOpts =
+                selectedTower.level === 2 ? TOWER_BRANCH_OPTIONS[selectedTower.typeId] : null;
+              const activeBranch =
+                selectedTower.level === 3 && selectedTower.branch
+                  ? TOWER_BRANCH_DEFS[selectedTower.branch]
+                  : null;
 
               return (
-                <div className="pixel-panel pointer-events-auto flex max-w-[98vw] items-center gap-2 px-2.5 py-1 sm:gap-3 sm:px-3.5 sm:py-1.5">
-                  <span className="h-9 w-9 shrink-0 sm:h-11 sm:w-11">
+                <div className="pixel-panel pointer-events-auto flex max-w-[98vw] flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 sm:gap-2.5 sm:px-3.5 sm:py-1.5">
+                  <span className="h-9 w-9 shrink-0 sm:h-10 sm:w-10">
                     <TowerUnit
                       typeId={selectedTower.typeId}
                       level={selectedTower.level}
@@ -1077,38 +1471,82 @@ export function StagePreviewScreen({
                     />
                   </span>
                   <div className="flex flex-col leading-tight">
-                    <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
+                    <span className="flex items-center gap-1 whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
                       <span>
-                        {def.name} · Cấp {selectedTower.level}/3
+                        {def.shortName} · Cấp {selectedTower.level}/3
                       </span>
-                      <span
-                        className="pixel-chip hidden px-1.5 py-[1px] text-[10px] sm:inline-block"
-                        style={{ backgroundColor: '#362924', color: rarityDef.color }}
-                      >
-                        {rarityDef.shortLabel}
-                      </span>
+                      {activeBranch ? (
+                        <span
+                          className="pixel-chip px-1.5 py-[1px] text-[10px]"
+                          style={{ backgroundColor: '#261f2d', color: activeBranch.badgeColor }}
+                        >
+                          {activeBranch.shortName}
+                        </span>
+                      ) : (
+                        <span
+                          className="pixel-chip hidden px-1.5 py-[1px] text-[10px] sm:inline-block"
+                          style={{ backgroundColor: '#362924', color: rarityDef.color }}
+                        >
+                          {rarityDef.shortLabel}
+                        </span>
+                      )}
                     </span>
-                    <span className="flex items-center gap-2 whitespace-nowrap text-[10.5px] text-[#59463f] sm:text-xs">
+                    <span className="flex items-center gap-2 whitespace-nowrap text-[10px] text-[#59463f] sm:text-[11px]">
                       <span className="inline-flex items-center gap-0.5">
-                        <PixelSword className="h-3.5 w-3.5" />
+                        <PixelSword className="h-3 w-3" />
                         {stats.damage}
                       </span>
                       <span className="inline-flex items-center gap-0.5">
-                        <PixelTarget className="h-3.5 w-3.5" />
+                        <PixelTarget className="h-3 w-3" />
                         {stats.range}
                       </span>
                       <span className="inline-flex items-center gap-0.5">
-                        <PixelBolt className="h-3.5 w-3.5" color="#c9841c" />
+                        <PixelBolt className="h-3 w-3" color="#c9841c" />
                         {stats.fireRate}/s
                       </span>
                     </span>
                   </div>
 
-                  {upgradeCost !== null ? (
+                  {/* Target mode cycle button */}
+                  <button
+                    type="button"
+                    data-target-mode-btn
+                    onClick={handleCycleTargetMode}
+                    aria-label={`Đổi mục tiêu: ${TARGET_MODE_LABELS[targetMode]}`}
+                    className="pixel-btn inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-[10.5px] sm:h-9 sm:text-xs"
+                  >
+                    <PixelTarget className="h-3 w-3" color="#3b6ea5" />
+                    <span className="whitespace-nowrap">{TARGET_MODE_LABELS[targetMode]}</span>
+                  </button>
+
+                  {branchOpts && upgradeCost !== null ? (
+                    <div className="flex items-center gap-1">
+                      {branchOpts.map((branchId) => {
+                        const bDef = TOWER_BRANCH_DEFS[branchId];
+                        return (
+                          <button
+                            key={branchId}
+                            type="button"
+                            data-upgrade-branch={branchId}
+                            disabled={!canUpgrade}
+                            title={bDef.desc}
+                            onClick={() => handleUpgrade(branchId)}
+                            className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-9 sm:text-[11px]"
+                            style={{ borderTopWidth: '3px', borderTopColor: bDef.badgeColor }}
+                          >
+                            <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
+                            <span className="whitespace-nowrap">
+                              {bDef.shortName} ({upgradeCost})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : upgradeCost !== null ? (
                     <button
                       type="button"
                       disabled={!canUpgrade}
-                      onClick={handleUpgrade}
+                      onClick={() => handleUpgrade()}
                       className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs disabled:cursor-not-allowed disabled:opacity-65 disabled:brightness-90 sm:h-9 sm:px-3 sm:text-sm"
                     >
                       <PixelArrowUp className="h-3.5 w-3.5" color="#fff9e8" />
@@ -1123,7 +1561,7 @@ export function StagePreviewScreen({
                   <button
                     type="button"
                     onClick={handleSell}
-                    className="pixel-btn-danger inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs sm:h-9 sm:px-3 sm:text-sm"
+                    className="pixel-btn-danger inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs sm:h-9 sm:px-2.5 sm:text-sm"
                   >
                     <PixelTrash className="h-3.5 w-3.5" color="#fff9e8" />
                     <span className="whitespace-nowrap">+{refund}</span>

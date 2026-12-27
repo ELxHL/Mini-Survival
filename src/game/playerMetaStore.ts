@@ -97,9 +97,9 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       economy: 0,
     },
     unlockedRarities: {
-      archer: ['uncommon'],
-      cannon: ['uncommon'],
-      mage: ['uncommon'],
+      archer: ['common', 'uncommon'],
+      cannon: ['common', 'uncommon'],
+      mage: ['common', 'uncommon'],
     },
     equippedRarity: {
       archer: 'uncommon',
@@ -108,8 +108,11 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
     },
     equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
     cardCopies: {
+      'archer:common': 1,
       'archer:uncommon': 1,
+      'cannon:common': 1,
       'cannon:uncommon': 1,
+      'mage:common': 1,
       'mage:uncommon': 1,
     },
     totalDraws: 0,
@@ -123,7 +126,7 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
 
 function sanitizeRarityList(raw: unknown, minRarity: TowerRarityId = 'common'): TowerRarityId[] {
   const minIdx = RARITY_ORDER.indexOf(minRarity);
-  const set = new Set<TowerRarityId>([minRarity]);
+  const set = new Set<TowerRarityId>([minRarity, 'uncommon']);
   if (Array.isArray(raw)) {
     for (const r of raw) {
       if (

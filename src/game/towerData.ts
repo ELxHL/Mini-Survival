@@ -5,6 +5,80 @@
  */
 export type TowerTypeId = 'archer' | 'cannon' | 'mage';
 export type TowerRarityId = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+export type TowerTargetMode = 'first' | 'strong' | 'weak' | 'close';
+export type TowerBranchId =
+  | 'longbow'
+  | 'multishot'
+  | 'siege'
+  | 'concussion'
+  | 'frost_spire'
+  | 'archmage';
+
+export interface TowerBranchDef {
+  id: TowerBranchId;
+  towerId: TowerTypeId;
+  name: string;
+  shortName: string;
+  badgeColor: string;
+  desc: string;
+}
+
+export const TOWER_BRANCH_OPTIONS: Record<TowerTypeId, readonly [TowerBranchId, TowerBranchId]> = {
+  archer: ['longbow', 'multishot'],
+  cannon: ['siege', 'concussion'],
+  mage: ['frost_spire', 'archmage'],
+};
+
+export const TOWER_BRANCH_DEFS: Record<TowerBranchId, TowerBranchDef> = {
+  longbow: {
+    id: 'longbow',
+    towerId: 'archer',
+    name: 'Cung Thần',
+    shortName: 'Cung Thần',
+    badgeColor: '#fbbf24',
+    desc: '+35% ST · +45 tầm · Chí mạng 32%',
+  },
+  multishot: {
+    id: 'multishot',
+    towerId: 'archer',
+    name: 'Liên Tiễn',
+    shortName: 'Liên Tiễn',
+    badgeColor: '#4ade80',
+    desc: '+25% tốc bắn · 3 mục tiêu',
+  },
+  siege: {
+    id: 'siege',
+    towerId: 'cannon',
+    name: 'Đại Bác',
+    shortName: 'Đại Bác',
+    badgeColor: '#f97316',
+    desc: '+40% ST · +28 bán kính nổ',
+  },
+  concussion: {
+    id: 'concussion',
+    towerId: 'cannon',
+    name: 'Chấn Động',
+    shortName: 'Chấn Động',
+    badgeColor: '#fde047',
+    desc: 'Choáng 0.85s · +15% tốc bắn',
+  },
+  frost_spire: {
+    id: 'frost_spire',
+    towerId: 'mage',
+    name: 'Hàn Băng',
+    shortName: 'Hàn Băng',
+    badgeColor: '#38bdf8',
+    desc: 'Làm chậm 48% trong 2.6s',
+  },
+  archmage: {
+    id: 'archmage',
+    towerId: 'mage',
+    name: 'Hỏa Lôi',
+    shortName: 'Hỏa Lôi',
+    badgeColor: '#c084fc',
+    desc: '+45% ST · Đánh 3 mục tiêu',
+  },
+};
 
 export const MIN_SQUAD_SIZE = 1;
 export const MAX_SQUAD_SIZE = 3;
@@ -108,6 +182,11 @@ export interface TowerLevelStats {
   maxTargets: 1 | 2 | 3; // distinct targets hit per volley (1 enemy = 1 shot even at Lv 3)
   arrowsPerShot?: 1 | 2 | 3; // legacy alias matching maxTargets for archer
   splashRadius?: number; // cannon AoE explosion radius
+  critChance?: number; // archer signature crit probability (0..1)
+  critMult?: number; // archer crit damage multiplier
+  stunDuration?: number; // cannon signature AoE stun (seconds)
+  slowFactor?: number; // mage signature slow fraction (0..0.75)
+  slowDuration?: number; // mage slow duration (seconds)
 }
 
 export interface TowerDef {
@@ -129,6 +208,8 @@ export interface BuiltTower {
   rarity: TowerRarityId;
   level: 1 | 2 | 3;
   totalSpent: number;
+  branch?: TowerBranchId;
+  targetMode?: TowerTargetMode;
 }
 
 export const INITIAL_SANDBOX_GOLD = 1500;
@@ -200,11 +281,11 @@ export const DEFAULT_EQUIPPED_SQUAD: readonly TowerTypeId[] = [
 export const TOWER_LIST: readonly TowerDef[] = ALL_TOWER_IDS.map((id) => TOWER_DEFS[id]);
 
 /**
- * Minimum rarity tier for a tower (both default ownership and card draw floor).
- * All 3 towers (Tháp Cung, Tháp Pháo/bom, Tháp Phép) start at Thông thường ('uncommon').
+ * Minimum rarity tier for a tower (both ownership and card draw pool).
+ * All 3 towers retain full 5-tier support starting from Phổ biến ('common').
  */
 export function getTowerMinRarity(_typeId: TowerTypeId): TowerRarityId {
-  return 'uncommon';
+  return 'common';
 }
 
 export function getTowerBuildCost(typeId: TowerTypeId, rarity: TowerRarityId = 'common'): number {
@@ -215,18 +296,65 @@ export function getTowerStatsAtLevel(
   typeId: TowerTypeId,
   level: 1 | 2 | 3,
   rarity: TowerRarityId = 'common',
+  branch?: TowerBranchId,
 ): TowerLevelStats {
   const base = TOWER_DEFS[typeId].levels[level - 1];
   const r = TOWER_RARITIES[rarity];
+  let damage = Math.round(base.damage * r.damageMult);
+  let range = Math.round(base.range + r.rangeBonus);
+  let fireRate = Number((base.fireRate * r.rateMult).toFixed(2));
+  let maxTargets: 1 | 2 | 3 = base.maxTargets;
+  let splashRadius = base.splashRadius;
+
+  // Signature tower traits
+  let critChance = typeId === 'archer' ? (level === 3 ? 0.24 : level === 2 ? 0.2 : 0.16) : 0;
+  let critMult = typeId === 'archer' ? 1.8 : 1;
+  let stunDuration = typeId === 'cannon' ? (level === 3 ? 0.45 : level === 2 ? 0.35 : 0.28) : 0;
+  let slowFactor = typeId === 'mage' ? (level === 3 ? 0.36 : level === 2 ? 0.3 : 0.25) : 0;
+  let slowDuration = typeId === 'mage' ? (level === 3 ? 2.1 : 1.7) : 0;
+
+  // Level 3 branch specializations
+  if (level === 3 && branch && TOWER_BRANCH_DEFS[branch]?.towerId === typeId) {
+    if (branch === 'longbow') {
+      damage = Math.round(damage * 1.35);
+      range += 45;
+      maxTargets = 2;
+      critChance = 0.32;
+      critMult = 2.0;
+    } else if (branch === 'multishot') {
+      fireRate = Number((fireRate * 1.25).toFixed(2));
+      maxTargets = 3;
+      critChance = 0.18;
+    } else if (branch === 'siege') {
+      damage = Math.round(damage * 1.4);
+      splashRadius = (splashRadius ?? 88) + 28;
+    } else if (branch === 'concussion') {
+      fireRate = Number((fireRate * 1.15).toFixed(2));
+      stunDuration = 0.85;
+    } else if (branch === 'frost_spire') {
+      slowFactor = 0.48;
+      slowDuration = 2.6;
+      splashRadius = 44;
+    } else if (branch === 'archmage') {
+      damage = Math.round(damage * 1.45);
+      maxTargets = 3;
+    }
+  }
+
   return {
     level: base.level,
-    damage: Math.round(base.damage * r.damageMult),
-    range: Math.round(base.range + r.rangeBonus),
-    fireRate: Number((base.fireRate * r.rateMult).toFixed(2)),
+    damage,
+    range,
+    fireRate,
     upgradeCost: base.upgradeCost !== null ? Math.round(base.upgradeCost * r.costMult) : null,
-    maxTargets: base.maxTargets,
-    arrowsPerShot: base.arrowsPerShot,
-    splashRadius: base.splashRadius,
+    maxTargets,
+    arrowsPerShot: typeId === 'archer' ? maxTargets : base.arrowsPerShot,
+    splashRadius,
+    critChance,
+    critMult,
+    stunDuration,
+    slowFactor,
+    slowDuration,
   };
 }
 
@@ -274,12 +402,19 @@ export function upgradeTowerOnSlot(
   gold: number,
   towers: Record<number, BuiltTower>,
   slotIndex: number,
+  branch?: TowerBranchId,
 ): TowerActionResult {
   const curr = towers[slotIndex];
   if (!curr || curr.level >= 3) return { ok: false, gold, towers };
   const upgradeCost = getUpgradeCost(curr);
   if (upgradeCost === null || gold < upgradeCost) return { ok: false, gold, towers };
   const nextLevel = (curr.level + 1) as 1 | 2 | 3;
+  const validBranch =
+    nextLevel === 3 && branch && TOWER_BRANCH_DEFS[branch]?.towerId === curr.typeId
+      ? branch
+      : nextLevel === 3
+        ? TOWER_BRANCH_OPTIONS[curr.typeId][0]
+        : curr.branch;
   return {
     ok: true,
     gold: gold - upgradeCost,
@@ -288,8 +423,28 @@ export function upgradeTowerOnSlot(
       [slotIndex]: {
         ...curr,
         level: nextLevel,
+        branch: validBranch,
         totalSpent: curr.totalSpent + upgradeCost,
       },
+    },
+  };
+}
+
+const TARGET_MODE_CYCLE: readonly TowerTargetMode[] = ['first', 'strong', 'weak', 'close'];
+
+export function cycleTowerTargetMode(
+  towers: Record<number, BuiltTower>,
+  slotIndex: number,
+): Record<number, BuiltTower> {
+  const curr = towers[slotIndex];
+  if (!curr) return towers;
+  const idx = TARGET_MODE_CYCLE.indexOf(curr.targetMode ?? 'first');
+  const nextMode = TARGET_MODE_CYCLE[(idx + 1) % TARGET_MODE_CYCLE.length];
+  return {
+    ...towers,
+    [slotIndex]: {
+      ...curr,
+      targetMode: nextMode,
     },
   };
 }

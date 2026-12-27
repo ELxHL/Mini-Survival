@@ -30,6 +30,11 @@ import {
 } from '../game/towerData';
 import { playHudClickSound } from '../hud/soundFx';
 import {
+  QUEST_DEFS,
+  isQuestClaimable,
+  type QuestState,
+} from '../game/questStore';
+import {
   PixelArrowUp,
   PixelBolt,
   PixelCard,
@@ -38,6 +43,7 @@ import {
   PixelGem,
   PixelGroup,
   PixelRefresh,
+  PixelScroll,
   PixelSword,
   PixelTarget,
   PixelVolumeOff,
@@ -45,11 +51,14 @@ import {
 } from './PixelIcons';
 import { TowerUnit } from './TowerUnit';
 
-export type LobbyModalKind = 'squad' | 'upgrade' | 'summon' | 'settings';
+export type LobbyModalKind = 'squad' | 'upgrade' | 'summon' | 'quests' | 'settings';
 
 interface LobbyModalProps {
   kind: LobbyModalKind;
   meta: PlayerMetaState;
+  questState?: QuestState;
+  onClaimQuest?: (questId: string) => void;
+  onCardDrawn?: (count: number) => void;
   onUpdateMeta: (next: PlayerMetaState) => void;
   onResetCampaign: () => void;
   onClose: () => void;
@@ -60,6 +69,9 @@ const UPGRADE_BRANCH_LIST: readonly MetaUpgradeBranch[] = [...ALL_TOWER_IDS, 'ec
 export function LobbyModal({
   kind,
   meta,
+  questState,
+  onClaimQuest,
+  onCardDrawn,
   onUpdateMeta,
   onResetCampaign,
   onClose,
@@ -81,6 +93,7 @@ export function LobbyModal({
     playHudClickSound(meta.settings.soundEnabled, 'shield');
     setLastDrawn(res.drawn);
     onUpdateMeta(res.meta);
+    onCardDrawn?.(count);
   };
 
   const handleEquip = (towerId: TowerTypeId, rarity: TowerRarityId) => {
@@ -111,7 +124,9 @@ export function LobbyModal({
         ? 'Nâng Cấp Tháp'
         : kind === 'summon'
           ? 'Rút Thẻ Tháp'
-          : 'Cài Đặt';
+          : kind === 'quests'
+            ? 'Nhiệm Vụ'
+            : 'Cài Đặt';
 
   return (
     <div
@@ -334,7 +349,7 @@ export function LobbyModal({
               {/* Summon Action Row */}
               <div className="pixel-inset flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[11px] leading-snug text-[#251b18] sm:text-xs">
-                  Rút thẻ nâng độ hiếm cho cả 3 tháp từ Thông thường tới Huyền thoại!
+                  Rút thẻ nâng độ hiếm cho cả 3 tháp từ Phổ biến tới Huyền thoại!
                 </p>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -454,6 +469,81 @@ export function LobbyModal({
                   );
                 })}
               </div>
+            </div>
+          ) : null}
+
+          {kind === 'quests' && questState ? (
+            <div className="flex flex-col gap-2">
+              <div className="pixel-inset flex items-center gap-2 px-3 py-2 text-[11px] text-[#59463f] sm:text-xs">
+                <PixelScroll className="h-4 w-4 shrink-0" />
+                <span>Hoàn thành nhiệm vụ ngắn để nhận thêm Ngọc rút thẻ và nâng cấp tháp!</span>
+              </div>
+              {QUEST_DEFS.map((q) => {
+                const curr = Math.min(q.target, questState.progress[q.event] ?? 0);
+                const claimed = questState.claimedIds.includes(q.id);
+                const claimable = isQuestClaimable(questState, q);
+                const pct = Math.max(0, Math.min(100, Math.round((curr / q.target) * 100)));
+                return (
+                  <div
+                    key={q.id}
+                    data-quest-row={q.id}
+                    className={`pixel-inset flex items-center justify-between gap-2 px-3 py-2 ${
+                      claimed ? 'opacity-65' : ''
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs text-[#251b18] sm:text-sm">
+                          {q.title}
+                        </span>
+                        <span className="pixel-panel-dark inline-flex items-center gap-0.5 px-1.5 py-[1px] text-[10px] text-[#9ce4ff]">
+                          <PixelGem className="h-2.5 w-2.5" />+{q.rewardGems}
+                        </span>
+                      </div>
+                      <div className="truncate text-[10.5px] text-[#695348] sm:text-[11px]">
+                        {q.desc}
+                      </div>
+                      <div className="mt-1 flex items-center gap-2">
+                        <div className="h-2.5 flex-1 border border-[#251b18] bg-[#4a3a31]">
+                          <div
+                            className="h-full"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: claimed
+                                ? '#7a6d67'
+                                : claimable
+                                  ? '#4ade80'
+                                  : '#eab242',
+                            }}
+                          />
+                        </div>
+                        <span className="w-10 text-right text-[10px] text-[#251b18] tabular-nums">
+                          {curr}/{q.target}
+                        </span>
+                      </div>
+                    </div>
+                    {claimed ? (
+                      <span className="pixel-chip shrink-0 bg-[#7a6d67] px-2 py-1 text-[10px] text-[#fff9e8]">
+                        Đã nhận
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!claimable}
+                        data-claim-quest={q.id}
+                        onClick={() => {
+                          if (!claimable || !onClaimQuest) return;
+                          playHudClickSound(meta.settings.soundEnabled, 'shield');
+                          onClaimQuest(q.id);
+                        }}
+                        className="pixel-btn-green h-8 shrink-0 cursor-pointer px-2.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        Nhận
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : null}
 

@@ -469,3 +469,65 @@ export function PixelGroup({ className = 'h-4 w-4', color = '#3b6ea5' }: IconPro
     </svg>
   );
 }
+
+export function PixelScroll({ className = 'h-4 w-4', color = '#f5cc58' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="10" y="6" width="44" height="12" fill={INK} />
+      <rect x="14" y="16" width="36" height="32" fill={INK} />
+      <rect x="10" y="46" width="44" height="12" fill={INK} />
+      <rect x="14" y="10" width="36" height="6" fill={color} />
+      <rect x="18" y="16" width="28" height="32" fill="#f5e6c8" />
+      <rect x="14" y="48" width="36" height="6" fill={color} />
+      <rect x="22" y="22" width="20" height="4" fill="#694e3f" />
+      <rect x="22" y="30" width="16" height="4" fill="#694e3f" />
+      <rect x="22" y="38" width="20" height="4" fill="#c94c38" />
+    </svg>
+  );
+}
+
+export function PixelArrowRain({ className = 'h-4 w-4', color = '#7de889' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="12" y="6" width="6" height="28" fill="#8c6239" />
+      <rect x="10" y="30" width="10" height="6" fill={INK} />
+      <rect x="12" y="34" width="6" height="8" fill={color} />
+      <rect x="29" y="14" width="6" height="30" fill="#8c6239" />
+      <rect x="27" y="40" width="10" height="6" fill={INK} />
+      <rect x="29" y="44" width="6" height="10" fill={color} />
+      <rect x="46" y="4" width="6" height="28" fill="#8c6239" />
+      <rect x="44" y="28" width="10" height="6" fill={INK} />
+      <rect x="46" y="32" width="6" height="8" fill={color} />
+    </svg>
+  );
+}
+
+export function PixelMeteor({ className = 'h-4 w-4', color = '#ff9d47' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="34" y="6" width="22" height="10" fill="#f25c2e" />
+      <rect x="24" y="14" width="26" height="12" fill={color} />
+      <rect x="14" y="24" width="32" height="30" fill={INK} />
+      <rect x="18" y="28" width="24" height="22" fill="#d9452b" />
+      <rect x="22" y="32" width="16" height="14" fill="#ffdf6b" />
+      <rect x="26" y="36" width="8" height="6" fill="#fff9e6" />
+    </svg>
+  );
+}
+
+export function PixelSnowflake({ className = 'h-4 w-4', color = '#7ce8ff' }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="28" y="6" width="8" height="52" fill={INK} />
+      <rect x="6" y="28" width="52" height="8" fill={INK} />
+      <rect x="14" y="14" width="10" height="10" fill={color} />
+      <rect x="40" y="14" width="10" height="10" fill={color} />
+      <rect x="14" y="40" width="10" height="10" fill={color} />
+      <rect x="40" y="40" width="10" height="10" fill={color} />
+      <rect x="30" y="10" width="4" height="44" fill={color} />
+      <rect x="10" y="30" width="44" height="4" fill={color} />
+      <rect x="26" y="26" width="12" height="12" fill="#f5feff" />
+    </svg>
+  );
+}
+

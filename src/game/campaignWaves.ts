@@ -492,9 +492,13 @@ export function getStageWavePlan(rawStage: number): StageWavePlan {
  * If fewer enemies are in range than maxTargets, returns ONLY those enemies
  * (e.g. Lv 3 with 1 enemy in range returns exactly 1 target -> 1 shot!).
  */
-export function selectTowerTargets<T extends { id: number; progress: number }>(
+export function selectTowerTargets<
+  T extends { id: number; progress: number; hp?: number; x?: number; y?: number },
+>(
   candidates: readonly T[],
   maxTargets: number,
+  mode: 'first' | 'strong' | 'weak' | 'close' = 'first',
+  origin?: { x: number; y: number },
 ): T[] {
   const cap = Math.max(0, Math.floor(maxTargets));
   if (cap === 0 || candidates.length === 0) return [];
@@ -506,7 +510,20 @@ export function selectTowerTargets<T extends { id: number; progress: number }>(
       unique.push(c);
     }
   }
-  unique.sort((a, b) => b.progress - a.progress);
+  unique.sort((a, b) => {
+    if (mode === 'strong') {
+      const dh = (b.hp ?? 0) - (a.hp ?? 0);
+      if (dh !== 0) return dh;
+    } else if (mode === 'weak') {
+      const dh = (a.hp ?? 0) - (b.hp ?? 0);
+      if (dh !== 0) return dh;
+    } else if (mode === 'close' && origin) {
+      const da = Math.hypot((a.x ?? 0) - origin.x, (a.y ?? 0) - origin.y);
+      const db = Math.hypot((b.x ?? 0) - origin.x, (b.y ?? 0) - origin.y);
+      if (Math.abs(da - db) > 0.01) return da - db;
+    }
+    return b.progress - a.progress;
+  });
   return unique.slice(0, cap);
 }
 
