@@ -13,7 +13,7 @@ import {
 
 /**
  * Persistent Lobby Meta-Progression Store (`localStorage` key `td_pixel_meta_v1`):
- * - Equipped battle squad (`equippedSquad`, min 1, max 5 towers out of 6)
+ * - Equipped battle squad (`equippedSquad`, min 1, max 3 towers)
  * - Upgrade levels per tower & starting gold economy
  * - Drawn tower rarity cards (gacha `Rút thẻ`) & equipped rarity per tower
  * - Audio & gameplay settings (`soundEnabled`, `defaultSpeed`, `showHints`)
@@ -77,30 +77,6 @@ export const META_UPGRADE_DEFS: Record<MetaUpgradeBranch, MetaUpgradeBranchDef> 
     baseCost: 75,
     costStep: 55,
   },
-  crossbow: {
-    id: 'crossbow',
-    name: 'Dây Cáp Tháp Nỏ',
-    effectText: '+8% sát thương & +4 tầm bắn mỗi cấp',
-    perLevelLabel: '+8% ST · +4 Tầm',
-    baseCost: 80,
-    costStep: 58,
-  },
-  mortar: {
-    id: 'mortar',
-    name: 'Đạn Lửa Tháp Cối',
-    effectText: '+8% sát thương & +6 bán kính nổ mỗi cấp',
-    perLevelLabel: '+8% ST · +6 Nổ',
-    baseCost: 85,
-    costStep: 62,
-  },
-  frost: {
-    id: 'frost',
-    name: 'Tinh Thể Tháp Băng',
-    effectText: '+8% sát thương & +5% tốc đánh mỗi cấp',
-    perLevelLabel: '+8% ST · +5% Tốc',
-    baseCost: 80,
-    costStep: 58,
-  },
   economy: {
     id: 'economy',
     name: 'Ngân Khố Khởi Đầu',
@@ -118,35 +94,23 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       archer: 0,
       cannon: 0,
       mage: 0,
-      crossbow: 0,
-      mortar: 0,
-      frost: 0,
       economy: 0,
     },
     unlockedRarities: {
       archer: ['uncommon'],
       cannon: ['uncommon'],
       mage: ['uncommon'],
-      crossbow: ['common'],
-      mortar: ['common'],
-      frost: ['common'],
     },
     equippedRarity: {
       archer: 'uncommon',
       cannon: 'uncommon',
       mage: 'uncommon',
-      crossbow: 'common',
-      mortar: 'common',
-      frost: 'common',
     },
     equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
     cardCopies: {
       'archer:uncommon': 1,
       'cannon:uncommon': 1,
       'mage:uncommon': 1,
-      'crossbow:common': 1,
-      'mortar:common': 1,
-      'frost:common': 1,
     },
     totalDraws: 0,
     settings: {
@@ -297,7 +261,7 @@ export function upgradeMetaBranch(
 /**
  * Equips or unequips a tower in the battle squad while strictly enforcing:
  * - Minimum 1 tower equipped
- * - Maximum 5 towers equipped
+ * - Maximum 3 towers equipped
  */
 export function toggleSquadTower(
   meta: PlayerMetaState,
@@ -462,19 +426,14 @@ export function applyMetaToTowerStats(
   return {
     ...stats,
     damage: Math.round(stats.damage * dmgMult),
-    range:
-      typeId === 'archer'
-        ? stats.range + lv * 5
-        : typeId === 'crossbow'
-          ? stats.range + lv * 4
-          : stats.range,
+    range: typeId === 'archer' ? stats.range + lv * 5 : stats.range,
     fireRate:
-      typeId === 'mage' || typeId === 'frost'
+      typeId === 'mage'
         ? Number((stats.fireRate * (1 + lv * 0.05)).toFixed(2))
         : stats.fireRate,
     splashRadius:
-      (typeId === 'cannon' || typeId === 'mortar') && stats.splashRadius !== undefined
-        ? stats.splashRadius + lv * (typeId === 'mortar' ? 6 : 5)
+      typeId === 'cannon' && stats.splashRadius !== undefined
+        ? stats.splashRadius + lv * 5
         : stats.splashRadius,
   };
 }

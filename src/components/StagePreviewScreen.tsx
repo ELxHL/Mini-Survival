@@ -88,35 +88,17 @@ const RANGE_THEMES: Record<
     badgeBg: '#376b36',
     badgeText: '#f4ffd6',
   },
-  crossbow: {
-    fill: 'rgba(109, 232, 156, 0.22)',
-    ring: '#8df5b4',
-    badgeBg: '#235e44',
-    badgeText: '#e6fff0',
-  },
   cannon: {
     fill: 'rgba(245, 166, 66, 0.22)',
     ring: '#ffdf78',
     badgeBg: '#8c4b18',
     badgeText: '#fff5cc',
   },
-  mortar: {
-    fill: 'rgba(255, 122, 41, 0.24)',
-    ring: '#ffad66',
-    badgeBg: '#7a2b16',
-    badgeText: '#fff0e0',
-  },
   mage: {
     fill: 'rgba(82, 200, 247, 0.22)',
     ring: '#9cf0ff',
     badgeBg: '#1e5b8a',
     badgeText: '#e6fbff',
-  },
-  frost: {
-    fill: 'rgba(79, 209, 255, 0.24)',
-    ring: '#b8f3ff',
-    badgeBg: '#18547a',
-    badgeText: '#ebfaff',
   },
 };
 
@@ -387,10 +369,6 @@ export function StagePreviewScreen({
 
           for (const en of s.enemies) {
             en.hitFlash = Math.max(0, en.hitFlash - dt * 4.5);
-            if ((en.slowTimer ?? 0) > 0) {
-              en.slowTimer = Math.max(0, (en.slowTimer ?? 0) - dt);
-              if (en.slowTimer <= 0) en.slowFactor = 1;
-            }
             if (en.hp <= 0) {
               const p = samplePolylineAt(metrics, en.progress);
               s.dyingEnemies.push({
@@ -437,8 +415,7 @@ export function StagePreviewScreen({
               continue;
             }
 
-            const slowMult = (en.slowTimer ?? 0) > 0 ? en.slowFactor ?? 1 : 1;
-            en.progress += en.speed * slowMult * dt;
+            en.progress += en.speed * dt;
             if (en.progress >= 0.985) {
               en.progress = 0.985;
               en.state = 'attack';
@@ -555,10 +532,10 @@ export function StagePreviewScreen({
                 const originY = slot.y + muzzleOff.dy;
 
                 for (const t of targets) {
-                  if (tower.typeId === 'archer' || tower.typeId === 'crossbow') {
+                  if (tower.typeId === 'archer') {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: tower.typeId,
+                      kind: 'archer',
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -569,14 +546,14 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
                       progress: 0,
-                      duration: tower.typeId === 'crossbow' ? 0.21 : 0.24,
+                      duration: 0.24,
                       damage: stats.damage,
                       splashRadius: 0,
                     });
-                  } else if (tower.typeId === 'cannon' || tower.typeId === 'mortar') {
+                  } else if (tower.typeId === 'cannon') {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: tower.typeId,
+                      kind: 'cannon',
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -587,14 +564,14 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: 0,
                       progress: 0,
-                      duration: tower.typeId === 'mortar' ? 0.62 : 0.44,
+                      duration: 0.44,
                       damage: stats.damage,
-                      splashRadius: stats.splashRadius ?? (tower.typeId === 'mortar' ? 78 : 58),
+                      splashRadius: stats.splashRadius ?? 58,
                     });
                   } else {
                     s.projectiles.push({
                       id: s.nextId++,
-                      kind: tower.typeId,
+                      kind: 'mage',
                       level: tower.level,
                       startX: originX,
                       startY: originY,
@@ -605,7 +582,7 @@ export function StagePreviewScreen({
                       y: originY,
                       angleDeg: (Math.atan2(t.y - 10 - originY, t.x - originX) * 180) / Math.PI,
                       progress: 0,
-                      duration: tower.typeId === 'frost' ? 0.30 : 0.32,
+                      duration: 0.32,
                       damage: stats.damage,
                       splashRadius: 0,
                     });
@@ -625,11 +602,11 @@ export function StagePreviewScreen({
             }
           }
 
-          // 4. Advance homing projectiles + Cannon/Mortar AoE splash + Frost slow
+          // 4. Advance homing projectiles + Cannon AoE splash
           const survivingProj = [];
           for (const p of s.projectiles) {
             p.progress += dt / p.duration;
-            const isBomb = p.kind === 'cannon' || p.kind === 'mortar';
+            const isBomb = p.kind === 'cannon';
             if (p.targetId !== null) {
               const liveEnemy = s.enemies.find((en) => en.id === p.targetId);
               if (liveEnemy) {
@@ -638,12 +615,7 @@ export function StagePreviewScreen({
                 p.targetY = ep.y - (isBomb ? 6 : 10);
               }
             }
-            const arc =
-              p.kind === 'mortar'
-                ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 96
-                : p.kind === 'cannon'
-                  ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62
-                  : 0;
+            const arc = isBomb ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62 : 0;
             const t = Math.min(1, p.progress);
             const nx = p.startX + (p.targetX - p.startX) * t;
             const ny = p.startY + (p.targetY - p.startY) * t + arc;
@@ -653,15 +625,14 @@ export function StagePreviewScreen({
 
             if (p.progress >= 1) {
               if (isBomb) {
-                const isMortar = p.kind === 'mortar';
                 s.blasts.push({
                   id: s.nextId++,
-                  kind: isMortar ? 'mortar' : 'explosion',
+                  kind: 'explosion',
                   x: p.targetX,
                   y: p.targetY,
                   radius: p.splashRadius,
                   age: 0,
-                  duration: isMortar ? 0.46 : 0.38,
+                  duration: 0.38,
                 });
                 let splashCount = 0;
                 for (const en of s.enemies) {
@@ -677,20 +648,19 @@ export function StagePreviewScreen({
                   x: p.targetX,
                   y: p.targetY - 24,
                   text: splashCount > 1 ? `-${p.damage}×${splashCount}` : `-${p.damage}`,
-                  color: isMortar ? '#ffad66' : '#ffdf6b',
+                  color: '#ffdf6b',
                   age: 0,
                   duration: 0.65,
                 });
               } else {
-                const isFrost = p.kind === 'frost';
                 s.blasts.push({
                   id: s.nextId++,
-                  kind: isFrost ? 'frost' : p.kind === 'mage' ? 'magic' : 'spark',
+                  kind: p.kind === 'mage' ? 'magic' : 'spark',
                   x: p.targetX,
                   y: p.targetY,
-                  radius: isFrost ? 28 + p.level * 5 : p.kind === 'mage' ? 24 + p.level * 5 : 12,
+                  radius: p.kind === 'mage' ? 24 + p.level * 5 : 12,
                   age: 0,
-                  duration: isFrost ? 0.32 : p.kind === 'mage' ? 0.28 : 0.18,
+                  duration: p.kind === 'mage' ? 0.28 : 0.18,
                 });
                 let hitEnemy: LiveEnemy | null = null;
                 let bestDist = 42;
@@ -705,28 +675,12 @@ export function StagePreviewScreen({
                 if (hitEnemy) {
                   hitEnemy.hp -= p.damage;
                   hitEnemy.hitFlash = 1;
-                  if (isFrost) {
-                    const frostLvl = TOWER_DEFS.frost.levels[p.level - 1];
-                    const nextSlow = frostLvl.slowFactor ?? 0.65;
-                    const nextDur = frostLvl.slowDuration ?? 2.0;
-                    hitEnemy.slowFactor =
-                      (hitEnemy.slowTimer ?? 0) > 0
-                        ? Math.min(hitEnemy.slowFactor ?? 1, nextSlow)
-                        : nextSlow;
-                    hitEnemy.slowTimer = Math.max(hitEnemy.slowTimer ?? 0, nextDur);
-                  }
                   s.pops.push({
                     id: s.nextId++,
                     x: p.targetX,
                     y: p.targetY - 18,
                     text: `-${p.damage}`,
-                    color: isFrost
-                      ? '#b8f3ff'
-                      : p.kind === 'mage'
-                        ? '#91ecff'
-                        : p.kind === 'crossbow'
-                          ? '#9ef5bc'
-                          : '#fff9e8',
+                    color: p.kind === 'mage' ? '#91ecff' : '#fff9e8',
                     age: 0,
                     duration: 0.54,
                   });
@@ -828,7 +782,7 @@ export function StagePreviewScreen({
       };
     }
     const showType = previewTypeId ?? meta.equippedSquad[0] ?? 'archer';
-    const eqRarity = meta.equippedRarity[showType] ?? 'common';
+    const eqRarity = meta.equippedRarity[showType] ?? 'uncommon';
     const previewStats = applyMetaToTowerStats(
       getTowerStatsAtLevel(showType, 1, eqRarity),
       showType,
@@ -847,7 +801,7 @@ export function StagePreviewScreen({
 
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
-    const eqRarity = meta.equippedRarity[typeId] ?? 'common';
+    const eqRarity = meta.equippedRarity[typeId] ?? 'uncommon';
     const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, eqRarity);
     if (!res.ok) return;
     playHudClickSound(meta.settings.soundEnabled, 'shield');
@@ -1036,7 +990,7 @@ export function StagePreviewScreen({
                 >
                   {squadIds.map((tid) => {
                     const def = TOWER_DEFS[tid];
-                    const eqRarity = meta.equippedRarity[tid] ?? 'common';
+                    const eqRarity = meta.equippedRarity[tid] ?? 'uncommon';
                     const rarityDef = TOWER_RARITIES[eqRarity];
                     const cost = getTowerBuildCost(tid, eqRarity);
                     const affordable = gold >= cost;

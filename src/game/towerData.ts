@@ -3,12 +3,11 @@
  * Rarity order (weakest -> strongest):
  *   Phổ biến (common, weakest) -> Thông thường (uncommon) -> Hiếm (rare) -> Sử thi (epic) -> Huyền thoại (legendary)
  */
-export type TowerTypeId = 'archer' | 'cannon' | 'mage' | 'crossbow' | 'mortar' | 'frost';
-export type CoreTowerTypeId = 'archer' | 'cannon' | 'mage';
+export type TowerTypeId = 'archer' | 'cannon' | 'mage';
 export type TowerRarityId = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export const MIN_SQUAD_SIZE = 1;
-export const MAX_SQUAD_SIZE = 5;
+export const MAX_SQUAD_SIZE = 3;
 
 export interface TowerRarityDef {
   id: TowerRarityId;
@@ -107,17 +106,15 @@ export interface TowerLevelStats {
   fireRate: number; // shots per second
   upgradeCost: number | null; // null at max level (3)
   maxTargets: 1 | 2 | 3; // distinct targets hit per volley (1 enemy = 1 shot even at Lv 3)
-  arrowsPerShot?: 1 | 2 | 3; // legacy alias matching maxTargets for archer/crossbow
-  splashRadius?: number; // cannon & mortar AoE explosion radius
-  slowFactor?: number; // frost slow speed multiplier (0.68 = 32% slow)
-  slowDuration?: number; // frost slow duration in seconds
+  arrowsPerShot?: 1 | 2 | 3; // legacy alias matching maxTargets for archer
+  splashRadius?: number; // cannon AoE explosion radius
 }
 
 export interface TowerDef {
   id: TowerTypeId;
   name: string;
   shortName: string;
-  family: CoreTowerTypeId;
+  family: TowerTypeId;
   role: string;
   buildCost: number;
   accentColor: string;
@@ -186,99 +183,28 @@ export const TOWER_DEFS: Record<TowerTypeId, TowerDef> = {
       { level: 3, damage: 70, range: 216, fireRate: 1.22, maxTargets: 3, upgradeCost: null },
     ],
   },
-  crossbow: {
-    id: 'crossbow',
-    name: 'Tháp Nỏ',
-    shortName: 'Nỏ',
-    family: 'archer',
-    role: 'Cung nặng · ST cao',
-    buildCost: 90,
-    accentColor: '#2f8c56',
-    rangeFill: 'rgba(74, 222, 128, 0.14)',
-    rangeStroke: 'rgba(34, 197, 94, 0.80)',
-    levels: [
-      { level: 1, damage: 25, range: 190, fireRate: 1.12, maxTargets: 1, arrowsPerShot: 1, upgradeCost: 95 },
-      { level: 2, damage: 41, range: 210, fireRate: 1.26, maxTargets: 2, arrowsPerShot: 2, upgradeCost: 135 },
-      { level: 3, damage: 62, range: 230, fireRate: 1.4, maxTargets: 3, arrowsPerShot: 3, upgradeCost: null },
-    ],
-  },
-  mortar: {
-    id: 'mortar',
-    name: 'Tháp Cối',
-    shortName: 'Cối',
-    family: 'cannon',
-    role: 'Bom xa · Nổ cực rộng',
-    buildCost: 130,
-    accentColor: '#d9532f',
-    rangeFill: 'rgba(242, 120, 46, 0.15)',
-    rangeStroke: 'rgba(234, 88, 12, 0.82)',
-    levels: [
-      { level: 1, damage: 60, range: 174, fireRate: 0.44, maxTargets: 1, splashRadius: 78, upgradeCost: 130 },
-      { level: 2, damage: 98, range: 190, fireRate: 0.5, maxTargets: 2, splashRadius: 94, upgradeCost: 180 },
-      { level: 3, damage: 150, range: 206, fireRate: 0.56, maxTargets: 3, splashRadius: 112, upgradeCost: null },
-    ],
-  },
-  frost: {
-    id: 'frost',
-    name: 'Tháp Băng',
-    shortName: 'Băng',
-    family: 'mage',
-    role: 'Phép băng · Làm chậm',
-    buildCost: 105,
-    accentColor: '#0284c7',
-    rangeFill: 'rgba(56, 189, 248, 0.16)',
-    rangeStroke: 'rgba(14, 165, 233, 0.84)',
-    levels: [
-      { level: 1, damage: 19, range: 182, fireRate: 1.0, maxTargets: 1, slowFactor: 0.68, slowDuration: 1.8, upgradeCost: 105 },
-      { level: 2, damage: 32, range: 200, fireRate: 1.14, maxTargets: 2, slowFactor: 0.62, slowDuration: 2.1, upgradeCost: 150 },
-      { level: 3, damage: 50, range: 218, fireRate: 1.28, maxTargets: 3, slowFactor: 0.56, slowDuration: 2.5, upgradeCost: null },
-    ],
-  },
 };
 
 export const ALL_TOWER_IDS: readonly TowerTypeId[] = [
   'archer',
   'cannon',
   'mage',
-  'crossbow',
-  'mortar',
-  'frost',
 ] as const;
 
 export const DEFAULT_EQUIPPED_SQUAD: readonly TowerTypeId[] = [
   'archer',
   'cannon',
   'mage',
-  'crossbow',
-  'frost',
 ] as const;
 
 export const TOWER_LIST: readonly TowerDef[] = ALL_TOWER_IDS.map((id) => TOWER_DEFS[id]);
 
-export const CORE_TOWER_IDS: readonly CoreTowerTypeId[] = ['archer', 'cannon', 'mage'] as const;
-
-export function isCoreTower(typeId: TowerTypeId): typeId is CoreTowerTypeId {
-  return typeId === 'archer' || typeId === 'cannon' || typeId === 'mage';
-}
-
 /**
  * Minimum rarity tier for a tower (both default ownership and card draw floor).
- * Core trio (Tháp Cung, Tháp Pháo/bom, Tháp Phép) start at Thông thường ('uncommon').
- * Newer standard trio (Tháp Nỏ, Tháp Cối, Tháp Băng) start at Phổ biến ('common').
+ * All 3 towers (Tháp Cung, Tháp Pháo/bom, Tháp Phép) start at Thông thường ('uncommon').
  */
-export function getTowerMinRarity(typeId: TowerTypeId): TowerRarityId {
-  return isCoreTower(typeId) ? 'uncommon' : 'common';
-}
-
-/**
- * Visual skin rarity rendered for a tower.
- * Keeps Tháp Cung, Tháp Pháo/bom, and Tháp Phép visually on their classic Phổ biến ('common') skin.
- */
-export function getTowerSkinRarity(
-  typeId: TowerTypeId,
-  rarity: TowerRarityId,
-): TowerRarityId {
-  return isCoreTower(typeId) ? 'common' : rarity;
+export function getTowerMinRarity(_typeId: TowerTypeId): TowerRarityId {
+  return 'uncommon';
 }
 
 export function getTowerBuildCost(typeId: TowerTypeId, rarity: TowerRarityId = 'common'): number {
@@ -301,8 +227,6 @@ export function getTowerStatsAtLevel(
     maxTargets: base.maxTargets,
     arrowsPerShot: base.arrowsPerShot,
     splashRadius: base.splashRadius,
-    slowFactor: base.slowFactor,
-    slowDuration: base.slowDuration,
   };
 }
 

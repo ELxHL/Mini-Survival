@@ -17,14 +17,14 @@ import {
   upgradeTowerOnSlot,
 } from './towerData.ts';
 
-test('defines exactly 6 manned defense towers with squad bounds 1..5 and maxTargets 1->2->3', () => {
-  assert.equal(TOWER_LIST.length, 6);
+test('defines exactly 3 manned defense towers with squad bounds 1..3 and maxTargets 1->2->3', () => {
+  assert.equal(TOWER_LIST.length, 3);
   assert.deepEqual(
     TOWER_LIST.map((t) => t.id),
-    ['archer', 'cannon', 'mage', 'crossbow', 'mortar', 'frost'],
+    ['archer', 'cannon', 'mage'],
   );
   assert.equal(MIN_SQUAD_SIZE, 1);
-  assert.equal(MAX_SQUAD_SIZE, 5);
+  assert.equal(MAX_SQUAD_SIZE, 3);
   assert.ok(
     DEFAULT_EQUIPPED_SQUAD.length >= MIN_SQUAD_SIZE &&
       DEFAULT_EQUIPPED_SQUAD.length <= MAX_SQUAD_SIZE,
@@ -53,16 +53,10 @@ test('defines exactly 6 manned defense towers with squad bounds 1..5 and maxTarg
     const a = getTowerStatsAtLevel('archer', lvl, 'common');
     const c = getTowerStatsAtLevel('cannon', lvl, 'common');
     const m = getTowerStatsAtLevel('mage', lvl, 'common');
-    const xb = getTowerStatsAtLevel('crossbow', lvl, 'common');
-    const mt = getTowerStatsAtLevel('mortar', lvl, 'common');
-    const fr = getTowerStatsAtLevel('frost', lvl, 'common');
     assert.ok(a.range > m.range && m.range > c.range, `L${lvl}: archer range > mage > cannon`);
     assert.ok(a.fireRate > m.fireRate && m.fireRate > c.fireRate, `L${lvl}: archer fireRate > mage > cannon`);
     assert.ok(c.damage > m.damage && m.damage > a.damage, `L${lvl}: cannon damage > mage > archer`);
     assert.ok((c.splashRadius ?? 0) >= 55, `L${lvl}: cannon must have meaningful AoE splash radius`);
-    assert.ok(xb.damage > a.damage && xb.range > m.range, `L${lvl}: crossbow hits harder than archer`);
-    assert.ok((mt.splashRadius ?? 0) > (c.splashRadius ?? 0) && mt.damage > c.damage, `L${lvl}: mortar wider & heavier than cannon`);
-    assert.ok((fr.slowFactor ?? 1) < 0.75 && (fr.slowDuration ?? 0) >= 1.5, `L${lvl}: frost meaningfully slows enemies`);
   }
 });
 

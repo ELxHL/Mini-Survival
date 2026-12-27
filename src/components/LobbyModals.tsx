@@ -25,7 +25,6 @@ import {
   getTowerBuildCost,
   getTowerMinRarity,
   getTowerStatsAtLevel,
-  isCoreTower,
   type TowerRarityId,
   type TowerTypeId,
 } from '../game/towerData';
@@ -39,7 +38,6 @@ import {
   PixelGem,
   PixelGroup,
   PixelRefresh,
-  PixelSnowflake,
   PixelSword,
   PixelTarget,
   PixelVolumeOff,
@@ -177,11 +175,11 @@ export function LobbyModal({
                 ) : null}
               </div>
 
-              {/* 6 Towers Grid */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {/* 3 Towers Grid */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {ALL_TOWER_IDS.map((towerId) => {
                   const def = TOWER_DEFS[towerId];
-                  const eqRarity = meta.equippedRarity[towerId] ?? 'common';
+                  const eqRarity = meta.equippedRarity[towerId] ?? 'uncommon';
                   const rDef = TOWER_RARITIES[eqRarity];
                   const stats = getTowerStatsAtLevel(towerId, 1, eqRarity);
                   const cost = getTowerBuildCost(towerId, eqRarity);
@@ -241,12 +239,7 @@ export function LobbyModal({
                             <PixelTarget className="h-3 w-3" />
                             {stats.range}
                           </span>
-                          {stats.slowFactor ? (
-                            <span className="inline-flex items-center gap-0.5 text-[#0369a1]">
-                              <PixelSnowflake className="h-3 w-3" />
-                              Chậm
-                            </span>
-                          ) : stats.splashRadius ? (
+                          {stats.splashRadius ? (
                             <span className="inline-flex items-center gap-0.5 text-[#b45309]">
                               <PixelBolt className="h-3 w-3" color="#d97706" />
                               Lan {stats.splashRadius}
@@ -284,7 +277,7 @@ export function LobbyModal({
                             <TowerUnit
                               typeId={branch}
                               level={1}
-                              rarity={meta.equippedRarity[branch] ?? 'common'}
+                              rarity={meta.equippedRarity[branch] ?? 'uncommon'}
                               compact
                             />
                           </div>
@@ -341,7 +334,7 @@ export function LobbyModal({
               {/* Summon Action Row */}
               <div className="pixel-inset flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[11px] leading-snug text-[#251b18] sm:text-xs">
-                  Rút thẻ nâng độ hiếm (Cung, Pháo, Phép từ Thông thường · skin giữ Phổ biến).
+                  Rút thẻ nâng độ hiếm cho cả 3 tháp từ Thông thường tới Huyền thoại!
                 </p>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -405,7 +398,7 @@ export function LobbyModal({
                 </div>
               ) : null}
 
-              {/* Equipped Rarity Loadout for all 6 Towers */}
+              {/* Equipped Rarity Loadout for all 3 Towers */}
               <div className="flex flex-col gap-2">
                 <div className="text-xs text-[#59463f]">Trang bị phẩm chất vào trận:</div>
                 {ALL_TOWER_IDS.map((towerId) => {
@@ -416,7 +409,6 @@ export function LobbyModal({
                   const availableRarities = RARITY_ORDER.filter(
                     (rId) => RARITY_ORDER.indexOf(rId) >= minIdx,
                   );
-                  const keepsCommonSkin = isCoreTower(towerId);
                   return (
                     <div
                       key={towerId}
@@ -430,9 +422,6 @@ export function LobbyModal({
                           <div className="text-xs text-[#251b18] sm:text-sm">
                             {TOWER_DEFS[towerId].name}
                           </div>
-                          {keepsCommonSkin ? (
-                            <div className="text-[10px] text-[#695348]">Skin: Phổ biến</div>
-                          ) : null}
                         </div>
                       </div>
 

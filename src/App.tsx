@@ -59,7 +59,7 @@ function getInitialUrlParams(): { autostart: boolean; stageOverride: number | nu
  * Clean, compact Pixel-Art Tower Defense App Shell.
  * - Sequential campaign progression: win stage N to unlock N+1 (no free stage skipping).
  * - One primary hero CTA (`Bắt đầu`) + neat row of 4 optional buttons (`Lập nhóm`, `Nâng cấp`, `Rút thẻ`, `Cài đặt`).
- * - Live 64×64 animated pedestal displays the player's equipped squad (1–5 towers).
+ * - Live 64×64 animated pedestal displays the player's equipped squad (1–3 towers).
  */
 export default function App() {
   const [urlInit] = useState(() => getInitialUrlParams());
@@ -214,21 +214,31 @@ export default function App() {
         <section className="flex w-full max-w-[540px] flex-col items-center gap-3 sm:gap-4 [@media(max-height:480px)]:max-w-[740px] [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
           {/* Brand Crest + Equipped Squad Live 64×64 Showcase */}
           <div className="flex w-full flex-col items-center gap-2.5 sm:gap-3 [@media(max-height:480px)]:flex-1">
-            <div className="pixel-panel w-full px-4 py-2 text-center sm:px-6 sm:py-3">
-              <h1 className="pixel-text-shadow-light text-2xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:480px)]:text-2xl">
-                THỦ THÀNH PIXEL
-              </h1>
-              <p className="mt-1 hidden text-xs text-[#695348] sm:block [@media(max-height:480px)]:hidden">
-                {chapter.name} · Vượt ải mở màn mới
-              </p>
+            <div className="pixel-panel relative w-full px-4 py-2 text-center sm:px-6 sm:py-3">
+              <div className="flex items-center justify-center gap-2">
+                <h1 className="pixel-text-shadow-light text-2xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:480px)]:text-2xl">
+                  THỦ THÀNH PIXEL
+                </h1>
+              </div>
+              <div className="mt-1 flex items-center justify-center gap-2">
+                <span className="hidden text-xs text-[#695348] sm:inline [@media(max-height:480px)]:hidden">
+                  {chapter.name} · Vượt ải mở màn mới
+                </span>
+                <span
+                  data-version-badge="beta 0.1"
+                  className="pixel-panel-dark inline-flex items-center px-1.5 py-[1px] text-[10px] leading-tight text-[#ffdf6b] sm:text-[11px]"
+                >
+                  beta 0.1
+                </span>
+              </div>
             </div>
 
-            {/* Live Equipped Squad Pedestal (1..5 crisp 64×64 towers) */}
+            {/* Live Equipped Squad Pedestal (1..3 crisp 64×64 towers) */}
             <div className="pixel-panel-dark flex w-full flex-col gap-1.5 px-2.5 py-2 sm:px-4 sm:py-3 [@media(max-height:480px)]:py-2">
               <div className="flex items-end justify-around gap-1.5 sm:gap-2">
                 {meta.equippedSquad.map((tid) => {
                   const def = TOWER_DEFS[tid];
-                  const eqRarity = meta.equippedRarity[tid] ?? 'common';
+                  const eqRarity = meta.equippedRarity[tid] ?? 'uncommon';
                   const rarityDef = TOWER_RARITIES[eqRarity];
                   const src = squadFrameUrls[tid] ?? '';
                   const imgSizeClass =

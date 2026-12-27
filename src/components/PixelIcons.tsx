@@ -469,18 +469,3 @@ export function PixelGroup({ className = 'h-4 w-4', color = '#3b6ea5' }: IconPro
     </svg>
   );
 }
-
-export function PixelSnowflake({ className = 'h-4 w-4', color = '#38bdf8' }: IconProps) {
-  return (
-    <svg viewBox="0 0 64 64" className={className} shapeRendering="crispEdges" aria-hidden="true">
-      <rect x="28" y="6" width="8" height="52" fill={color} />
-      <rect x="6" y="28" width="52" height="8" fill={color} />
-      <rect x="14" y="14" width="8" height="8" fill={color} />
-      <rect x="42" y="14" width="8" height="8" fill={color} />
-      <rect x="14" y="42" width="8" height="8" fill={color} />
-      <rect x="42" y="42" width="8" height="8" fill={color} />
-      <rect x="24" y="24" width="16" height="16" fill="#e0f7ff" />
-    </svg>
-  );
-}
-

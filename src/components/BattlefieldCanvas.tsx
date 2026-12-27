@@ -43,8 +43,6 @@ export interface LiveEnemy {
   bossName?: string;
   state: 'walk' | 'attack';
   attackAge: number;
-  slowTimer?: number;
-  slowFactor?: number;
 }
 
 export interface ActiveProjectile {
@@ -67,7 +65,7 @@ export interface ActiveProjectile {
 
 export interface BlastEffect {
   id: number;
-  kind: 'explosion' | 'mortar' | 'magic' | 'frost' | 'spark';
+  kind: 'explosion' | 'magic' | 'spark';
   x: number;
   y: number;
   radius: number;
@@ -789,21 +787,6 @@ export function BattlefieldCanvas({
 
         ctx.drawImage(bmp, x - size / 2, drawY, size, size);
 
-        if ((en.slowTimer ?? 0) > 0) {
-          // Crisp icy frost aura + pixel ice crystals over slowed enemies
-          ctx.fillStyle = 'rgba(79, 209, 255, 0.28)';
-          ctx.fillRect(x - 12, y - 6, 24, 8);
-          ctx.fillStyle = '#4fd1ff';
-          ctx.fillRect(x - 15, y - 10, 4, 8);
-          ctx.fillRect(x + 11, y - 14, 4, 9);
-          ctx.fillStyle = '#e6fbff';
-          ctx.fillRect(x - 14, y - 10, 2, 4);
-          ctx.fillRect(x + 12, y - 14, 2, 4);
-          ctx.fillStyle = '#b8f3ff';
-          const drift = Math.round(Math.sin(s.elapsed * 9 + en.id) * 3);
-          ctx.fillRect(x + drift - 1, headY + 4, 3, 3);
-        }
-
         if (en.isBoss) {
           ctx.fillStyle = INK;
           ctx.fillRect(x - 8, headY - 12, 16, 6);
@@ -834,7 +817,7 @@ export function BattlefieldCanvas({
       }
       ctx.globalAlpha = 1;
 
-      // 9. Crisp projectiles (6 distinct tower styles!)
+      // 9. Crisp projectiles (archer, cannon, mage)
       for (const pr of s.projectiles) {
         const px = Math.round(pr.x);
         const py = Math.round(pr.y);
@@ -846,25 +829,10 @@ export function BattlefieldCanvas({
           ctx.fillRect(-14, -1.5, 22, 3);
           ctx.fillStyle = '#fff9e8';
           ctx.fillRect(8, -3.5, 4, 7);
-          ctx.fillStyle = '#d4f56b';
+          ctx.fillStyle = '#7de889';
           ctx.fillRect(12, -1.5, 3, 3);
-          ctx.fillStyle = '#e05850';
+          ctx.fillStyle = '#2d9c5e';
           ctx.fillRect(-16, -3.5, 4, 7);
-          ctx.restore();
-        } else if (pr.kind === 'crossbow') {
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate((pr.angleDeg * Math.PI) / 180);
-          ctx.fillStyle = INK;
-          ctx.fillRect(-16, -3, 30, 6);
-          ctx.fillStyle = '#cfd9e6';
-          ctx.fillRect(-12, -2, 24, 4);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(10, -4, 5, 8);
-          ctx.fillStyle = '#6de89c';
-          ctx.fillRect(-17, -4.5, 6, 9);
-          ctx.fillStyle = '#ffea8a';
-          ctx.fillRect(14, -2, 4, 4);
           ctx.restore();
         } else if (pr.kind === 'cannon') {
           ctx.fillStyle = INK;
@@ -875,51 +843,24 @@ export function BattlefieldCanvas({
           ctx.fillRect(px - 5, py - 5, 5, 5);
           ctx.fillStyle = '#ffdf6b';
           ctx.fillRect(px + 2, py - 10, 5, 5);
-        } else if (pr.kind === 'mortar') {
-          ctx.fillStyle = '#ff7a29';
-          ctx.fillRect(px - 12, py - 12, 24, 24);
-          ctx.fillStyle = INK;
-          ctx.fillRect(px - 10, py - 10, 20, 20);
-          ctx.fillStyle = '#2d3138';
-          ctx.fillRect(px - 8, py - 8, 16, 16);
-          ctx.fillStyle = '#ff9642';
-          ctx.fillRect(px - 4, py - 4, 8, 8);
-          ctx.fillStyle = '#ffe66d';
-          ctx.fillRect(px + 2, py - 14, 6, 6);
-          ctx.fillStyle = '#fff9d6';
-          ctx.fillRect(px + 3, py - 13, 3, 3);
-        } else if (pr.kind === 'frost') {
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate((pr.angleDeg * Math.PI) / 180);
-          ctx.fillStyle = '#185e8c';
-          ctx.fillRect(-10, -5, 20, 10);
-          ctx.fillStyle = '#4fd1ff';
-          ctx.fillRect(-8, -4, 16, 8);
-          ctx.fillStyle = '#d4f7ff';
-          ctx.fillRect(-4, -3, 12, 6);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(6, -2, 6, 4);
-          ctx.restore();
         } else {
           ctx.fillStyle = '#1e74ab';
           ctx.fillRect(px - 7, py - 7, 14, 14);
-          ctx.fillStyle = '#91ecff';
+          ctx.fillStyle = '#7de8c2';
           ctx.fillRect(px - 5, py - 5, 10, 10);
           ctx.fillStyle = '#f5feff';
           ctx.fillRect(px - 2, py - 2, 4, 4);
         }
       }
 
-      // 10. Explosions, mortar craters, frost bursts & AoE splash shockwaves
+      // 10. Explosions & AoE splash shockwaves
       for (const b of s.blasts) {
         const t = Math.min(1, b.age / b.duration);
         const sz = Math.max(4, Math.round(b.radius * (0.45 + t * 0.6)));
         ctx.globalAlpha = Math.max(0, 1 - t);
         const bx = Math.round(b.x);
         const by = Math.round(b.y);
-        if (b.kind === 'explosion' || b.kind === 'mortar') {
-          const isMortar = b.kind === 'mortar';
+        if (b.kind === 'explosion') {
           ctx.beginPath();
           ctx.ellipse(
             bx,
@@ -930,33 +871,19 @@ export function BattlefieldCanvas({
             0,
             Math.PI * 2,
           );
-          ctx.fillStyle = isMortar ? 'rgba(255, 106, 36, 0.30)' : 'rgba(242, 120, 46, 0.24)';
+          ctx.fillStyle = 'rgba(242, 120, 46, 0.24)';
           ctx.fill();
-          ctx.strokeStyle = isMortar ? '#ffe66d' : '#ffdf6b';
-          ctx.lineWidth = isMortar ? 6 : 4;
+          ctx.strokeStyle = '#ffdf6b';
+          ctx.lineWidth = 4;
           ctx.stroke();
-          if (isMortar) {
-            ctx.strokeStyle = '#ff6a24';
-            ctx.lineWidth = 3;
-            ctx.strokeRect(bx - sz * 0.65, by - sz * 0.48, sz * 1.3, sz * 0.96);
-          }
-          ctx.fillStyle = isMortar ? '#ff6a24' : '#f2782e';
+          ctx.fillStyle = '#f2782e';
           ctx.fillRect(bx - sz * 0.75, by - sz * 0.45, sz * 1.5, sz * 0.9);
           ctx.fillStyle = '#ffdf6b';
           ctx.fillRect(bx - sz * 0.45, by - sz * 0.75, sz * 0.9, sz * 1.5);
           ctx.fillStyle = '#fff9e6';
           ctx.fillRect(bx - sz * 0.22, by - sz * 0.22, sz * 0.44, sz * 0.44);
-        } else if (b.kind === 'frost') {
-          ctx.strokeStyle = '#4fd1ff';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(bx - sz, by - sz * 0.72, sz * 2, sz * 1.44);
-          ctx.fillStyle = 'rgba(165, 243, 255, 0.34)';
-          ctx.fillRect(bx - sz * 0.85, by - sz * 0.6, sz * 1.7, sz * 1.2);
-          ctx.fillStyle = '#e6fbff';
-          ctx.fillRect(bx - sz * 0.16, by - sz * 0.75, sz * 0.32, sz * 1.5);
-          ctx.fillRect(bx - sz * 0.75, by - sz * 0.16, sz * 1.5, sz * 0.32);
         } else if (b.kind === 'magic') {
-          ctx.strokeStyle = '#91ecff';
+          ctx.strokeStyle = '#7de8c2';
           ctx.lineWidth = 4;
           ctx.strokeRect(bx - sz, by - sz, sz * 2, sz * 2);
           ctx.fillStyle = '#f5feff';
