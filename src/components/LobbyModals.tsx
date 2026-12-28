@@ -5,6 +5,7 @@ import {
   SINGLE_DRAW_COST,
   TRIPLE_DRAW_COST,
   drawTowerCards,
+  equipHero,
   equipTowerRarity,
   getMetaUpgradeCost,
   resetPlayerMeta,
@@ -15,6 +16,8 @@ import {
   type MetaUpgradeBranch,
   type PlayerMetaState,
 } from '../game/playerMetaStore';
+import { getHeroThumb128 } from '../game/canvasSpriteCache';
+import { ALL_HERO_IDS, HERO_DEFS, type HeroId } from '../game/heroSystem';
 import {
   ALL_TOWER_IDS,
   MAX_SQUAD_SIZE,
@@ -79,6 +82,12 @@ export function LobbyModal({
   const [lastDrawn, setLastDrawn] = useState<DrawnCardResult[]>([]);
   const [confirmReset, setConfirmReset] = useState(false);
   const [squadNotice, setSquadNotice] = useState<string | null>(null);
+  const [squadTab, setSquadTab] = useState<'towers' | 'heroes'>('towers');
+
+  const handleEquipHero = (heroId: HeroId) => {
+    playHudClickSound(meta.settings.soundEnabled, 'shield');
+    onUpdateMeta(equipHero(meta, heroId));
+  };
 
   const handleUpgrade = (branch: MetaUpgradeBranch) => {
     const res = upgradeMetaBranch(meta, branch);
@@ -119,7 +128,7 @@ export function LobbyModal({
 
   const modalTitle =
     kind === 'squad'
-      ? 'Lập Nhóm Tháp'
+      ? 'Lập Nhóm · Tháp & Hero'
       : kind === 'upgrade'
         ? 'Nâng Cấp Tháp'
         : kind === 'summon'
@@ -154,7 +163,7 @@ export function LobbyModal({
           <div className="flex items-center gap-2">
             {kind === 'squad' ? (
               <span className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-0.5 text-xs text-[#ffdf6b] tabular-nums">
-                {meta.equippedSquad.length}/{MAX_SQUAD_SIZE}
+                {squadTab === 'heroes' ? '1/1 Hero' : `${meta.equippedSquad.length}/${MAX_SQUAD_SIZE}`}
               </span>
             ) : kind !== 'settings' ? (
               <span className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-0.5 text-xs text-[#9ce4ff]">
@@ -180,15 +189,51 @@ export function LobbyModal({
         <div className="flex-1 overflow-y-auto px-3 py-2 sm:px-4 sm:py-3">
           {kind === 'squad' ? (
             <div className="flex flex-col gap-2.5">
-              {/* Compact squad status bar */}
-              <div className="pixel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
-                <span className="text-[11px] text-[#3a2d27] sm:text-xs">
-                  Chọn từ {MIN_SQUAD_SIZE} đến {MAX_SQUAD_SIZE} tháp mang vào trận ({meta.equippedSquad.length}/{MAX_SQUAD_SIZE})
-                </span>
-                {squadNotice ? (
-                  <span className="text-[11px] text-[#a83630]">{squadNotice}</span>
-                ) : null}
+              {/* Two crisp switcher tabs: Tháp & Hero */}
+              <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Chọn mục lập nhóm">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={squadTab === 'towers'}
+                  data-squad-tab="towers"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setSquadTab('towers');
+                  }}
+                  className={`${
+                    squadTab === 'towers' ? 'pixel-btn-gold' : 'pixel-btn'
+                  } flex h-9 cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm`}
+                >
+                  <span>Tháp ({meta.equippedSquad.length}/{MAX_SQUAD_SIZE})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={squadTab === 'heroes'}
+                  data-squad-tab="heroes"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setSquadTab('heroes');
+                  }}
+                  className={`${
+                    squadTab === 'heroes' ? 'pixel-btn-gold' : 'pixel-btn'
+                  } flex h-9 cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm`}
+                >
+                  <span>Hero ({HERO_DEFS[meta.equippedHeroId].shortName})</span>
+                </button>
               </div>
+
+              {squadTab === 'towers' ? (
+                <>
+                  {/* Compact squad status bar */}
+                  <div className="pixel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-[11px] text-[#3a2d27] sm:text-xs">
+                      Chọn từ {MIN_SQUAD_SIZE} đến {MAX_SQUAD_SIZE} tháp mang vào trận ({meta.equippedSquad.length}/{MAX_SQUAD_SIZE})
+                    </span>
+                    {squadNotice ? (
+                      <span className="text-[11px] text-[#a83630]">{squadNotice}</span>
+                    ) : null}
+                  </div>
 
               {/* 3 Towers Grid */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -267,6 +312,68 @@ export function LobbyModal({
                   );
                 })}
               </div>
+                </>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  <div className="pixel-inset flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-[11px] text-[#3a2d27] sm:text-xs">
+                      Chọn 1 Hero ra trận · Chạm bản đồ để điều khiển di chuyển!
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {ALL_HERO_IDS.map((heroId) => {
+                      const hDef = HERO_DEFS[heroId];
+                      const isEquipped = meta.equippedHeroId === heroId;
+                      const thumbUrl = typeof document !== 'undefined' ? getHeroThumb128(heroId, 0) : '';
+                      return (
+                        <button
+                          key={heroId}
+                          type="button"
+                          data-equip-hero={heroId}
+                          aria-pressed={isEquipped}
+                          onClick={() => handleEquipHero(heroId)}
+                          className={`relative flex cursor-pointer flex-col items-center gap-1.5 border-2 p-2.5 text-center transition-colors ${
+                            isEquipped
+                              ? 'border-[#251b18] bg-[#e9f5d8] shadow-[inset_0_2px_0_#f7ffeb,0_3px_0_#251b18]'
+                              : 'border-[#59463f] bg-[#e6d7b9] opacity-85 hover:opacity-100'
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-1.5 right-1.5 border border-[#251b18] px-1.5 py-[1px] text-[9.5px] ${
+                              isEquipped ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
+                            }`}
+                          >
+                            {isEquipped ? 'Đang chọn' : 'Chọn'}
+                          </span>
+                          <div
+                            className="flex h-20 w-20 items-center justify-center border-2 border-[#251b18]"
+                            style={{ backgroundColor: isEquipped ? '#2c221e' : '#4a3d36' }}
+                          >
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={hDef.name}
+                                className="pixelated h-[72px] w-[72px]"
+                                style={{ imageRendering: 'pixelated' }}
+                              />
+                            ) : null}
+                          </div>
+                          <div className="leading-tight">
+                            <div className="text-xs text-[#251b18] sm:text-sm">{hDef.name}</div>
+                            <div className="text-[10px] text-[#695348]">{hDef.roleLabel}</div>
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] text-[#3a2d27]">
+                            <span>HP {hDef.maxHp}</span>
+                            <span>·</span>
+                            <span>ST {hDef.damage}</span>
+                          </div>
+                          <p className="text-[10px] leading-snug text-[#59463f]">{hDef.skillDesc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : null}
 

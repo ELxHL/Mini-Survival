@@ -10,6 +10,7 @@ import {
   type TowerRarityId,
   type TowerTypeId,
 } from './towerData';
+import { DEFAULT_HERO_ID, isHeroId, type HeroId } from './heroSystem';
 
 /**
  * Persistent Lobby Meta-Progression Store (`localStorage` key `td_pixel_meta_v1`):
@@ -34,6 +35,7 @@ export interface PlayerMetaState {
   unlockedRarities: Record<TowerTypeId, TowerRarityId[]>;
   equippedRarity: Record<TowerTypeId, TowerRarityId>;
   equippedSquad: TowerTypeId[];
+  equippedHeroId: HeroId;
   cardCopies: Record<string, number>;
   totalDraws: number;
   settings: PlayerSettings;
@@ -107,6 +109,7 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       mage: 'uncommon',
     },
     equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
+    equippedHeroId: DEFAULT_HERO_ID,
     cardCopies: {
       'archer:common': 1,
       'archer:uncommon': 1,
@@ -201,6 +204,7 @@ export function loadPlayerMeta(): PlayerMetaState {
       unlockedRarities,
       equippedRarity,
       equippedSquad: sanitizeSquadList(parsed.equippedSquad),
+      equippedHeroId: isHeroId(parsed.equippedHeroId) ? parsed.equippedHeroId : DEFAULT_HERO_ID,
       cardCopies:
         parsed.cardCopies && typeof parsed.cardCopies === 'object'
           ? { ...fallback.cardCopies, ...parsed.cardCopies }
@@ -401,6 +405,14 @@ export function equipTowerRarity(
       ...meta.equippedRarity,
       [towerId]: rarity,
     },
+  };
+}
+
+export function equipHero(meta: PlayerMetaState, heroId: HeroId): PlayerMetaState {
+  if (!isHeroId(heroId)) return meta;
+  return {
+    ...meta,
+    equippedHeroId: heroId,
   };
 }
 

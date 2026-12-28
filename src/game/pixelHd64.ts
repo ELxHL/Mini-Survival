@@ -408,6 +408,93 @@ export function rasterizeHdGridToCanvas(
   return c;
 }
 
+export const HD_SPRITE_SIZE_128 = 128;
+
+/**
+ * Rasterizes a 64×64 HD grid directly into a super-crisp 128×128 HTMLCanvasElement
+ * using Scale2x/EPX diagonal beveling + subtle 1px crisp rim highlights (zero blur!).
+ */
+export function rasterizeHdGridToCanvas128(
+  grid: Hd64GridResult,
+  tintHex?: string,
+): HTMLCanvasElement {
+  const S64 = HD_SPRITE_SIZE;
+  const S128 = HD_SPRITE_SIZE_128;
+  const c = document.createElement('canvas');
+  c.width = S128;
+  c.height = S128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.imageSmoothingEnabled = false;
+  const img = ctx.createImageData(S128, S128);
+  const data = img.data;
+  const tintRgb = tintHex ? parseHex(tintHex) : null;
+
+  const rgbMap: Record<string, [number, number, number]> = {};
+  const lumMap: Record<string, number> = {};
+  for (const [k, hex] of Object.entries(grid.palette)) {
+    rgbMap[k] = tintRgb ?? parseHex(hex);
+    lumMap[k] = luminance(hex);
+  }
+
+  const rows = grid.rows;
+  const get = (x: number, y: number): string => {
+    if (x < 0 || x >= S64 || y < 0 || y >= S64) return '.';
+    const ch = rows[y][x];
+    return !ch || ch === ' ' ? '.' : ch;
+  };
+
+  const writePx = (x: number, y: number, ch: string, shadeBoost = 0) => {
+    if (ch === '.' || ch === ' ') return;
+    const rgb = rgbMap[ch];
+    if (!rgb) return;
+    const idx = (y * S128 + x) * 4;
+    if (tintRgb || shadeBoost === 0) {
+      data[idx] = rgb[0];
+      data[idx + 1] = rgb[1];
+      data[idx + 2] = rgb[2];
+    } else if (shadeBoost > 0) {
+      data[idx] = Math.min(255, rgb[0] + Math.round((255 - rgb[0]) * shadeBoost));
+      data[idx + 1] = Math.min(255, rgb[1] + Math.round((248 - rgb[1]) * shadeBoost));
+      data[idx + 2] = Math.min(255, rgb[2] + Math.round((228 - rgb[2]) * shadeBoost));
+    } else {
+      const m = 1 + shadeBoost;
+      data[idx] = Math.max(0, Math.round(rgb[0] * m));
+      data[idx + 1] = Math.max(0, Math.round(rgb[1] * m));
+      data[idx + 2] = Math.max(0, Math.round(rgb[2] * m));
+    }
+    data[idx + 3] = 255;
+  };
+
+  for (let y = 0; y < S64; y++) {
+    const dy = y * 2;
+    for (let x = 0; x < S64; x++) {
+      const p = get(x, y);
+      const a = get(x, y - 1);
+      const b = get(x + 1, y);
+      const cL = get(x - 1, y);
+      const d = get(x, y + 1);
+
+      const p1 = cL === a && cL !== d && a !== b ? a : p;
+      const p2 = a === b && a !== cL && b !== d ? b : p;
+      const p3 = d === cL && d !== b && cL !== a ? cL : p;
+      const p4 = b === d && b !== a && d !== cL ? d : p;
+
+      const dx = x * 2;
+      const isLit = p !== '.' && (lumMap[p] ?? 0) > 48;
+      // Subtle top-left crisp sub-pixel rim highlight & bottom-right cel depth
+      writePx(dx, dy, p1, isLit && a !== p && cL !== p ? 0.14 : 0);
+      writePx(dx + 1, dy, p2, 0);
+      writePx(dx, dy + 1, p3, 0);
+      writePx(dx + 1, dy + 1, p4, isLit && d !== p && b !== p ? -0.10 : 0);
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 export function renderHdGridToPngUrl(grid: Hd64GridResult): string {
   return rasterizeHdGridToCanvas(grid).toDataURL('image/png');
 }

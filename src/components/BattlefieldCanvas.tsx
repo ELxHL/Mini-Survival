@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getEnemyBitmap64,
   getEnemyBitmapInfo64,
+  getHeroBitmap128,
   getPropBitmap64,
   getTowerBaseBitmap64,
   getTowerCharBitmap64,
   getTowerPadBitmap64,
   warmupStageBitmaps64,
 } from '../game/canvasSpriteCache';
+import { HERO_DEFS, type LiveHeroState } from '../game/heroSystem';
+import type { EnemySkillTrait, StageMutatorId } from '../game/rogueliteSystem';
 import {
   WAVE_CALL_COOLDOWN_SEC,
   type StageWavePlan,
@@ -50,6 +53,12 @@ export interface LiveEnemy {
   hpDamage: number;
   isBoss?: boolean;
   bossName?: string;
+  skillTrait?: EnemySkillTrait;
+  shield?: number;
+  maxShield?: number;
+  skillTimer?: number;
+  summonMask?: number;
+  isMiniSplit?: boolean;
   state: 'walk' | 'attack';
   attackAge: number;
 }
@@ -79,12 +88,24 @@ export interface ActiveProjectile {
 
 export interface BlastEffect {
   id: number;
-  kind: 'explosion' | 'magic' | 'spark' | 'arrowRain' | 'meteor' | 'freezeRing';
+  kind: 'explosion' | 'magic' | 'spark' | 'arrowRain' | 'meteor' | 'freezeRing' | 'healPulse' | 'comboBurst' | 'heroSkill';
   x: number;
   y: number;
   radius: number;
   age: number;
   duration: number;
+  color?: string;
+}
+
+export interface LightningArc {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  age: number;
+  duration: number;
+  color: string;
 }
 
 export interface DamagePop {
@@ -135,6 +156,8 @@ export interface BattleSimState {
   flagHitFlash: number;
   bannerTimer: number;
   shakeTimer: number;
+  hero?: LiveHeroState | null;
+  lightningArcs?: LightningArc[];
 }
 
 export interface RangeOverlayData {
@@ -171,6 +194,9 @@ interface BattlefieldCanvasProps {
   onCallNextWave: () => void;
   activeSpellTargeting?: SpellId | null;
   onCastSpellAt?: (x: number, y: number) => void;
+  onMoveHero?: (x: number, y: number) => void;
+  mutatorId?: StageMutatorId;
+  mutatorTintRgba?: string;
   overlayNode?: React.ReactNode;
 }
 
@@ -495,6 +521,9 @@ export function BattlefieldCanvas({
   onCallNextWave,
   activeSpellTargeting,
   onCastSpellAt,
+  onMoveHero,
+  mutatorId,
+  mutatorTintRgba,
   overlayNode,
 }: BattlefieldCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -523,6 +552,9 @@ export function BattlefieldCanvas({
     callBtnX,
     callBtnY,
     spawnAngleDeg,
+    onMoveHero,
+    mutatorId,
+    mutatorTintRgba,
   });
   stateRef.current = {
     layout,
@@ -540,6 +572,9 @@ export function BattlefieldCanvas({
     callBtnX,
     callBtnY,
     spawnAngleDeg,
+    onMoveHero,
+    mutatorId,
+    mutatorTintRgba,
   };
 
   // Pre-baked 500×280 terrain canvas + fallback image
@@ -851,10 +886,101 @@ export function BattlefieldCanvas({
 
         const bw = en.isBoss ? 48 : 34;
         const barY = en.isBoss ? headY - 24 : headY - 10;
+        // Enemy shield bar (cyan-silver) & healer aura indicator
+        if (en.skillTrait === 'healer') {
+          ctx.strokeStyle = 'rgba(125, 232, 137, 0.55)';
+          ctx.lineWidth = 2;
+          const hr = 18 + Math.sin(s.elapsed * 5 + en.id) * 3;
+          ctx.beginPath();
+          ctx.ellipse(x, y, hr, hr * 0.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.fillStyle = INK;
         ctx.fillRect(x - bw / 2, barY, bw, 6);
         ctx.fillStyle = en.isBoss ? '#f5cc58' : hpPct > 0.45 ? '#70c466' : '#d9534f';
         ctx.fillRect(x - bw / 2 + 2, barY + 2, Math.max(2, Math.round((bw - 4) * hpPct)), 2);
+        if ((en.shield ?? 0) > 0 && (en.maxShield ?? 0) > 0) {
+          const shPct = Math.max(0, Math.min(1, (en.shield ?? 0) / (en.maxShield ?? 1)));
+          ctx.fillStyle = '#243a4d';
+          ctx.fillRect(x - bw / 2, barY - 4, bw, 4);
+          ctx.fillStyle = '#8ef0ff';
+          ctx.fillRect(x - bw / 2 + 1, barY - 3, Math.max(2, Math.round((bw - 2) * shPct)), 2);
+        }
+      }
+
+      // 8b. Playable 128×128 Hero on the battlefield
+      const hero = s.hero;
+      if (hero) {
+        const hx = Math.round(hero.x);
+        const hy = Math.round(hero.y);
+        const hDef = HERO_DEFS[hero.heroId];
+
+        // Move order ripple ring
+        if (hero.moveOrderRingTimer > 0) {
+          const mt = 1 - Math.min(1, hero.moveOrderRingTimer / 0.55);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - mt);
+          ctx.strokeStyle = hDef.accentColor;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(Math.round(hero.targetX), Math.round(hero.targetY), 10 + mt * 22, 6 + mt * 13, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (hero.isDead) {
+          // Compact respawn emblem ring
+          ctx.fillStyle = 'rgba(22, 18, 14, 0.58)';
+          ctx.beginPath();
+          ctx.ellipse(hx, hy - 8, 22, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffdf6b';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.font = 'bold 12px "Tiny5", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillText(`${Math.ceil(hero.reviveTimer)}s`, hx, hy - 8);
+        } else {
+          // Grounded shadow + hero aura ring
+          ctx.fillStyle = 'rgba(22, 18, 14, 0.36)';
+          ctx.fillRect(hx - 18, hy + 2, 36, 7);
+          ctx.strokeStyle = hDef.accentColor;
+          ctx.lineWidth = 2.5;
+          ctx.globalAlpha = 0.72;
+          ctx.beginPath();
+          ctx.ellipse(hx, hy + 2, 22, 11, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
+          const hFrameIdx =
+            hero.animState === 'attack'
+              ? Math.floor(s.elapsed * 8) % 2
+              : hero.animState === 'walk'
+                ? Math.floor(s.elapsed * 7) % 2
+                : Math.floor(s.elapsed * 2.5) % 2;
+          const hBmp = getHeroBitmap128(hero.heroId, hero.animState, hFrameIdx, hero.hitFlash > 0.25);
+          const hSize = 76;
+          const hDrawY = hy - hSize + 10;
+          if (hero.facing === -1) {
+            ctx.save();
+            ctx.translate(hx, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(hBmp, -hSize / 2, hDrawY, hSize, hSize);
+            ctx.restore();
+          } else {
+            ctx.drawImage(hBmp, hx - hSize / 2, hDrawY, hSize, hSize);
+          }
+
+          // Hero HP bar snapped snugly above helmet
+          const hPct = Math.max(0, Math.min(1, hero.hp / hero.maxHp));
+          const hBarY = hy - 62;
+          ctx.fillStyle = INK;
+          ctx.fillRect(hx - 21, hBarY, 42, 6);
+          ctx.fillStyle = hPct > 0.45 ? '#5ce68a' : '#ff6b6b';
+          ctx.fillRect(hx - 19, hBarY + 2, Math.max(2, Math.round(38 * hPct)), 2);
+        }
       }
 
       // Dying enemies (5-frame crumble)
@@ -993,12 +1119,59 @@ export function BattlefieldCanvas({
           ctx.strokeStyle = '#c2f6ff';
           ctx.lineWidth = 8;
           ctx.stroke();
+        } else if (b.kind === 'healPulse') {
+          ctx.beginPath();
+          ctx.ellipse(bx, by, b.radius * (0.45 + t * 0.6), b.radius * 0.62 * (0.45 + t * 0.6), 0, 0, Math.PI * 2);
+          ctx.strokeStyle = '#7de889';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        } else if (b.kind === 'comboBurst' || b.kind === 'heroSkill') {
+          ctx.beginPath();
+          ctx.ellipse(bx, by, b.radius * (0.35 + t * 0.7), b.radius * 0.65 * (0.35 + t * 0.7), 0, 0, Math.PI * 2);
+          ctx.fillStyle = b.kind === 'heroSkill' ? 'rgba(255, 223, 107, 0.22)' : 'rgba(124, 232, 255, 0.24)';
+          ctx.fill();
+          ctx.strokeStyle = b.color ?? '#ffdf6b';
+          ctx.lineWidth = 5;
+          ctx.stroke();
         } else {
           ctx.fillStyle = '#ffdf6b';
           ctx.fillRect(bx - sz / 2, by - sz / 2, sz, sz);
         }
       }
       ctx.globalAlpha = 1;
+
+      // 10b. Chain lightning combo arcs (SÉT LAN!)
+      if (s.lightningArcs && s.lightningArcs.length > 0) {
+        ctx.save();
+        for (const arc of s.lightningArcs) {
+          const t = Math.min(1, arc.age / arc.duration);
+          ctx.globalAlpha = Math.max(0, 1 - t);
+          ctx.strokeStyle = arc.color;
+          ctx.lineWidth = 4;
+          const mx = (arc.x1 + arc.x2) / 2 + Math.sin(s.elapsed * 45 + arc.id) * 14;
+          const my = (arc.y1 + arc.y2) / 2 - 10;
+          ctx.beginPath();
+          ctx.moveTo(arc.x1, arc.y1);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(arc.x2, arc.y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 10c. Subtle atmospheric Stage Mutator overlay
+      if (st.mutatorTintRgba) {
+        ctx.fillStyle = st.mutatorTintRgba;
+        ctx.fillRect(0, 0, TRIO_ARENA_W, TRIO_ARENA_H);
+      }
+      if (st.mutatorId === 'gold_rain' || st.mutatorId === 'frost_bite') {
+        ctx.fillStyle = st.mutatorId === 'gold_rain' ? 'rgba(255, 223, 107, 0.52)' : 'rgba(210, 245, 255, 0.55)';
+        for (let i = 0; i < 14; i++) {
+          const fx = ((i * 79 + s.elapsed * (st.mutatorId === 'gold_rain' ? 35 : 55)) % TRIO_ARENA_W);
+          const fy = ((i * 113 + s.elapsed * (st.mutatorId === 'gold_rain' ? 140 : 65)) % TRIO_ARENA_H);
+          ctx.fillRect(Math.round(fx), Math.round(fy), st.mutatorId === 'gold_rain' ? 3 : 4, st.mutatorId === 'gold_rain' ? 10 : 4);
+        }
+      }
 
       // 11. Range label badge drawn above props/towers so trees never obscure it
       if (ro && ro.label) {
@@ -1082,7 +1255,15 @@ export function BattlefieldCanvas({
           width={TRIO_ARENA_W}
           height={TRIO_ARENA_H}
           data-testid="battlefield-canvas"
-          className="pixelated block h-full w-full"
+          onClick={(e) => {
+            if (activeSpellTargeting || !stateRef.current.onMoveHero) return;
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ax = Math.max(36, Math.min(TRIO_ARENA_W - 36, ((e.clientX - rect.left) / rect.width) * TRIO_ARENA_W));
+            const ay = Math.max(60, Math.min(TRIO_ARENA_H - 42, ((e.clientY - rect.top) / rect.height) * TRIO_ARENA_H));
+            stateRef.current.onMoveHero(ax, ay);
+          }}
+          className="pixelated block h-full w-full cursor-pointer"
           style={{ imageRendering: 'pixelated' }}
         />
 

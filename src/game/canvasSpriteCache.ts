@@ -1,9 +1,10 @@
 import type { AssetPropId } from './assetManifest';
 import {
-  rasterizeHdGridToCanvas,
+  rasterizeHdGridToCanvas128,
   upscaleTo64x64,
   type Hd64GridResult,
 } from './pixelHd64';
+import { HERO_SPRITE_SPECS, type HeroId } from './heroSystem';
 import {
   PIXEL_PROP_SPECS,
   PIXEL_TOWER_PAD_GRID,
@@ -44,7 +45,7 @@ function getOrBuildCanvas(
     grid = buildGrid();
     gridCache.set(key, grid);
   }
-  const canvas = rasterizeHdGridToCanvas(grid, tintHex);
+  const canvas = rasterizeHdGridToCanvas128(grid, tintHex);
   bitmapCache.set(fullKey, canvas);
   return canvas;
 }
@@ -252,4 +253,38 @@ export function warmupStageBitmaps64(
       getEnemyBitmap64(ek, 'die', f);
     }
   }
+}
+
+export function getHeroBitmap128(
+  heroId: HeroId,
+  state: 'idle' | 'walk' | 'attack',
+  frameIdx: number,
+  flashWhite = false,
+): HTMLCanvasElement {
+  const spec = HERO_SPRITE_SPECS[heroId];
+  const frames = spec[state];
+  const idx = Math.max(0, Math.min(frames.length - 1, frameIdx));
+  return getOrBuildCanvas(
+    `hero:${heroId}:${state}:${idx}`,
+    () =>
+      upscaleTo64x64(frames[idx], spec.palette, {
+        anchorMode: 'bottom',
+        srcFootRow: 16,
+        targetFootRow: 61,
+        fitMaxW: 60,
+        fitMaxH: 60,
+        refineOutline: true,
+        directionalShade: true,
+      }),
+    flashWhite ? '#fff8e0' : undefined,
+  );
+}
+
+export function getHeroThumb128(heroId: HeroId, frameIdx = 0): string {
+  const key = `heroThumb:${heroId}:${frameIdx}`;
+  const cached = pngThumbCache.get(key);
+  if (cached) return cached;
+  const url = getHeroBitmap128(heroId, 'idle', frameIdx).toDataURL('image/png');
+  pngThumbCache.set(key, url);
+  return url;
 }

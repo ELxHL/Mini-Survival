@@ -7,7 +7,9 @@ import {
   getStoryChapter,
   loadStageStars,
 } from './game/campaignWaves';
-import { getTowerCompositeThumb64 } from './game/canvasSpriteCache';
+import { getHeroThumb128, getTowerCompositeThumb64 } from './game/canvasSpriteCache';
+import { HERO_DEFS } from './game/heroSystem';
+import { loadEndlessBestWave } from './game/rogueliteSystem';
 import { TOTAL_STAGES } from './game/chapterMapData';
 import { prebakeModularStage } from './game/modularMapBaker';
 import {
@@ -85,6 +87,7 @@ export default function App() {
   const [activeLobbyModal, setActiveLobbyModal] = useState<LobbyModalKind | null>(null);
   const [starTick, setStarTick] = useState(0);
   const [frameTick, setFrameTick] = useState<number>(0);
+  const [isEndless, setIsEndless] = useState<boolean>(false);
 
   const handleUpdateMeta = (next: PlayerMetaState) => {
     setMeta(next);
@@ -134,6 +137,11 @@ export default function App() {
     [starsMap],
   );
 
+  const endlessBestWave = useMemo(() => {
+    void starTick;
+    return loadEndlessBestWave();
+  }, [starTick]);
+
   const highestUnlocked = getHighestUnlockedStage(starsMap);
 
   const hasAffordableUpgrade = UPGRADE_BRANCHES.some((b) => {
@@ -157,6 +165,11 @@ export default function App() {
     return map;
   }, [meta.equippedSquad, meta.equippedRarity, frameTick]);
 
+  const heroThumbUrl = useMemo(() => {
+    if (typeof document === 'undefined') return '';
+    return getHeroThumb128(meta.equippedHeroId, frameTick % 2);
+  }, [meta.equippedHeroId, frameTick]);
+
   // Allow Enter / Space to start directly from the clean lobby (when no modal is open)
   useEffect(() => {
     if (view !== 'lobby' || activeLobbyModal) return;
@@ -175,6 +188,7 @@ export default function App() {
     return (
       <StagePreviewScreen
         stage={selectedStage}
+        isEndless={isEndless}
         meta={meta}
         onUpdateMeta={handleUpdateMeta}
         onRecordQuest={handleRecordQuest}
@@ -182,11 +196,13 @@ export default function App() {
           const freshStars = loadStageStars();
           const maxAllowed = getHighestUnlockedStage(freshStars);
           const safeNext = Math.max(1, Math.min(maxAllowed, nextStage));
+          setIsEndless(false);
           setStarTick((t) => t + 1);
           setSelectedStage(safeNext);
         }}
         onBackToMap={() => {
           const freshStars = loadStageStars();
+          setIsEndless(false);
           setStarTick((t) => t + 1);
           setSelectedStage(Math.min(selectedStage, getHighestUnlockedStage(freshStars)));
           setView('lobby');
@@ -336,29 +352,68 @@ export default function App() {
                     </div>
                   );
                 })}
+                <div className="flex min-w-0 flex-col items-center gap-0.5 border-l-2 border-[#59463f] pl-2 sm:pl-3">
+                  {heroThumbUrl ? (
+                    <img
+                      src={heroThumbUrl}
+                      alt={HERO_DEFS[meta.equippedHeroId].name}
+                      draggable={false}
+                      className="pixelated h-16 w-16 sm:h-[86px] sm:w-[86px] [@media(max-height:480px)]:h-14 [@media(max-height:480px)]:w-14"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                  ) : null}
+                  <span
+                    className="h-[3px] w-7 sm:w-9"
+                    style={{ backgroundColor: HERO_DEFS[meta.equippedHeroId].accentColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-[10px] text-[#ffdf6b] sm:text-xs">
+                    {HERO_DEFS[meta.equippedHeroId].shortName}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Action Hub: 1 Bold Hero CTA (`Bắt đầu`) + 4 Clean Secondary Controls */}
+          {/* Action Hub: Hero CTA (`Bắt đầu`) + `Vô tận` + 5 Clean Secondary Controls */}
           <div className="flex w-full flex-col gap-2 sm:gap-2.5 [@media(max-height:480px)]:w-[270px] [@media(max-height:480px)]:shrink-0">
-            <button
-              type="button"
-              data-start="true"
-              onClick={() => {
-                playHudClickSound(meta.settings.soundEnabled, 'shield');
-                setSelectedStage(activeLobbyStage);
-                setView('stage-preview');
-              }}
-              className="pixel-btn-green inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 px-4 text-base tracking-wide sm:h-14 sm:text-lg [@media(max-height:480px)]:h-11"
-            >
-              <PixelPlay className="h-5 w-5 shrink-0" color="#fff9e8" />
-              <span className="whitespace-nowrap">
-                {activeLobbyStage < highestUnlocked
-                  ? `Chơi lại · Màn ${activeLobbyStage}`
-                  : `Bắt đầu · Màn ${activeLobbyStage}`}
-              </span>
-            </button>
+            <div className="grid w-full grid-cols-[1.55fr_1fr] gap-2">
+              <button
+                type="button"
+                data-start="true"
+                onClick={() => {
+                  playHudClickSound(meta.settings.soundEnabled, 'shield');
+                  setIsEndless(false);
+                  setSelectedStage(activeLobbyStage);
+                  setView('stage-preview');
+                }}
+                className="pixel-btn-green inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm tracking-wide sm:h-14 sm:text-base [@media(max-height:480px)]:h-11"
+              >
+                <PixelPlay className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" color="#fff9e8" />
+                <span className="whitespace-nowrap">
+                  {activeLobbyStage < highestUnlocked
+                    ? `Chơi · Màn ${activeLobbyStage}`
+                    : `Bắt đầu · Màn ${activeLobbyStage}`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-start-endless="true"
+                onClick={() => {
+                  playHudClickSound(meta.settings.soundEnabled, 'shield');
+                  setIsEndless(true);
+                  setSelectedStage(Math.max(1, activeLobbyStage));
+                  setView('stage-preview');
+                }}
+                className="pixel-btn-danger inline-flex h-12 w-full cursor-pointer flex-col items-center justify-center gap-0 px-2 leading-tight sm:h-14 [@media(max-height:480px)]:h-11"
+              >
+                <span className="whitespace-nowrap text-xs sm:text-sm">Vô tận</span>
+                <span className="whitespace-nowrap text-[9px] text-[#ffdf6b] sm:text-[10px]">
+                  {endlessBestWave > 0 ? `Kỷ lục: Đ${endlessBestWave}` : 'Quái 1–50'}
+                </span>
+              </button>
+            </div>
 
             <div className="grid w-full grid-cols-5 gap-1.5 sm:gap-2 [@media(max-height:480px)]:grid-cols-3">
               <button

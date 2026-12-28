@@ -42,6 +42,26 @@ import {
 } from '../game/combatExtras';
 import type { QuestEventKind } from '../game/questStore';
 import {
+  HERO_DEFS,
+  createInitialHeroState,
+  getHeroEffectiveDamage,
+  stepHeroMovement,
+} from '../game/heroSystem';
+import {
+  PERK_DEFS,
+  buildEndlessWave,
+  computeEndlessGemReward,
+  computePerkModifiers,
+  getEnemyShieldAmount,
+  getEnemySkillTrait,
+  getStageMutator,
+  loadEndlessBestWave,
+  resolveTowerCombo,
+  rollPerkChoices,
+  saveEndlessBestWave,
+  type PerkId,
+} from '../game/rogueliteSystem';
+import {
   TOWER_BRANCH_DEFS,
   TOWER_BRANCH_OPTIONS,
   TOWER_DEFS,
@@ -93,6 +113,7 @@ type MatchOutcome = 'playing' | 'victory' | 'defeat';
 
 interface StagePreviewScreenProps {
   stage: number;
+  isEndless?: boolean;
   meta?: PlayerMetaState;
   onUpdateMeta?: (next: PlayerMetaState) => void;
   onRecordQuest?: (event: QuestEventKind, amount?: number) => void;
@@ -126,6 +147,7 @@ const RANGE_THEMES: Record<
 
 export function StagePreviewScreen({
   stage,
+  isEndless = false,
   meta: externalMeta,
   onUpdateMeta,
   onRecordQuest,
@@ -179,6 +201,22 @@ export function StagePreviewScreen({
     hp: number;
     maxHp: number;
   } | null>(null);
+  const [activePerks, setActivePerks] = useState<PerkId[]>([]);
+  const [perkChoices, setPerkChoices] = useState<PerkId[] | null>(null);
+  const [endlessBest, setEndlessBest] = useState<number>(() => loadEndlessBestWave());
+  const draftShownWaveRef = useRef<number>(0);
+  const activePerksRef = useRef<PerkId[]>(activePerks);
+  activePerksRef.current = activePerks;
+  const perkDraftOpenRef = useRef<boolean>(false);
+  perkDraftOpenRef.current = perkChoices !== null;
+  const isEndlessRef = useRef<boolean>(isEndless);
+  isEndlessRef.current = isEndless;
+  const mutator = useMemo(
+    () => getStageMutator(stage, isEndless, Math.max(1, currentWave || 1)),
+    [stage, isEndless, currentWave],
+  );
+  const mutatorRef = useRef(mutator);
+  mutatorRef.current = mutator;
 
   const roadMetrics = useMemo(() => measurePolyline(layout.lowerLane), [layout.lowerLane]);
   const spawn = layout.spawnPt;
@@ -236,6 +274,8 @@ export function StagePreviewScreen({
     flagHitFlash: 0,
     bannerTimer: 0,
     shakeTimer: 0,
+    hero: null,
+    lightningArcs: [],
   });
 
   const resetStageState = useCallback(
@@ -281,6 +321,13 @@ export function StagePreviewScreen({
       s.flagHitFlash = 0;
       s.bannerTimer = 0;
       s.shakeTimer = 0;
+      s.lightningArcs = [];
+      const heroSpawn = samplePolylineAt(metricsRef.current, 0.78);
+      s.hero = createInitialHeroState(m.equippedHeroId, heroSpawn.x, heroSpawn.y, 1);
+      setActivePerks([]);
+      activePerksRef.current = [];
+      setPerkChoices(null);
+      draftShownWaveRef.current = 0;
     },
     [],
   );
@@ -293,16 +340,18 @@ export function StagePreviewScreen({
         prebakeModularStage(nextLayout.modular, `stage-${stage + 1}`);
       }
     }
-  }, [stage, wavePlan, resetStageState]);
+  }, [stage, isEndless, wavePlan, resetStageState]);
 
   const handleCallNextWave = useCallback(() => {
     const plan = wavePlanRef.current;
     const curr = currentWaveRef.current;
     const s = simRef.current;
+    const endless = isEndlessRef.current;
+    const effectiveTotal = endless ? curr + 99 : plan.waves.length;
     const status = evaluateWaveCallStatus({
       outcome: outcomeRef.current,
       currentWave: curr,
-      totalWaves: plan.waves.length,
+      totalWaves: effectiveTotal,
       waveCooldown: s.waveCooldown,
       enemiesAlive: s.enemies.length,
       queuePending: s.spawnQueue.length,
@@ -310,7 +359,7 @@ export function StagePreviewScreen({
     if (!status.canCall || status.nextWaveNumber === null) return;
 
     const nextWaveNum = status.nextWaveNumber;
-    const waveDef = plan.waves[nextWaveNum - 1];
+    const waveDef = endless ? buildEndlessWave(nextWaveNum) : plan.waves[nextWaveNum - 1];
     if (!waveDef) return;
 
     const wasActive = s.enemies.length > 0 || s.spawnQueue.length > 0;
@@ -335,7 +384,7 @@ export function StagePreviewScreen({
     if (s.spawnQueue.length > 0 && s.spawnTimer <= 0) {
       s.spawnTimer = 0.08;
     }
-    const nextCd = nextWaveNum < plan.waves.length ? WAVE_CALL_COOLDOWN_SEC : 0;
+    const nextCd = endless || nextWaveNum < plan.waves.length ? WAVE_CALL_COOLDOWN_SEC : 0;
     s.waveCooldown = nextCd;
     s.lastCooldownDisplay = nextCd;
     setWaveCooldown(nextCd);
@@ -346,9 +395,11 @@ export function StagePreviewScreen({
 
     const isBossWave = added.some((item) => item.isBoss);
     setWaveBanner(
-      isBossWave && plan.bossTitle
-        ? `ĐỢT ${nextWaveNum}/${plan.waves.length} · TRÙM: ${plan.bossTitle}!`
-        : `Đợt ${nextWaveNum}/${plan.waves.length} · ${waveDef.title}`,
+      endless
+        ? `Vô tận · Đợt ${nextWaveNum} · ${waveDef.title}`
+        : isBossWave && plan.bossTitle
+          ? `ĐỢT ${nextWaveNum}/${plan.waves.length} · TRÙM: ${plan.bossTitle}!`
+          : `Đợt ${nextWaveNum}/${plan.waves.length} · ${waveDef.title}`,
     );
     s.bannerTimer = 3.0;
   }, [spawn.x, spawn.y]);
@@ -378,9 +429,24 @@ export function StagePreviewScreen({
         s.flagHitFlash = Math.max(0, s.flagHitFlash - dt * 2.6);
         s.shakeTimer = Math.max(0, s.shakeTimer - dt);
 
-        if (!pausedRef.current && outcomeRef.current === 'playing') {
+        if (!pausedRef.current && !perkDraftOpenRef.current && outcomeRef.current === 'playing') {
           const metrics = metricsRef.current;
           const activeTowers = towersRef.current;
+          const perkMods = computePerkModifiers(activePerksRef.current);
+          const curMut = mutatorRef.current;
+
+          const applyDamage = (target: LiveEnemy, rawDmg: number) => {
+            let rem = Math.max(1, Math.round(rawDmg));
+            if ((target.shield ?? 0) > 0) {
+              const absorbed = Math.min(target.shield ?? 0, rem);
+              target.shield = (target.shield ?? 0) - absorbed;
+              rem -= absorbed;
+            }
+            if (rem > 0) {
+              target.hp -= rem;
+            }
+            target.hitFlash = 1;
+          };
 
           // Tick active spell cooldowns (only update React when integer second changes!)
           const tickedSpells = tickSpellCooldowns(spellCdRef.current, dt);
@@ -395,28 +461,35 @@ export function StagePreviewScreen({
             });
           }
 
-          // 1. Drain wave spawn queue
+          // 1. Drain wave spawn queue (with special enemy skills & shield!)
           if (s.spawnQueue.length > 0) {
             s.spawnTimer -= dt;
             if (s.spawnTimer <= 0) {
               const next = s.spawnQueue.shift()!;
               const arch = ENEMY_ARCHETYPES[next.enemyKey];
               const maxHp = Math.max(12, Math.round(arch.baseHp * next.hpMult));
+              const skillTrait = getEnemySkillTrait(next.enemyKey, next.isBoss);
+              const maxShield = getEnemyShieldAmount(maxHp, skillTrait);
               s.enemies.push({
                 id: s.nextId++,
                 progress: 0.01,
                 hp: maxHp,
                 maxHp,
-                speed: arch.baseSpeed * next.speedMult,
+                speed: arch.baseSpeed * next.speedMult * curMut.enemySpeedMult,
                 hitFlash: 0,
                 slowFactor: 0,
                 slowTimer: 0,
                 stunTimer: 0,
                 enemyKey: next.enemyKey,
-                rewardGold: next.rewardGold,
+                rewardGold: Math.max(1, Math.round(next.rewardGold * curMut.goldMult * perkMods.goldMult)),
                 hpDamage: next.isBoss ? 5 : arch.hpDamage,
                 isBoss: next.isBoss,
                 bossName: next.bossName,
+                skillTrait,
+                shield: maxShield,
+                maxShield,
+                skillTimer: skillTrait === 'healer' ? 2.4 : 0,
+                summonMask: 0,
                 state: 'walk',
                 attackAge: 0,
               });
@@ -430,6 +503,11 @@ export function StagePreviewScreen({
           let goldEarned = 0;
           let killsGained = 0;
           const survivingEnemies: LiveEnemy[] = [];
+
+          const spawnedExtras: LiveEnemy[] = [];
+          const hero = s.hero;
+          const heroDef = hero ? HERO_DEFS[hero.heroId] : null;
+          let heroBlockedCount = 0;
 
           for (const en of s.enemies) {
             en.hitFlash = Math.max(0, en.hitFlash - dt * 4.5);
@@ -460,9 +538,95 @@ export function StagePreviewScreen({
                 age: 0,
                 duration: 0.72,
               });
+              // Splitter skill: Slime Đỏ spawns 2 fast mini slimes on death
+              if (en.skillTrait === 'splitter' && !en.isMiniSplit && !en.isBoss) {
+                for (let k = -1; k <= 1; k += 2) {
+                  spawnedExtras.push({
+                    id: s.nextId++,
+                    progress: Math.max(0.02, Math.min(0.92, en.progress + k * 0.018)),
+                    hp: Math.max(18, Math.round(en.maxHp * 0.4)),
+                    maxHp: Math.max(18, Math.round(en.maxHp * 0.4)),
+                    speed: en.speed * 1.24,
+                    hitFlash: 0.5,
+                    slowFactor: 0,
+                    slowTimer: 0,
+                    stunTimer: 0,
+                    enemyKey: 'coral',
+                    rewardGold: Math.max(3, Math.round(en.rewardGold * 0.35)),
+                    hpDamage: 1,
+                    skillTrait: 'none',
+                    isMiniSplit: true,
+                    state: 'walk',
+                    attackAge: 0,
+                  });
+                }
+              }
               goldEarned += en.rewardGold;
               killsGained += 1;
               continue;
+            }
+
+            // Healer enemy aura pulse every 3.2s
+            if (en.skillTrait === 'healer') {
+              en.skillTimer = (en.skillTimer ?? 2.5) - dt;
+              if (en.skillTimer <= 0) {
+                en.skillTimer = 3.2;
+                const hpPos = samplePolylineAt(metrics, en.progress);
+                s.blasts.push({
+                  id: s.nextId++,
+                  kind: 'healPulse',
+                  x: hpPos.x,
+                  y: hpPos.y,
+                  radius: 82,
+                  age: 0,
+                  duration: 0.55,
+                });
+                for (const ally of s.enemies) {
+                  if (ally.hp <= 0 || ally.hp >= ally.maxHp) continue;
+                  const ap = samplePolylineAt(metrics, ally.progress);
+                  if (Math.hypot(ap.x - hpPos.x, ap.y - hpPos.y) <= 90) {
+                    ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.16));
+                  }
+                }
+              }
+            }
+
+            // Boss summoner skill: spawn 2 fast minions at 65% and 35% HP
+            if (en.isBoss && en.skillTrait === 'summoner') {
+              const frac = en.hp / en.maxHp;
+              const mask = en.summonMask ?? 0;
+              if ((frac < 0.65 && (mask & 1) === 0) || (frac < 0.35 && (mask & 2) === 0)) {
+                en.summonMask = mask | (frac < 0.35 ? 2 : 1);
+                s.pops.push({
+                  id: s.nextId++,
+                  x: samplePolylineAt(metrics, en.progress).x,
+                  y: samplePolylineAt(metrics, en.progress).y - 52,
+                  text: 'GỌI ĐÀN!',
+                  color: '#ff9d47',
+                  age: 0,
+                  duration: 0.85,
+                });
+                for (let m = 0; m < 2; m++) {
+                  spawnedExtras.push({
+                    id: s.nextId++,
+                    progress: Math.max(0.02, en.progress - 0.03 - m * 0.02),
+                    hp: Math.max(30, Math.round(en.maxHp * 0.12)),
+                    maxHp: Math.max(30, Math.round(en.maxHp * 0.12)),
+                    speed: en.speed * 1.65,
+                    hitFlash: 0.4,
+                    slowFactor: 0,
+                    slowTimer: 0,
+                    stunTimer: 0,
+                    enemyKey: 'amber',
+                    rewardGold: 6,
+                    hpDamage: 1,
+                    skillTrait: 'none',
+                    isMiniSplit: true,
+                    state: 'walk',
+                    attackAge: 0,
+                  });
+                }
+              }
             }
 
             if (en.state === 'attack') {
@@ -486,7 +650,26 @@ export function StagePreviewScreen({
               continue;
             }
 
-            const effSpeed = computeEffectiveEnemySpeed(en.speed, en.slowFactor, en.stunTimer);
+            // Hero blocking check (Knight blocks up to 2 nearby enemies!)
+            let isBlockedByHero = false;
+            if (hero && heroDef && !hero.isDead && heroDef.blockCap > 0 && heroBlockedCount < heroDef.blockCap) {
+              const ep = samplePolylineAt(metrics, en.progress);
+              if (Math.hypot(ep.x - hero.x, ep.y - hero.y) <= 46) {
+                isBlockedByHero = true;
+                heroBlockedCount += 1;
+                hero.hp -= (en.isBoss ? 18 : 9) * dt;
+                if (hero.hp <= 0) {
+                  hero.hp = 0;
+                  hero.isDead = true;
+                  hero.reviveTimer = Math.max(4, heroDef.reviveSec / perkMods.heroMightMult);
+                }
+              }
+            }
+
+            const effSlow = Math.max(en.slowFactor, curMut.passiveSlow);
+            const effSpeed = isBlockedByHero
+              ? en.speed * 0.08
+              : computeEffectiveEnemySpeed(en.speed, effSlow, en.stunTimer);
             en.progress += effSpeed * dt;
             if (en.progress >= 0.985) {
               en.progress = 0.985;
@@ -495,7 +678,112 @@ export function StagePreviewScreen({
             }
             survivingEnemies.push(en);
           }
-          s.enemies = survivingEnemies;
+          s.enemies = spawnedExtras.length > 0 ? survivingEnemies.concat(spawnedExtras) : survivingEnemies;
+
+          // 2b. Simulate Playable Hero (move, auto-attack, signature skill, revive)
+          if (hero && heroDef) {
+            hero.hitFlash = Math.max(0, hero.hitFlash - dt * 4);
+            hero.moveOrderRingTimer = Math.max(0, hero.moveOrderRingTimer - dt);
+            hero.attackAnimTimer = Math.max(0, hero.attackAnimTimer - dt);
+            hero.skillPulseTimer = Math.max(0, hero.skillPulseTimer - dt);
+            if (hero.isDead) {
+              hero.reviveTimer -= dt;
+              if (hero.reviveTimer <= 0) {
+                hero.isDead = false;
+                hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult);
+                hero.hp = hero.maxHp;
+                s.pops.push({
+                  id: s.nextId++,
+                  x: hero.x,
+                  y: hero.y - 36,
+                  text: 'HỒI SINH!',
+                  color: heroDef.accentColor,
+                  age: 0,
+                  duration: 0.9,
+                });
+              }
+            } else {
+              hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult);
+              hero.hp = Math.min(hero.maxHp, hero.hp + 3.5 * dt);
+              const moving = stepHeroMovement(hero, dt, TRIO_ARENA_W, TRIO_ARENA_H);
+              hero.attackCooldown = Math.max(0, hero.attackCooldown - dt);
+              hero.skillCooldown = Math.max(0, hero.skillCooldown - dt);
+
+              let nearest: LiveEnemy | null = null;
+              let nearestPos = { x: hero.x, y: hero.y };
+              let bestDist = heroDef.attackRange;
+              for (const en of s.enemies) {
+                const ep = samplePolylineAt(metrics, en.progress);
+                const d = Math.hypot(ep.x - hero.x, ep.y - hero.y);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  nearest = en;
+                  nearestPos = ep;
+                }
+              }
+
+              if (nearest) {
+                hero.facing = nearestPos.x >= hero.x ? 1 : -1;
+                if (hero.skillCooldown <= 0) {
+                  hero.skillCooldown = heroDef.skillCooldown * perkMods.spellCooldownMult;
+                  hero.attackAnimTimer = 0.36;
+                  hero.skillPulseTimer = 0.55;
+                  const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult) * 1.9);
+                  s.blasts.push({
+                    id: s.nextId++,
+                    kind: 'heroSkill',
+                    x: hero.heroId === 'knight' ? hero.x : nearestPos.x,
+                    y: hero.heroId === 'knight' ? hero.y : nearestPos.y,
+                    radius: heroDef.splashRadius || 68,
+                    age: 0,
+                    duration: 0.5,
+                    color: heroDef.accentColor,
+                  });
+                  for (const en of s.enemies) {
+                    const ep = samplePolylineAt(metrics, en.progress);
+                    const cx = hero.heroId === 'knight' ? hero.x : nearestPos.x;
+                    const cy = hero.heroId === 'knight' ? hero.y : nearestPos.y;
+                    if (Math.hypot(ep.x - cx, ep.y - cy) <= (heroDef.splashRadius || 72) + 18) {
+                      applyDamage(en, hDmg);
+                      if (heroDef.stunDuration > 0) en.stunTimer = Math.max(en.stunTimer, heroDef.stunDuration);
+                      if (heroDef.slowFactor > 0) {
+                        en.slowFactor = Math.max(en.slowFactor, heroDef.slowFactor);
+                        en.slowTimer = Math.max(en.slowTimer, heroDef.slowDuration);
+                      }
+                    }
+                  }
+                  s.pops.push({
+                    id: s.nextId++,
+                    x: hero.x,
+                    y: hero.y - 42,
+                    text: `${heroDef.skillName.toUpperCase()}!`,
+                    color: heroDef.accentColor,
+                    age: 0,
+                    duration: 0.78,
+                  });
+                } else if (hero.attackCooldown <= 0) {
+                  hero.attackCooldown = heroDef.attackInterval;
+                  hero.attackAnimTimer = 0.24;
+                  const hDmg = getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult);
+                  applyDamage(nearest, hDmg);
+                  if (heroDef.slowFactor > 0) {
+                    nearest.slowFactor = Math.max(nearest.slowFactor, heroDef.slowFactor * 0.75);
+                    nearest.slowTimer = Math.max(nearest.slowTimer, 1.4);
+                  }
+                  s.pops.push({
+                    id: s.nextId++,
+                    x: nearestPos.x,
+                    y: nearestPos.y - 22,
+                    text: `-${hDmg}`,
+                    color: heroDef.accentColor,
+                    age: 0,
+                    duration: 0.45,
+                  });
+                }
+              }
+              hero.animState = hero.attackAnimTimer > 0 ? 'attack' : moving ? 'walk' : 'idle';
+            }
+          }
 
           // Update top Boss HP bar cleanly only when value changes
           const liveBoss = s.enemies.find((en) => en.isBoss) ?? null;
@@ -529,6 +817,19 @@ export function StagePreviewScreen({
             hpRef.current = nextHp;
             setHp(nextHp);
             if (nextHp <= 0) {
+              if (isEndlessRef.current) {
+                const cleared = Math.max(0, currentWaveRef.current - 1);
+                const best = saveEndlessBestWave(cleared);
+                setEndlessBest(best);
+                const gemReward = computeEndlessGemReward(cleared);
+                setEarnedGems(gemReward);
+                if (gemReward > 0) {
+                  applyMetaRef.current({
+                    ...metaRef.current,
+                    gems: metaRef.current.gems + gemReward,
+                  });
+                }
+              }
               outcomeRef.current = 'defeat';
               setOutcome('defeat');
             }
@@ -545,11 +846,32 @@ export function StagePreviewScreen({
             const slot = slots[slotIdx];
             if (!tower || !slot) continue;
 
-            const stats = applyMetaToTowerStats(
+            const baseStats = applyMetaToTowerStats(
               getTowerStatsAtLevel(tower.typeId, tower.level, tower.rarity, tower.branch),
               tower.typeId,
               metaRef.current,
             );
+            const stats = {
+              ...baseStats,
+              damage:
+                tower.typeId === 'cannon'
+                  ? Math.round(baseStats.damage * perkMods.cannonDmgMult)
+                  : baseStats.damage,
+              range: baseStats.range + curMut.rangeBonus,
+              fireRate:
+                tower.typeId === 'archer'
+                  ? Number((baseStats.fireRate * perkMods.archerFireRateMult).toFixed(2))
+                  : baseStats.fireRate,
+              splashRadius:
+                tower.typeId === 'cannon' && baseStats.splashRadius
+                  ? baseStats.splashRadius + perkMods.cannonSplashBonus
+                  : baseStats.splashRadius,
+              critChance: (baseStats.critChance ?? 0) + (tower.typeId === 'archer' ? perkMods.archerCritChanceBonus : 0),
+              critMult: (baseStats.critMult ?? 1.8) + (tower.typeId === 'archer' ? perkMods.archerCritMultBonus : 0),
+              stunDuration: (baseStats.stunDuration ?? 0) + (tower.typeId === 'cannon' ? perkMods.cannonStunBonus : 0),
+              slowFactor: Math.min(0.75, (baseStats.slowFactor ?? 0) + (tower.typeId === 'mage' ? perkMods.mageSlowBonus : 0)),
+              slowDuration: (baseStats.slowDuration ?? 0) + (tower.typeId === 'mage' ? perkMods.mageSlowDurationBonus : 0),
+            };
             const firePeriod = 1 / stats.fireRate;
             s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
 
@@ -747,8 +1069,35 @@ export function StagePreviewScreen({
                 for (const en of s.enemies) {
                   const sp = samplePolylineAt(metrics, en.progress);
                   if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
-                    en.hp -= p.damage;
-                    en.hitFlash = 1;
+                    const combo = resolveTowerCombo(
+                      'cannon',
+                      p.damage,
+                      en.slowTimer > 0,
+                      en.stunTimer > 0,
+                      perkMods.comboDamageMult,
+                    );
+                    applyDamage(en, p.damage + (combo?.bonusDamage ?? 0));
+                    if (combo) {
+                      s.blasts.push({
+                        id: s.nextId++,
+                        kind: 'comboBurst',
+                        x: sp.x,
+                        y: sp.y,
+                        radius: 42,
+                        age: 0,
+                        duration: 0.35,
+                        color: combo.color,
+                      });
+                      s.pops.push({
+                        id: s.nextId++,
+                        x: sp.x,
+                        y: sp.y - 38,
+                        text: combo.label,
+                        color: combo.color,
+                        age: 0,
+                        duration: 0.7,
+                      });
+                    }
                     if (p.stunDuration > 0) {
                       en.stunTimer = Math.max(en.stunTimer, p.stunDuration);
                     }
@@ -786,42 +1135,80 @@ export function StagePreviewScreen({
                 }
                 if (hitEnemy) {
                   if (p.kind === 'archer') {
+                    const combo = resolveTowerCombo(
+                      'archer',
+                      p.damage,
+                      hitEnemy.slowTimer > 0,
+                      hitEnemy.stunTimer > 0,
+                      perkMods.comboDamageMult,
+                    );
                     const crit = resolveArcherCrit(p.damage, p.critChance, p.critMult);
-                    hitEnemy.hp -= crit.damage;
-                    hitEnemy.hitFlash = 1;
+                    const totalDmg = crit.damage + (combo?.bonusDamage ?? 0);
+                    applyDamage(hitEnemy, totalDmg);
                     s.pops.push({
                       id: s.nextId++,
                       x: p.targetX,
-                      y: p.targetY - (crit.isCrit ? 24 : 18),
-                      text: crit.isCrit ? `CHÍ MẠNG -${crit.damage}!` : `-${crit.damage}`,
-                      color: crit.isCrit ? '#ffdf6b' : '#fff9e8',
+                      y: p.targetY - (crit.isCrit || combo ? 26 : 18),
+                      text: combo
+                        ? `${combo.label} -${totalDmg}`
+                        : crit.isCrit
+                          ? `CHÍ MẠNG -${totalDmg}!`
+                          : `-${totalDmg}`,
+                      color: combo ? combo.color : crit.isCrit ? '#ffdf6b' : '#fff9e8',
                       age: 0,
-                      duration: crit.isCrit ? 0.72 : 0.54,
+                      duration: crit.isCrit || combo ? 0.72 : 0.54,
                     });
                   } else {
-                    // Mage signature slow + optional Frost Spire AoE chill
+                    const combo = resolveTowerCombo(
+                      'mage',
+                      p.damage,
+                      hitEnemy.slowTimer > 0,
+                      hitEnemy.stunTimer > 0,
+                      perkMods.comboDamageMult,
+                    );
                     if (p.splashRadius > 0) {
                       for (const en of s.enemies) {
                         const sp = samplePolylineAt(metrics, en.progress);
                         if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
-                          en.hp -= en.id === hitEnemy.id ? p.damage : Math.round(p.damage * 0.65);
-                          en.hitFlash = 1;
+                          applyDamage(en, en.id === hitEnemy.id ? p.damage : Math.round(p.damage * 0.65));
                           en.slowFactor = Math.max(en.slowFactor, p.slowFactor);
                           en.slowTimer = Math.max(en.slowTimer, p.slowDuration);
                         }
                       }
                     } else {
-                      hitEnemy.hp -= p.damage;
-                      hitEnemy.hitFlash = 1;
+                      applyDamage(hitEnemy, p.damage);
                       hitEnemy.slowFactor = Math.max(hitEnemy.slowFactor, p.slowFactor);
                       hitEnemy.slowTimer = Math.max(hitEnemy.slowTimer, p.slowDuration);
+                    }
+                    if (combo?.chainArc) {
+                      const origin = samplePolylineAt(metrics, hitEnemy.progress);
+                      let chains = 0;
+                      if (!s.lightningArcs) s.lightningArcs = [];
+                      for (const other of s.enemies) {
+                        if (other.id === hitEnemy.id || chains >= 2) continue;
+                        const op = samplePolylineAt(metrics, other.progress);
+                        if (Math.hypot(op.x - origin.x, op.y - origin.y) <= 135) {
+                          applyDamage(other, combo.bonusDamage);
+                          s.lightningArcs.push({
+                            id: s.nextId++,
+                            x1: origin.x,
+                            y1: origin.y - 16,
+                            x2: op.x,
+                            y2: op.y - 16,
+                            age: 0,
+                            duration: 0.28,
+                            color: combo.color,
+                          });
+                          chains += 1;
+                        }
+                      }
                     }
                     s.pops.push({
                       id: s.nextId++,
                       x: p.targetX,
                       y: p.targetY - 18,
-                      text: `-${p.damage}`,
-                      color: '#91ecff',
+                      text: combo ? `${combo.label} -${p.damage}` : `-${p.damage}`,
+                      color: combo ? combo.color : '#91ecff',
                       age: 0,
                       duration: 0.54,
                     });
@@ -833,6 +1220,11 @@ export function StagePreviewScreen({
             }
           }
           s.projectiles = survivingProj;
+
+          if (s.lightningArcs && s.lightningArcs.length > 0) {
+            for (const arc of s.lightningArcs) arc.age += dt;
+            s.lightningArcs = s.lightningArcs.filter((arc) => arc.age < arc.duration);
+          }
 
           for (const b of s.blasts) b.age += dt;
           s.blasts = s.blasts.filter((b) => b.age < b.duration);
@@ -851,8 +1243,21 @@ export function StagePreviewScreen({
             setWaveCooldown(nextCd);
           }
 
-          // 6. Victory check
+          // 5b. Roguelite 3-card Perk Draft when a wave is cleared!
+          const shouldOfferDraft =
+            waveCleared &&
+            outcomeRef.current === 'playing' &&
+            hpRef.current > 0 &&
+            currentWaveRef.current > draftShownWaveRef.current &&
+            (isEndlessRef.current || currentWaveRef.current < wavePlanRef.current.waves.length);
+          if (shouldOfferDraft) {
+            draftShownWaveRef.current = currentWaveRef.current;
+            setPerkChoices(rollPerkChoices(3));
+          }
+
+          // 6. Victory check (Campaign only; Endless continues forever!)
           if (
+            !isEndlessRef.current &&
             outcomeRef.current === 'playing' &&
             hpRef.current > 0 &&
             currentWaveRef.current >= wavePlanRef.current.waves.length &&
@@ -892,16 +1297,16 @@ export function StagePreviewScreen({
 
   const selectedSlot = selectedSlotIdx !== null ? layout.towerSlots[selectedSlotIdx] : null;
   const selectedTower = selectedSlotIdx !== null ? towers[selectedSlotIdx] ?? null : null;
-  const totalWaves = wavePlan.waves.length;
+  const totalWaves = isEndless ? Math.max(currentWave + 1, 99) : wavePlan.waves.length;
   const waveCallStatus = evaluateWaveCallStatus({
     outcome,
     currentWave,
-    totalWaves,
+    totalWaves: isEndless ? currentWave + 99 : wavePlan.waves.length,
     waveCooldown,
     enemiesAlive,
     queuePending,
   });
-  const showWaveCallButton = outcome === 'playing' && currentWave < totalWaves;
+  const showWaveCallButton = outcome === 'playing' && (isEndless || currentWave < wavePlan.waves.length);
   const nextWaveNumber = waveCallStatus.nextWaveNumber ?? currentWave + 1;
   const isWaveActive = enemiesAlive > 0 || queuePending > 0;
   const earlyBonus =
@@ -964,9 +1369,11 @@ export function StagePreviewScreen({
       const metrics = metricsRef.current;
 
       playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
-      spellCdRef.current = { ...spellCdRef.current, [spellId]: def.cooldownSec };
+      const cdrMult = computePerkModifiers(activePerksRef.current).spellCooldownMult;
+      const effCd = Math.max(4, Math.round(def.cooldownSec * cdrMult));
+      spellCdRef.current = { ...spellCdRef.current, [spellId]: effCd };
       lastSpellDisplayRef.current = '';
-      setSpellCooldowns((prev) => ({ ...prev, [spellId]: def.cooldownSec }));
+      setSpellCooldowns((prev) => ({ ...prev, [spellId]: effCd }));
       setActiveSpellTargeting(null);
       recordQuestRef.current?.('spell', 1);
 
@@ -1147,12 +1554,20 @@ export function StagePreviewScreen({
 
         <div className="pixel-panel flex h-[28px] items-center gap-1 px-2.5 sm:h-[32px] sm:px-3.5">
           <span className="whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
-            Màn {wavePlan.stage} · Đợt {currentWave}/{totalWaves}
+            {isEndless ? `Vô tận · Đợt ${currentWave}` : `Màn ${wavePlan.stage} · Đợt ${currentWave}/${wavePlan.waves.length}`}
           </span>
           <span className="hidden text-[#786157] md:inline">·</span>
           <span className="hidden whitespace-nowrap text-xs text-[#59463f] md:inline sm:text-sm">
-            {wavePlan.chapterName}
+            {mutator.id !== 'none' ? mutator.name : wavePlan.chapterName}
           </span>
+          {activePerks.length > 0 ? (
+            <span
+              data-perk-count={activePerks.length}
+              className="pixel-panel-dark ml-1 inline-flex items-center px-1.5 py-[1px] text-[10px] text-[#ffdf6b]"
+            >
+              +{activePerks.length} Bùa
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -1231,23 +1646,36 @@ export function StagePreviewScreen({
         </div>
       ) : null}
 
-      {/* Compact upcoming wave preview chip (shown between waves when ready to call) */}
+      {/* Compact upcoming wave preview chip + Stage Mutator indicator */}
       {showWaveCallButton && waveCallStatus.canCall && !activeBossBar && outcome === 'playing' ? (
         (() => {
-          const nextWaveDef = wavePlan.waves[nextWaveNumber - 1];
+          const nextWaveDef = isEndless
+            ? buildEndlessWave(nextWaveNumber)
+            : wavePlan.waves[nextWaveNumber - 1];
           const previewItems = getWavePreviewSummary(nextWaveDef);
           const line = formatWavePreviewCompact(previewItems);
-          return line ? (
+          return (
             <div
               data-wave-preview="true"
-              className="pointer-events-none fixed top-[44px] left-2.5 z-[1040] hidden max-w-[340px] sm:top-[50px] sm:block"
+              className="pointer-events-none fixed top-[44px] left-2.5 z-[1040] hidden max-w-[380px] flex-col gap-1 sm:top-[50px] sm:flex"
             >
-              <div className="pixel-panel-dark truncate px-2.5 py-1 text-[10.5px] text-[#fff3e6]">
-                <span className="text-[#ffdf6b]">Đợt {nextWaveNumber}: </span>
-                <span>{line}</span>
-              </div>
+              {line ? (
+                <div className="pixel-panel-dark truncate px-2.5 py-1 text-[10.5px] text-[#fff3e6]">
+                  <span className="text-[#ffdf6b]">Đợt {nextWaveNumber}: </span>
+                  <span>{line}</span>
+                </div>
+              ) : null}
+              {mutator.id !== 'none' ? (
+                <div
+                  data-mutator-badge={mutator.id}
+                  className="pixel-panel-dark inline-flex w-fit items-center gap-1 px-2 py-0.5 text-[10px]"
+                  style={{ color: mutator.badgeColor }}
+                >
+                  <span>Biến cố: {mutator.name} ({mutator.shortDesc})</span>
+                </div>
+              ) : null}
             </div>
-          ) : null;
+          );
         })()
       ) : null}
 
@@ -1273,6 +1701,15 @@ export function StagePreviewScreen({
         spawnAngleDeg={spawnAngleDeg}
         activeSpellTargeting={activeSpellTargeting}
         onCastSpellAt={handleCastSpellAt}
+        mutatorId={mutator.id}
+        mutatorTintRgba={mutator.tintRgba}
+        onMoveHero={(x, y) => {
+          const h = simRef.current.hero;
+          if (!h || h.isDead || outcomeRef.current !== 'playing') return;
+          h.targetX = x;
+          h.targetY = y;
+          h.moveOrderRingTimer = 0.55;
+        }}
         onSelectSlot={(idx) => {
           playHudClickSound(
             meta.settings.soundEnabled,
@@ -1656,6 +2093,57 @@ export function StagePreviewScreen({
         </div>
       ) : null}
 
+      {/* Roguelite 3-Card Perk Draft Modal (pops after clearing each wave!) */}
+      {perkChoices && outcome === 'playing' ? (
+        <div
+          data-perk-draft="true"
+          className="fixed inset-0 z-[1350] flex items-center justify-center p-3"
+          style={{ backgroundColor: 'rgba(18, 12, 10, 0.78)' }}
+        >
+          <div className="pixel-panel flex max-h-[92dvh] w-[min(96vw,640px)] flex-col items-center gap-2.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+            <div className="text-center">
+              <h2 className="text-base text-[#251b18] sm:text-xl">CHỌN 1 BÙA LỢI</h2>
+              <p className="text-[11px] text-[#59463f]">
+                Vượt đợt {currentWave}! Nâng sức mạnh cộng dồn cho cả trận.
+              </p>
+            </div>
+            <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
+              {perkChoices.map((perkId) => {
+                const pDef = PERK_DEFS[perkId];
+                return (
+                  <button
+                    key={perkId}
+                    type="button"
+                    data-perk-card={perkId}
+                    onClick={() => {
+                      playHudClickSound(meta.settings.soundEnabled, 'shield');
+                      setActivePerks((prev) => [...prev, perkId]);
+                      setPerkChoices(null);
+                    }}
+                    style={{
+                      borderTopWidth: '4px',
+                      borderTopColor: pDef.accentColor,
+                      backgroundColor: '#f5ebd1',
+                    }}
+                    className="pixel-btn flex cursor-pointer flex-col items-center gap-1.5 px-3 py-3 text-center transition-transform hover:-translate-y-0.5 active:translate-y-[1px]"
+                  >
+                    <span
+                      className="border border-[#251b18] px-2 py-0.5 text-[10px]"
+                      style={{ backgroundColor: pDef.bgColor, color: pDef.accentColor }}
+                    >
+                      {pDef.tag}
+                    </span>
+                    <span className="text-xs text-[#251b18] sm:text-sm">{pDef.title}</span>
+                    <span className="text-[11px] text-[#376b36]">{pDef.shortLabel}</span>
+                    <span className="text-[10px] leading-snug text-[#59463f]">{pDef.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* Landscape-safe Victory / Defeat Modal */}
       {outcome !== 'playing' ? (
         <div
@@ -1695,10 +2183,20 @@ export function StagePreviewScreen({
               </>
             ) : (
               <>
-                <h2 className="text-xl text-[#a83630] sm:text-3xl">THẤT BẠI</h2>
+                <h2 className="text-xl text-[#a83630] sm:text-3xl">
+                  {isEndless ? 'KẾT THÚC VÔ TẬN' : 'THẤT BẠI'}
+                </h2>
                 <p className="text-xs leading-snug text-[#59463f] sm:text-sm">
-                  Lá cờ {wavePlan.chapterName} đã bị chọc thủng. Hãy nâng cấp thêm tháp và thử lại!
+                  {isEndless
+                    ? `Bạn đã vượt ${Math.max(0, currentWave - 1)} đợt · Kỷ lục cá nhân: Đợt ${endlessBest}`
+                    : `Lá cờ ${wavePlan.chapterName} đã bị chọc thủng. Hãy nâng cấp thêm tháp và thử lại!`}
                 </p>
+                {isEndless && earnedGems > 0 ? (
+                  <div className="pixel-panel-dark inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-[#9ce4ff]">
+                    <PixelGem className="h-4 w-4" />
+                    <span>+{earnedGems} Ngọc</span>
+                  </div>
+                ) : null}
               </>
             )}
 
@@ -1720,7 +2218,7 @@ export function StagePreviewScreen({
               <div>
                 <div className="text-[10px] text-[#786157]">Đợt</div>
                 <div className="text-xs text-[#251b18] tabular-nums sm:text-sm">
-                  {currentWave}/{totalWaves}
+                  {isEndless ? `Đợt ${currentWave}` : `${currentWave}/${totalWaves}`}
                 </div>
               </div>
             </div>
