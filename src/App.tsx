@@ -7,7 +7,12 @@ import {
   getStoryChapter,
   loadStageStars,
 } from './game/campaignWaves';
-import { getHeroThumb128, getTowerCompositeThumb64 } from './game/canvasSpriteCache';
+import {
+  getHeroThumb128,
+  getTowerCompositeThumb64,
+  onPaintedAssetsReady,
+  preloadCorePaintedAssets,
+} from './game/canvasSpriteCache';
 import {
   ALL_HERO_IDS,
   HERO_DEFS,
@@ -146,6 +151,11 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.state = view === 'stage-preview' ? 'playing' : 'title';
   }, [view]);
+
+  useEffect(() => {
+    preloadCorePaintedAssets();
+    return onPaintedAssetsReady(() => setFrameTick((t) => (t + 1) % 30));
+  }, []);
 
   useEffect(() => {
     if (view !== 'lobby') return;

@@ -1,5 +1,17 @@
 import type { AssetPropId } from './assetManifest';
 import type { HeroAnimState, HeroId } from './heroSystem';
+import {
+  getPaintedAssetsVersion,
+  onPaintedAssetsReady,
+  preloadCorePaintedAssets,
+  renderPaintedEnemy256,
+  renderPaintedHero256,
+  renderPaintedProp256,
+  renderPaintedTowerBase256,
+  renderPaintedTowerChar256,
+  renderPaintedTowerComposite256,
+  renderPaintedTowerPad256,
+} from './paintedSpriteEngine';
 import type { PixelEnemyKey, SpriteAnimState } from './pixelSprites';
 import type { TowerRarityId, TowerTypeId } from './towerData';
 import { renderVectorEnemy256 } from './vectorEnemies256';
@@ -12,32 +24,46 @@ import {
 } from './vectorTowers256';
 
 /**
- * High-Resolution Modern Casual 2D Stylized / Cartoon Vector Sprite Cache (256×256).
- * Replaces legacy pixel-art caches with silky-smooth anti-aliased Bézier vector art,
- * rich multi-stop gradients, warm rounded ink outlines, and specular glow effects
- * — zero pixel art, blazing 60fps caching for Mobile Safari, PC, and Samsung Smart TVs.
+ * Hand-Painted Kingdom Rush / Gold Tower Defense Sprite Cache (256×256).
+ * Serves authentic hand-painted WebP composites once loaded, falling back
+ * instantaneously during the first ~40ms decode or headless unit tests.
  */
 
 const bitmapCache = new Map<string, HTMLCanvasElement>();
 const pngThumbCache = new Map<string, string>();
+let lastAssetVer = -1;
+
+function syncCacheVersion(): void {
+  const v = getPaintedAssetsVersion();
+  if (v !== lastAssetVer) {
+    lastAssetVer = v;
+    bitmapCache.clear();
+    pngThumbCache.clear();
+  }
+}
+
+export { onPaintedAssetsReady, preloadCorePaintedAssets };
+
+if (typeof Image !== 'undefined') {
+  preloadCorePaintedAssets();
+}
 
 export interface EnemyBitmapInfo64 {
   canvas: HTMLCanvasElement;
-  /** Fraction (0..1) from top of the 256x256 box to the enemy's real head top */
   headTopFrac: number;
 }
 
 const ENEMY_HEAD_TOP_FRAC: Record<PixelEnemyKey, number> = {
   coral: 0.36,
-  amber: 0.24,
-  boar: 0.30,
+  amber: 0.22,
+  boar: 0.24,
   shaman: 0.18,
   lizard: 0.24,
-  teal: 0.24,
-  troll: 0.22,
-  knight: 0.16,
-  violet: 0.18,
-  wyvern: 0.14,
+  teal: 0.20,
+  troll: 0.16,
+  knight: 0.14,
+  violet: 0.16,
+  wyvern: 0.10,
 };
 
 export function getEnemyBitmapInfo64(
@@ -46,12 +72,18 @@ export function getEnemyBitmapInfo64(
   frameIdx: number,
   flashWhite = false,
 ): EnemyBitmapInfo64 {
+  syncCacheVersion();
   const idx = Math.max(0, Math.round(frameIdx) % (state === 'die' ? 5 : 15));
-  const key = `vecEn:${enemyKey}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  const key = `pEn:${enemyKey}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
   let canvas = bitmapCache.get(key);
   if (!canvas) {
-    canvas = renderVectorEnemy256(enemyKey, state, idx, flashWhite);
-    bitmapCache.set(key, canvas);
+    const painted = renderPaintedEnemy256(enemyKey, state, idx, flashWhite);
+    if (painted) {
+      canvas = painted;
+      bitmapCache.set(key, canvas);
+    } else {
+      canvas = renderVectorEnemy256(enemyKey, state, idx, flashWhite);
+    }
   }
   return {
     canvas,
@@ -73,13 +105,17 @@ export function getTowerBaseBitmap64(
   baseFrameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
+  syncCacheVersion();
   const idx = ((Math.round(baseFrameIdx) % 4) + 4) % 4;
-  const key = `vecTwBase256:${rarity}:${typeId}:${idx}`;
+  const key = `pTwBase:${rarity}:${typeId}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorTowerBase256(typeId, rarity, idx);
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedTowerBase256(typeId, rarity, idx);
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorTowerBase256(typeId, rarity, idx);
 }
 
 export function getTowerCharBitmap64(
@@ -88,13 +124,17 @@ export function getTowerCharBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
+  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `vecTwChar256:${rarity}:${typeId}:${state}:${idx}`;
+  const key = `pTwChar:${rarity}:${typeId}:${state}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorTowerChar256(typeId, rarity, state, idx);
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedTowerChar256(typeId, rarity, state, idx);
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorTowerChar256(typeId, rarity, state, idx);
 }
 
 export function getTowerCompositeBitmap64(
@@ -102,13 +142,17 @@ export function getTowerCompositeBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
+  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `vecTwFull256:${rarity}:${typeId}:${idx}`;
+  const key = `pTwFull:${rarity}:${typeId}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorTowerComposite256(typeId, rarity, idx);
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedTowerComposite256(typeId, rarity, idx);
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorTowerComposite256(typeId, rarity, idx);
 }
 
 export function getTowerCompositeThumb64(
@@ -116,13 +160,18 @@ export function getTowerCompositeThumb64(
   frameIdx = 0,
   rarity: TowerRarityId = 'uncommon',
 ): string {
+  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `vecTwFull256:${rarity}:${typeId}:${idx}`;
+  const key = `pTwFull:${rarity}:${typeId}:${idx}`;
   const cached = pngThumbCache.get(key);
   if (cached) return cached;
-  const url = getTowerCompositeBitmap64(typeId, idx, rarity).toDataURL('image/png');
-  pngThumbCache.set(key, url);
-  return url;
+  const painted = renderPaintedTowerComposite256(typeId, rarity, idx);
+  if (painted) {
+    const url = painted.toDataURL('image/png');
+    pngThumbCache.set(key, url);
+    return url;
+  }
+  return renderVectorTowerComposite256(typeId, rarity, idx).toDataURL('image/png');
 }
 
 export function getPropBitmap64(
@@ -130,37 +179,40 @@ export function getPropBitmap64(
   frameIdx = 0,
   _isGroundDetail = false,
 ): HTMLCanvasElement {
+  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 4) + 4) % 4;
-  const key = `vecProp256:${propId}:${idx}`;
+  const key = `pProp:${propId}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorProp256(propId, idx);
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedProp256(propId);
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorProp256(propId, idx);
 }
 
 export function getTowerPadBitmap64(): HTMLCanvasElement {
-  const key = 'vecUi:towerPad256';
+  syncCacheVersion();
+  const key = 'pUi:towerPad';
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorTowerPad256();
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedTowerPad256();
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorTowerPad256();
 }
 
-/**
- * Pre-warms smooth 256×256 vector bitmaps for a stage's active props, towers,
- * and initial enemy frames so combat starts buttery-smooth with zero stutter.
- */
 export function warmupStageBitmaps64(
   propIds: readonly AssetPropId[],
   enemyKeys: readonly PixelEnemyKey[],
 ): void {
   if (typeof document === 'undefined') return;
+  preloadCorePaintedAssets();
   getTowerPadBitmap64();
-  for (const pid of propIds) {
-    getPropBitmap64(pid, 0);
-  }
+  for (const pid of propIds) getPropBitmap64(pid, 0);
   for (const tid of ['archer', 'cannon', 'mage'] as const) {
     for (const r of ['common', 'uncommon'] as const) {
       for (let b = 0; b < 4; b++) getTowerBaseBitmap64(tid, b, r);
@@ -181,21 +233,30 @@ export function getHeroBitmap128(
   frameIdx: number,
   flashWhite = false,
 ): HTMLCanvasElement {
+  syncCacheVersion();
   const maxFrames = state === 'idle' ? 10 : state === 'walk' ? 15 : state === 'attack' ? 30 : 5;
   const idx = ((Math.round(frameIdx) % maxFrames) + maxFrames) % maxFrames;
-  const key = `vecHero256:${heroId}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  const key = `pHero:${heroId}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderVectorHero256(heroId, state, idx, flashWhite);
-  bitmapCache.set(key, canvas);
-  return canvas;
+  const painted = renderPaintedHero256(heroId, state, idx, flashWhite);
+  if (painted) {
+    bitmapCache.set(key, painted);
+    return painted;
+  }
+  return renderVectorHero256(heroId, state, idx, flashWhite);
 }
 
 export function getHeroThumb128(heroId: HeroId, frameIdx = 0): string {
-  const key = `vecHeroThumb256:${heroId}:${frameIdx}`;
+  syncCacheVersion();
+  const key = `pHeroThumb:${heroId}:${frameIdx}`;
   const cached = pngThumbCache.get(key);
   if (cached) return cached;
-  const url = getHeroBitmap128(heroId, 'idle', frameIdx).toDataURL('image/png');
-  pngThumbCache.set(key, url);
-  return url;
+  const painted = renderPaintedHero256(heroId, 'idle', frameIdx);
+  if (painted) {
+    const url = painted.toDataURL('image/png');
+    pngThumbCache.set(key, url);
+    return url;
+  }
+  return renderVectorHero256(heroId, 'idle', frameIdx).toDataURL('image/png');
 }
