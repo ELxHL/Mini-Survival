@@ -19,7 +19,7 @@ test('all 10 seamless AI textures exist on disk and stay lightweight', () => {
   }
 });
 
-test('every regular stage generates a genuinely unique, deterministic, in-bounds map with 5-6 Cannon-reachable slots', () => {
+test('every regular stage generates a genuinely unique, deterministic, in-bounds map with 4-10 Cannon-reachable slots', () => {
   const signatures = new Set<string>();
   const biomesSeen = new Set<string>();
   let totalBridges = 0;
@@ -39,7 +39,7 @@ test('every regular stage generates a genuinely unique, deterministic, in-bounds
     totalBridges += m.bridges.length;
 
     // Bounds, Cannon-reach, & tower separation sanity
-    assert.ok(m.towerSlots.length >= 5 && m.towerSlots.length <= 6, `Stage ${s} must have 5-6 tower slots, got ${m.towerSlots.length}`);
+    assert.ok(m.towerSlots.length >= 4 && m.towerSlots.length <= 10, `Stage ${s} must have 4-10 tower slots, got ${m.towerSlots.length}`);
     for (const slot of m.towerSlots) {
       assert.ok(
         countCannonRoadHits(slot, m.lowerLane, m.upperLane) >= 4,
@@ -55,7 +55,7 @@ test('every regular stage generates a genuinely unique, deterministic, in-bounds
           m.towerSlots[i].x - m.towerSlots[j].x,
           m.towerSlots[i].y - m.towerSlots[j].y,
         );
-        assert.ok(d >= 84, `Stage ${s} towers too close: ${d.toFixed(1)}px`);
+        assert.ok(d >= 62, `Stage ${s} towers too close: ${d.toFixed(1)}px`);
       }
     }
   }

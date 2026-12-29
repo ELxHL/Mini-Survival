@@ -1,5 +1,5 @@
 import { PROP_META, type AssetPropId } from './assetManifest';
-import type { Point2D } from './chapterMapData';
+import { getStageTargetSlotCount, type Point2D } from './chapterMapData';
 import {
   sampleEditorSpline,
   type CustomStageData,
@@ -551,11 +551,11 @@ function buildGeometry(
         ]
     : [];
 
-  // Generate 5–6 well-spaced roadside tower slots where EVERY slot reaches the road even with Level 1 Tháp Pháo
+  // Generate 4–10 difficulty-driven roadside tower slots where EVERY slot reaches the road even with Level 1 Tháp Pháo
   const lowerSample = sampleEditorSpline(lowerCtrl, 7, true);
   const upperSample = upperCtrl.length >= 2 ? sampleEditorSpline(upperCtrl, 7, true) : undefined;
   const streamSample = streamCtrl.length >= 2 ? sampleEditorSpline(streamCtrl, 6, false) : undefined;
-  const targetSlotCount = stage === 20 || stage === 35 || stage === 50 || stage % 2 === 0 ? 6 : 5;
+  const targetSlotCount = getStageTargetSlotCount(stage);
   const towerSlots = placeRoadsideTowerSlots(
     lowerSample,
     upperSample,

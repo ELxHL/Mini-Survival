@@ -10,7 +10,15 @@ import {
   type TowerRarityId,
   type TowerTypeId,
 } from './towerData';
-import { DEFAULT_HERO_ID, isHeroId, type HeroId } from './heroSystem';
+import {
+  ALL_HERO_IDS,
+  DEFAULT_HERO_ID,
+  MAX_META_HERO_LEVEL,
+  getHeroMetaGoldCost,
+  getHeroMetaXpRequired,
+  isHeroId,
+  type HeroId,
+} from './heroSystem';
 
 /**
  * Persistent Lobby Meta-Progression Store (`localStorage` key `td_pixel_meta_v1`):
@@ -25,9 +33,15 @@ export type MetaUpgradeBranch = TowerTypeId | 'economy';
 
 export interface PlayerSettings {
   soundEnabled: boolean;
+  musicEnabled: boolean;
   defaultSpeed: 1 | 2 | 3;
   showHints: boolean;
   tvMode: boolean;
+}
+
+export interface HeroMetaProgress {
+  level: number; // 1..30
+  xp: number;
 }
 
 export function detectSmartTvBrowser(): boolean {
@@ -39,12 +53,14 @@ export function detectSmartTvBrowser(): boolean {
 }
 
 export interface PlayerMetaState {
-  gems: number;
+  gold: number; // Lobby Gold currency (upgrades Hero & Towers, earned generously!)
+  gems: number; // Premium Diamonds (Gacha card summons & special perks!)
   upgradeLevels: Record<MetaUpgradeBranch, number>;
   unlockedRarities: Record<TowerTypeId, TowerRarityId[]>;
   equippedRarity: Record<TowerTypeId, TowerRarityId>;
   equippedSquad: TowerTypeId[];
   equippedHeroId: HeroId;
+  heroProgress: Record<HeroId, HeroMetaProgress>;
   cardCopies: Record<string, number>;
   totalDraws: number;
   settings: PlayerSettings;
@@ -69,37 +85,38 @@ export const META_UPGRADE_DEFS: Record<MetaUpgradeBranch, MetaUpgradeBranchDef> 
     name: 'Luyện Tháp Cung',
     effectText: '+8% sát thương & +5 tầm bắn mỗi cấp',
     perLevelLabel: '+8% ST · +5 Tầm',
-    baseCost: 70,
-    costStep: 55,
+    baseCost: 180,
+    costStep: 140,
   },
   cannon: {
     id: 'cannon',
     name: 'Thuốc Nổ Pháo',
     effectText: '+8% sát thương & +5 bán kính nổ mỗi cấp',
     perLevelLabel: '+8% ST · +5 Nổ',
-    baseCost: 80,
-    costStep: 60,
+    baseCost: 210,
+    costStep: 160,
   },
   mage: {
     id: 'mage',
     name: 'Bí Thuật Phép',
     effectText: '+8% sát thương & +5% tốc đánh mỗi cấp',
     perLevelLabel: '+8% ST · +5% Tốc',
-    baseCost: 75,
-    costStep: 55,
+    baseCost: 195,
+    costStep: 150,
   },
   economy: {
     id: 'economy',
     name: 'Ngân Khố Khởi Đầu',
     effectText: '+20 vàng khởi đầu mỗi màn theo cấp',
     perLevelLabel: '+20 Vàng đầu trận',
-    baseCost: 65,
-    costStep: 50,
+    baseCost: 150,
+    costStep: 120,
   },
 };
 
 export function createDefaultPlayerMeta(): PlayerMetaState {
   return {
+    gold: 600,
     gems: 400,
     upgradeLevels: {
       archer: 0,
@@ -119,6 +136,11 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
     },
     equippedSquad: [...DEFAULT_EQUIPPED_SQUAD],
     equippedHeroId: DEFAULT_HERO_ID,
+    heroProgress: {
+      knight: { level: 1, xp: 0 },
+      ranger: { level: 1, xp: 0 },
+      frost_mage: { level: 1, xp: 0 },
+    },
     cardCopies: {
       'archer:common': 1,
       'archer:uncommon': 1,
@@ -130,6 +152,7 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
     totalDraws: 0,
     settings: {
       soundEnabled: true,
+      musicEnabled: true,
       defaultSpeed: 1,
       showHints: true,
       tvMode: detectSmartTvBrowser(),
@@ -205,7 +228,25 @@ export function loadPlayerMeta(): PlayerMetaState {
       upgradeLevels[tid] = clampUpgrade(parsed.upgradeLevels?.[tid]);
     }
 
+    const heroProgress = {} as Record<HeroId, HeroMetaProgress>;
+    for (const hid of ALL_HERO_IDS) {
+      const rawH = parsed.heroProgress?.[hid];
+      const lv =
+        typeof rawH?.level === 'number' && Number.isFinite(rawH.level)
+          ? Math.max(1, Math.min(MAX_META_HERO_LEVEL, Math.floor(rawH.level)))
+          : 1;
+      const xp =
+        typeof rawH?.xp === 'number' && Number.isFinite(rawH.xp)
+          ? Math.max(0, Math.floor(rawH.xp))
+          : 0;
+      heroProgress[hid] = { level: lv, xp };
+    }
+
     return {
+      gold:
+        typeof parsed.gold === 'number' && Number.isFinite(parsed.gold)
+          ? Math.max(0, Math.floor(parsed.gold))
+          : fallback.gold,
       gems:
         typeof parsed.gems === 'number' && Number.isFinite(parsed.gems)
           ? Math.max(0, Math.floor(parsed.gems))
@@ -215,6 +256,7 @@ export function loadPlayerMeta(): PlayerMetaState {
       equippedRarity,
       equippedSquad: sanitizeSquadList(parsed.equippedSquad),
       equippedHeroId: isHeroId(parsed.equippedHeroId) ? parsed.equippedHeroId : DEFAULT_HERO_ID,
+      heroProgress,
       cardCopies:
         parsed.cardCopies && typeof parsed.cardCopies === 'object'
           ? { ...fallback.cardCopies, ...parsed.cardCopies }
@@ -225,6 +267,7 @@ export function loadPlayerMeta(): PlayerMetaState {
           : 0,
       settings: {
         soundEnabled: parsed.settings?.soundEnabled ?? true,
+        musicEnabled: parsed.settings?.musicEnabled ?? true,
         defaultSpeed:
           parsed.settings?.defaultSpeed === 3
             ? 3
@@ -270,18 +313,70 @@ export function upgradeMetaBranch(
 ): { ok: boolean; meta: PlayerMetaState } {
   const currLv = meta.upgradeLevels[branch] ?? 0;
   const cost = getMetaUpgradeCost(branch, currLv);
-  if (cost === null || meta.gems < cost) {
+  if (cost === null || meta.gold < cost) {
     return { ok: false, meta };
   }
   const next: PlayerMetaState = {
     ...meta,
-    gems: meta.gems - cost,
+    gold: meta.gold - cost,
     upgradeLevels: {
       ...meta.upgradeLevels,
       [branch]: currLv + 1,
     },
   };
   return { ok: true, meta: next };
+}
+
+export function upgradeHeroMeta(
+  meta: PlayerMetaState,
+  heroId: HeroId,
+): { ok: boolean; reason?: 'max' | 'xp' | 'gold'; meta: PlayerMetaState } {
+  const prog = meta.heroProgress[heroId] ?? { level: 1, xp: 0 };
+  if (prog.level >= MAX_META_HERO_LEVEL) {
+    return { ok: false, reason: 'max', meta };
+  }
+  const xpReq = getHeroMetaXpRequired(prog.level);
+  const goldCost = getHeroMetaGoldCost(prog.level);
+  if (prog.xp < xpReq) {
+    return { ok: false, reason: 'xp', meta };
+  }
+  if (meta.gold < goldCost) {
+    return { ok: false, reason: 'gold', meta };
+  }
+  return {
+    ok: true,
+    meta: {
+      ...meta,
+      gold: meta.gold - goldCost,
+      heroProgress: {
+        ...meta.heroProgress,
+        [heroId]: {
+          level: prog.level + 1,
+          xp: Math.max(0, prog.xp - xpReq),
+        },
+      },
+    },
+  };
+}
+
+export function awardHeroMetaXp(
+  meta: PlayerMetaState,
+  heroId: HeroId,
+  amount: number,
+): PlayerMetaState {
+  if (amount <= 0) return meta;
+  const prog = meta.heroProgress[heroId] ?? { level: 1, xp: 0 };
+  if (prog.level >= MAX_META_HERO_LEVEL) return meta;
+  return {
+    ...meta,
+    heroProgress: {
+      ...meta.heroProgress,
+      [heroId]: {
+        ...prog,
+        xp: prog.xp + Math.floor(amount),
+      },
+    },
+  };
 }
 
 /**
@@ -482,9 +577,26 @@ export function computeStageGemReward(
   stars: 1 | 2 | 3,
   isFirstClear: boolean,
 ): number {
-  const base = 30 + Math.floor(stage / 2) * 2;
-  const starBonus = stars * 15;
-  const firstBonus = isFirstClear ? 45 : 0;
+  const base = 18 + Math.floor(stage / 3) * 2;
+  const starBonus = stars * 10;
+  const firstBonus = isFirstClear ? 35 : 0;
   return base + starBonus + firstBonus;
 }
+
+export function computeStageGoldReward(
+  stage: number,
+  stars: 1 | 2 | 3,
+  isFirstClear: boolean,
+  kills = 0,
+): number {
+  const base = 180 + stage * 22;
+  const starBonus = stars * 45;
+  const firstBonus = isFirstClear ? 160 : 0;
+  return base + starBonus + firstBonus + Math.max(0, Math.floor(kills)) * 3;
+}
+
+export function computeEndlessGoldReward(clearedWaves: number, kills = 0): number {
+  return Math.max(0, Math.floor(clearedWaves)) * 65 + Math.max(0, Math.floor(kills)) * 3;
+}
+
 

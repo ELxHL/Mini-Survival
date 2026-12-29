@@ -1,5 +1,5 @@
 import { GAME_ASSETS, PROP_META, type AssetPropId } from './assetManifest';
-import type { Point2D } from './chapterMapData';
+import { getStageTargetSlotCount, type Point2D } from './chapterMapData';
 
 /**
  * Deterministic procedural map assembler that turns 10 seamless AI-painted
@@ -729,7 +729,8 @@ export function placeRoadsideTowerSlots(
   }
 
   // 2. Fill up to targetCount with maximum spatial spread & strong Cannon coverage
-  for (const minPeerDist of [112, 98, 86]) {
+  const spacingTiers = targetCount >= 8 ? [112, 96, 82, 72, 64] : [112, 98, 86, 74];
+  for (const minPeerDist of spacingTiers) {
     while (placed.length < targetCount) {
       let bestCand: Point2D | null = null;
       let bestScore = -Infinity;
@@ -893,7 +894,7 @@ export function generateModularStageMap(stage: number): ModularMapData {
   const biome = getBiomeForStage(clamped);
   const shape = buildRoadsAndSlots(clamped, rng);
   const streamPoints = shape.hasStream ? buildStreamCurve(shape.streamXBase, rng) : undefined;
-  const targetSlotCount = clamped % 2 === 0 ? 6 : 5;
+  const targetSlotCount = getStageTargetSlotCount(clamped);
   const towerSlots = placeRoadsideTowerSlots(
     shape.lowerLane,
     shape.upperLane,

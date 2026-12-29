@@ -23,11 +23,13 @@ test('quests track progress, unlock claims at target, and prevent double-claimin
 
   const claimed = claimQuestReward(state, 'kill_25');
   assert.equal(claimed.ok, true);
+  assert.equal(claimed.rewardGold, kill25.rewardGold);
   assert.equal(claimed.rewardGems, kill25.rewardGems);
   assert.equal(countClaimableQuests(claimed.state), 0);
 
   const doubleClaim = claimQuestReward(claimed.state, 'kill_25');
   assert.equal(doubleClaim.ok, false);
+  assert.equal(doubleClaim.rewardGold, 0);
   assert.equal(doubleClaim.rewardGems, 0);
 
   // Casting 3 spells unlocks the spell quest

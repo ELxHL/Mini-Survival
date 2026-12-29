@@ -197,6 +197,8 @@ interface BattlefieldCanvasProps {
   activeSpellTargeting?: SpellId | null;
   onCastSpellAt?: (x: number, y: number) => void;
   onMoveHero?: (x: number, y: number) => void;
+  heroMoveMode?: boolean;
+  autoWaveCountdown?: number | null;
   mutatorId?: StageMutatorId;
   mutatorTintRgba?: string;
   streakCount?: number;
@@ -417,6 +419,7 @@ function drawSkullWaveButton(
   nextWaveNumber: number,
   earlyBonus: number,
   waveCooldownFloat: number,
+  autoWaveCountdown: number | null,
   elapsed: number,
 ): void {
   const rx = Math.round(x);
@@ -480,16 +483,24 @@ function drawSkullWaveButton(
   ctx.fillRect(rx + 1, ry + 4, 2, 4);
   ctx.globalAlpha = 1;
 
-  // Label plaque (crisp high-contrast text without muddy faux-bold)
+  // Label plaque (crisp high-contrast text showing countdown or ready state)
   ctx.fillStyle = INK;
-  ctx.fillRect(rx - 44, ry + 30, 88, 22);
+  ctx.fillRect(rx - 48, ry + 30, 96, 22);
   ctx.fillStyle = canCall ? '#eab242' : '#43352f';
-  ctx.fillRect(rx - 41, ry + 33, 82, 16);
-  ctx.font = '13px "Tiny5", monospace';
+  ctx.fillRect(rx - 45, ry + 33, 90, 16);
+  ctx.font = '12px "Tiny5", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = canCall ? INK : '#fff3d6';
-  ctx.fillText(canCall ? `Đợt ${nextWaveNumber}` : `Chờ ${cooldownRemaining}s`, rx, ry + 41.5);
+  const plaqueText =
+    autoWaveCountdown !== null && autoWaveCountdown > 0
+      ? canCall
+        ? `Đợt ${nextWaveNumber} (${autoWaveCountdown}s)`
+        : `Tự gọi ${autoWaveCountdown}s`
+      : canCall
+        ? `Đợt ${nextWaveNumber}`
+        : `Chờ ${cooldownRemaining}s`;
+  ctx.fillText(plaqueText, rx, ry + 41.5);
 
   if (earlyBonus > 0) {
     ctx.fillStyle = INK;
@@ -527,6 +538,8 @@ export function BattlefieldCanvas({
   activeSpellTargeting,
   onCastSpellAt,
   onMoveHero,
+  heroMoveMode = false,
+  autoWaveCountdown = null,
   mutatorId,
   mutatorTintRgba,
   streakCount = 0,
@@ -561,6 +574,8 @@ export function BattlefieldCanvas({
     callBtnY,
     spawnAngleDeg,
     onMoveHero,
+    heroMoveMode,
+    autoWaveCountdown,
     onCollectChest,
     mutatorId,
     mutatorTintRgba,
@@ -584,6 +599,8 @@ export function BattlefieldCanvas({
     callBtnY,
     spawnAngleDeg,
     onMoveHero,
+    heroMoveMode,
+    autoWaveCountdown,
     onCollectChest,
     mutatorId,
     mutatorTintRgba,
@@ -1041,19 +1058,21 @@ export function BattlefieldCanvas({
             ctx.fillText(`${Math.ceil(hero.reviveTimer)}s`, hx, hy - 8);
           }
         } else {
-          // Grounded shadow + hero aura ring
+          // Grounded shadow + hero aura ring (+ dashed command ring when moving!)
           ctx.fillStyle = 'rgba(22, 18, 14, 0.36)';
           ctx.fillRect(hx - 20, hy + 2, 40, 7);
           const hPulse = 0.5 + 0.5 * Math.sin(s.elapsed * 4.2);
-          ctx.strokeStyle = hDef.accentColor;
-          ctx.lineWidth = 2.5;
-          ctx.globalAlpha = 0.62 + hPulse * 0.25;
+          ctx.strokeStyle = st.heroMoveMode ? '#ffdf6b' : hDef.accentColor;
+          ctx.lineWidth = st.heroMoveMode ? 3.5 : 2.5;
+          ctx.globalAlpha = 0.65 + hPulse * 0.3;
           ctx.beginPath();
-          ctx.ellipse(hx, hy + 2, 24, 11, 0, 0, Math.PI * 2);
+          if (st.heroMoveMode) ctx.setLineDash([7, 5]);
+          ctx.ellipse(hx, hy + 2, st.heroMoveMode ? 30 : 24, st.heroMoveMode ? 14 : 11, 0, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.setLineDash([]);
           ctx.globalAlpha = 1;
 
-          const hFps = hero.animState === 'attack' ? 14 : hero.animState === 'walk' ? 12 : 8;
+          const hFps = hero.animState === 'attack' ? 28 : hero.animState === 'walk' ? 14 : 8;
           const hFrameIdx = resolveHeroAnimFrame(hero.animState, s.elapsed, hFps);
           const hBmp = getHeroBitmap128(hero.heroId, hero.animState, hFrameIdx, hero.hitFlash > 0.25);
           const hSize = 80;
@@ -1424,6 +1443,7 @@ export function BattlefieldCanvas({
           st.nextWaveNumber,
           st.earlyBonus,
           s.waveCooldown,
+          st.autoWaveCountdown,
           s.elapsed,
         );
       }
@@ -1490,10 +1510,11 @@ export function BattlefieldCanvas({
               }
             }
             onDeselect();
-            if (!stateRef.current.onMoveHero) return;
+            // Only move Hero when player explicitly enabled the Hero Move Command button!
+            if (!stateRef.current.heroMoveMode || !stateRef.current.onMoveHero) return;
             stateRef.current.onMoveHero(ax, ay);
           }}
-          className="pixelated block h-full w-full cursor-pointer"
+          className={`pixelated block h-full w-full ${heroMoveMode ? 'cursor-crosshair' : 'cursor-pointer'}`}
           style={{ imageRendering: 'pixelated' }}
         />
 
@@ -1555,6 +1576,15 @@ export function BattlefieldCanvas({
         ) : null}
 
         {overlayNode}
+
+        {heroMoveMode && !activeSpellTargeting ? (
+          <div
+            data-hero-move-banner="true"
+            className="pointer-events-none absolute top-2 left-1/2 z-[1240] -translate-x-1/2 pixel-panel-dark px-2.5 py-1 text-[11px] text-[#ffdf6b]"
+          >
+            Chạm vị trí muốn Hero trấn giữ (nhấn lại hoặc Esc để hủy)
+          </div>
+        ) : null}
 
         {activeSpellTargeting && onCastSpellAt ? (
           <div

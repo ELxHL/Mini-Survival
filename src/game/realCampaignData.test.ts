@@ -42,8 +42,8 @@ test('all boss defs & all 50 resolved stages have 5-6 Cannon-reachable slots wit
     assert.ok(layout.modular, `Stage ${s} must resolve modular map data`);
     assert.ok(layout.lowerLane.length >= 2, `Stage ${s} must have a playable road`);
     assert.ok(
-      layout.towerSlots.length >= 5 && layout.towerSlots.length <= 6,
-      `Stage ${s} must have 5-6 tower slots, got ${layout.towerSlots.length}`,
+      layout.towerSlots.length >= 4 && layout.towerSlots.length <= 10,
+      `Stage ${s} must have 4-10 tower slots, got ${layout.towerSlots.length}`,
     );
     for (const slot of layout.towerSlots) {
       assert.ok(

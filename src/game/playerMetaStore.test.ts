@@ -4,13 +4,16 @@ import {
   SINGLE_DRAW_COST,
   TRIPLE_DRAW_COST,
   applyMetaToTowerStats,
+  awardHeroMetaXp,
   computeStageGemReward,
+  computeStageGoldReward,
   createDefaultPlayerMeta,
   drawTowerCards,
   equipTowerRarity,
   getEffectiveStartingGold,
   getMetaUpgradeCost,
   toggleSquadTower,
+  upgradeHeroMeta,
   upgradeMetaBranch,
 } from './playerMetaStore';
 import {
@@ -32,8 +35,10 @@ test('default meta unlocks both Phổ biến (common) and Thông thường (unco
   assert.deepEqual(meta.equippedSquad, DEFAULT_EQUIPPED_SQUAD);
 });
 
-test('upgrading meta branches deducts gems and strengthens towers and starting gold', () => {
+test('upgrading meta branches deducts gold (keeping diamonds for gacha) and strengthens towers and starting gold', () => {
   let meta = createDefaultPlayerMeta();
+  const startGold = meta.gold;
+  const startGems = meta.gems;
   const cost = getMetaUpgradeCost('archer', 0);
   assert.ok(cost !== null && cost > 0);
 
@@ -41,7 +46,8 @@ test('upgrading meta branches deducts gems and strengthens towers and starting g
   assert.equal(up.ok, true);
   meta = up.meta;
   assert.equal(meta.upgradeLevels.archer, 1);
-  assert.equal(meta.gems, 400 - cost);
+  assert.equal(meta.gold, startGold - cost);
+  assert.equal(meta.gems, startGems);
 
   const base = getTowerStatsAtLevel('archer', 1, 'common');
   const boosted = applyMetaToTowerStats(base, 'archer', meta);
@@ -51,6 +57,19 @@ test('upgrading meta branches deducts gems and strengthens towers and starting g
   const eco = upgradeMetaBranch(meta, 'economy');
   assert.equal(eco.ok, true);
   assert.equal(getEffectiveStartingGold(230, eco.meta), 250);
+});
+
+test('meta hero upgrade spends gold and XP, blocks when lacking XP or gold', () => {
+  let meta = createDefaultPlayerMeta();
+  const failXp = upgradeHeroMeta(meta, 'knight');
+  assert.equal(failXp.ok, false);
+  assert.equal(failXp.reason, 'xp');
+
+  meta = awardHeroMetaXp(meta, 'knight', 500);
+  const okUp = upgradeHeroMeta(meta, 'knight');
+  assert.equal(okUp.ok, true);
+  assert.equal(okUp.meta.heroProgress.knight.level, 2);
+  assert.ok(okUp.meta.gold < meta.gold);
 });
 
 test('card draw unlocks higher rarities, auto-equips upgrades, and refunds duplicates', () => {
@@ -94,10 +113,13 @@ test('card draw unlocks higher rarities, auto-equips upgrades, and refunds dupli
   assert.equal(triple.meta.gems <= 1000 - TRIPLE_DRAW_COST + 300, true);
 });
 
-test('stage victory rewards gems proportional to stage and stars', () => {
+test('stage victory rewards gold and gems proportional to stage, stars, and kills', () => {
   const first3 = computeStageGemReward(1, 3, true);
   const repeat1 = computeStageGemReward(1, 1, false);
   assert.ok(first3 > repeat1);
+  const goldFirst = computeStageGoldReward(1, 3, true, 30);
+  const goldRepeat = computeStageGoldReward(1, 1, false, 10);
+  assert.ok(goldFirst > goldRepeat);
 });
 
 test('toggleSquadTower strictly enforces min 1 and max 3 equipped towers', () => {

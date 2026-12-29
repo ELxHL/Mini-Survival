@@ -8,9 +8,15 @@ import {
   loadStageStars,
 } from './game/campaignWaves';
 import { getHeroThumb128, getTowerCompositeThumb64 } from './game/canvasSpriteCache';
-import { HERO_DEFS } from './game/heroSystem';
+import {
+  ALL_HERO_IDS,
+  HERO_DEFS,
+  MAX_META_HERO_LEVEL,
+  getHeroMetaGoldCost,
+  getHeroMetaXpRequired,
+} from './game/heroSystem';
 import { loadEndlessBestWave } from './game/rogueliteSystem';
-import { TOTAL_STAGES } from './game/chapterMapData';
+import { TOTAL_STAGES, getStageDifficulty } from './game/chapterMapData';
 import { prebakeModularStage } from './game/modularMapBaker';
 import {
   getMetaUpgradeCost,
@@ -38,19 +44,23 @@ import {
   TOWER_RARITIES,
   type TowerTypeId,
 } from './game/towerData';
-import { playHudClickSound } from './hud/soundFx';
+import { playHudClickSound, syncBackgroundMusic, unlockAudio } from './hud/soundFx';
 import { LobbyModal, type LobbyModalKind } from './components/LobbyModals';
 import {
   PixelArrowUp,
   PixelCard,
   PixelChevronLeft,
   PixelChevronRight,
+  PixelCoin,
   PixelGear,
   PixelGem,
   PixelGroup,
   PixelPlay,
   PixelScroll,
   PixelStar,
+  PixelSword,
+  PixelVolumeOff,
+  PixelVolumeOn,
 } from './components/PixelIcons';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
 
@@ -111,9 +121,26 @@ export default function App() {
     saveQuestState(res.state);
     handleUpdateMeta({
       ...meta,
+      gold: meta.gold + res.rewardGold,
       gems: meta.gems + res.rewardGems,
     });
   };
+
+  useEffect(() => {
+    const onFirstGesture = () => unlockAudio();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (view === 'lobby') {
+      syncBackgroundMusic(meta.settings.musicEnabled, 'lobby');
+    }
+  }, [view, meta.settings.musicEnabled]);
 
   useEffect(() => {
     document.body.dataset.state = view === 'stage-preview' ? 'playing' : 'title';
@@ -125,7 +152,7 @@ export default function App() {
     if (layout.modular) {
       prebakeModularStage(layout.modular, `stage-${selectedStage}`);
     }
-    const id = window.setInterval(() => setFrameTick((t) => (t + 1) % 15), 140);
+    const id = window.setInterval(() => setFrameTick((t) => (t + 1) % 30), 140);
     return () => window.clearInterval(id);
   }, [view, selectedStage]);
 
@@ -148,7 +175,13 @@ export default function App() {
 
   const hasAffordableUpgrade = UPGRADE_BRANCHES.some((b) => {
     const cost = getMetaUpgradeCost(b, meta.upgradeLevels[b] ?? 0);
-    return cost !== null && meta.gems >= cost;
+    return cost !== null && meta.gold >= cost;
+  });
+
+  const hasAffordableHeroUpgrade = ALL_HERO_IDS.some((hid) => {
+    const p = meta.heroProgress[hid] ?? { level: 1, xp: 0 };
+    if (p.level >= MAX_META_HERO_LEVEL) return false;
+    return p.xp >= getHeroMetaXpRequired(p.level) && meta.gold >= getHeroMetaGoldCost(p.level);
   });
 
   const claimableQuestsCount = countClaimableQuests(questState);
@@ -195,25 +228,25 @@ export default function App() {
           setView('stage-preview');
         } else if (digit === 3) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setActiveLobbyModal('squad');
+          setActiveLobbyModal('hero');
         } else if (digit === 4) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setActiveLobbyModal('upgrade');
+          setActiveLobbyModal('squad');
         } else if (digit === 5) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setActiveLobbyModal('summon');
+          setActiveLobbyModal('upgrade');
         } else if (digit === 6) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setActiveLobbyModal('quests');
+          setActiveLobbyModal('summon');
         } else if (digit === 7) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setActiveLobbyModal('settings');
-        } else if (digit === 8 && maxU > 1) {
+          setActiveLobbyModal('quests');
+        } else if (digit === 8) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setSelectedStage((s) => Math.max(1, s - 1));
+          setActiveLobbyModal('settings');
         } else if (digit === 9 && maxU > 1) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
-          setSelectedStage((s) => Math.min(maxU, s + 1));
+          setSelectedStage((s) => (s >= maxU ? 1 : s + 1));
         } else if (digit === 0) {
           playHudClickSound(meta.settings.soundEnabled, 'soft');
           handleUpdateMeta(updatePlayerSettings(meta, { tvMode: !meta.settings.tvMode }));
@@ -260,8 +293,23 @@ export default function App() {
 
   const activeLobbyStage = Math.max(1, Math.min(highestUnlocked, selectedStage));
   const chapter = getStoryChapter(activeLobbyStage);
+  const stageDiff = getStageDifficulty(activeLobbyStage);
+  const stagePadCount = getResolvedMapLayout(activeLobbyStage).towerSlots.length;
+  const diffColor =
+    stageDiff === 'Trùm'
+      ? '#ff6b6b'
+      : stageDiff === 'Khó' || stageDiff === 'Tinh anh'
+        ? '#ff9d47'
+        : stageDiff === 'Vừa'
+          ? '#ffdf6b'
+          : '#7de889';
+  const equippedHeroProg = meta.heroProgress[meta.equippedHeroId] ?? { level: 1, xp: 0 };
+  const equippedHeroXpReq = getHeroMetaXpRequired(equippedHeroProg.level);
+  const equippedHeroXpPct =
+    equippedHeroProg.level >= MAX_META_HERO_LEVEL
+      ? 100
+      : Math.min(100, Math.round((equippedHeroProg.xp / Math.max(1, equippedHeroXpReq)) * 100));
   const squadCount = meta.equippedSquad.length;
-
   const showKeyBadges = meta.settings.tvMode;
 
   return (
@@ -292,19 +340,44 @@ export default function App() {
         }}
       />
 
-      {/* Minimalist Top Bar (zero overlap, clean breathing room) */}
-      <header className="relative z-20 flex h-[40px] shrink-0 items-center justify-between gap-2 px-3 sm:h-[48px] sm:px-5">
+      {/* Polished Top Resource Bar: Gold, Gems, Stars, Music, TV & Stage Selector */}
+      <header className="relative z-20 flex h-[42px] shrink-0 items-center justify-between gap-2 border-b-2 border-[#251b18] bg-[#1f1613]/85 px-2.5 sm:h-[50px] sm:px-5">
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="pixel-panel-dark flex h-[28px] items-center gap-1.5 px-2 text-xs text-[#9ce4ff] sm:h-[32px] sm:px-2.5 sm:text-sm">
-            <PixelGem className="h-4 w-4 shrink-0" />
-            <span className="tabular-nums">{meta.gems}</span>
-          </div>
           <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs text-[#ffdf6b] sm:h-[32px] sm:px-2.5 sm:text-sm">
+            <PixelCoin className="h-4 w-4 shrink-0" />
+            <span className="tabular-nums" data-lobby-gold={meta.gold}>{meta.gold}</span>
+          </div>
+          <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs text-[#9ce4ff] sm:h-[32px] sm:px-2.5 sm:text-sm">
+            <PixelGem className="h-4 w-4 shrink-0" />
+            <span className="tabular-nums" data-lobby-gems={meta.gems}>{meta.gems}</span>
+          </div>
+          <div className="pixel-panel-dark hidden h-[28px] items-center gap-1 px-2 text-xs text-[#fff3b0] sm:flex sm:h-[32px] sm:px-2.5 sm:text-sm">
             <PixelStar className="h-4 w-4 shrink-0" />
             <span className="tabular-nums">
               {totalStars}/{TOTAL_STAGES * 3}
             </span>
           </div>
+          <button
+            type="button"
+            aria-label={meta.settings.musicEnabled ? 'Tắt nhạc nền' : 'Bật nhạc nền'}
+            aria-pressed={meta.settings.musicEnabled}
+            onClick={() => {
+              unlockAudio();
+              playHudClickSound(meta.settings.soundEnabled, 'soft');
+              handleUpdateMeta(
+                updatePlayerSettings(meta, { musicEnabled: !meta.settings.musicEnabled }),
+              );
+            }}
+            className={`${
+              meta.settings.musicEnabled ? 'pixel-btn-green' : 'pixel-btn-dark'
+            } flex h-[28px] w-[28px] cursor-pointer items-center justify-center sm:h-[32px] sm:w-[32px]`}
+          >
+            {meta.settings.musicEnabled ? (
+              <PixelVolumeOn className="h-3.5 w-3.5" color="#fff9e8" />
+            ) : (
+              <PixelVolumeOff className="h-3.5 w-3.5" color="#ff9e9e" />
+            )}
+          </button>
           <button
             type="button"
             data-tv-mode-toggle="true"
@@ -321,7 +394,7 @@ export default function App() {
           </button>
         </div>
 
-        <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-1.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:gap-1.5 sm:px-2 sm:text-sm">
+        <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-1.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:gap-1.5 sm:px-2.5 sm:text-sm">
           {highestUnlocked > 1 ? (
             <button
               type="button"
@@ -337,7 +410,13 @@ export default function App() {
             </button>
           ) : null}
           <span className="whitespace-nowrap px-1">
-            Màn {activeLobbyStage}/{TOTAL_STAGES} · {chapter.name}
+            Màn {activeLobbyStage}/{TOTAL_STAGES}
+          </span>
+          <span
+            className="hidden border border-[#251b18] px-1.5 py-[1px] text-[10px] sm:inline-block"
+            style={{ backgroundColor: '#2a201c', color: diffColor }}
+          >
+            {stageDiff}
           </span>
           {highestUnlocked > 1 ? (
             <button
@@ -356,20 +435,26 @@ export default function App() {
         </div>
       </header>
 
-      {/* Clean Centered Lobby Stage (switches gracefully to horizontal 2-col on short mobile landscape) */}
+      {/* Clean Centered Professional Lobby Stage */}
       <div className="relative z-20 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-2 sm:px-6">
-        <section className="flex w-full max-w-[540px] flex-col items-center gap-3 sm:gap-4 [@media(max-height:480px)]:max-w-[740px] [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
-          {/* Brand Crest + Equipped Squad Live 64×64 Showcase */}
+        <section className="flex w-full max-w-[600px] flex-col items-center gap-3 sm:gap-4 [@media(max-height:480px)]:max-w-[760px] [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
+          {/* Brand Crest + Equipped Squad Live Pedestal */}
           <div className="flex w-full flex-col items-center gap-2.5 sm:gap-3 [@media(max-height:480px)]:flex-1">
-            <div className="pixel-panel relative w-full px-4 py-2 text-center sm:px-6 sm:py-3">
+            <div className="pixel-panel relative w-full px-4 py-2.5 text-center sm:px-6 sm:py-3.5">
               <div className="flex items-center justify-center gap-2">
                 <h1 className="pixel-text-shadow-light text-2xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:480px)]:text-2xl">
                   THỦ THÀNH PIXEL
                 </h1>
               </div>
-              <div className="mt-1 flex items-center justify-center gap-2">
-                <span className="hidden text-xs text-[#695348] sm:inline [@media(max-height:480px)]:hidden">
-                  {chapter.name} · Vượt ải mở màn mới
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                <span className="text-[11px] text-[#59463f] sm:text-xs">
+                  {chapter.name}
+                </span>
+                <span
+                  className="pixel-panel-dark inline-flex items-center px-1.5 py-[1px] text-[10px] leading-tight"
+                  style={{ color: diffColor }}
+                >
+                  {stageDiff} · {stagePadCount} ô tháp
                 </span>
                 <span
                   data-version-badge="beta 0.1"
@@ -380,9 +465,9 @@ export default function App() {
               </div>
             </div>
 
-            {/* Live Equipped Squad Pedestal (1..3 crisp 64×64 towers) */}
-            <div className="pixel-panel-dark flex w-full flex-col gap-1.5 px-2.5 py-2 sm:px-4 sm:py-3 [@media(max-height:480px)]:py-2">
-              <div className="flex items-end justify-around gap-1.5 sm:gap-2">
+            {/* Live Equipped Squad & Hero Showcase Pedestal */}
+            <div className="pixel-panel-dark flex w-full flex-col gap-1.5 px-3 py-2.5 sm:px-4 sm:py-3 [@media(max-height:480px)]:py-2">
+              <div className="flex items-end justify-around gap-1.5 sm:gap-2.5">
                 {meta.equippedSquad.map((tid) => {
                   const def = TOWER_DEFS[tid];
                   const eqRarity = meta.equippedRarity[tid] ?? 'uncommon';
@@ -414,36 +499,48 @@ export default function App() {
                     </div>
                   );
                 })}
-                <div className="flex min-w-0 flex-col items-center gap-0.5 border-l-2 border-[#59463f] pl-2 sm:pl-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('hero');
+                  }}
+                  className="flex min-w-0 cursor-pointer flex-col items-center gap-0.5 border-l-2 border-[#59463f] pl-2.5 transition-transform hover:-translate-y-0.5 sm:pl-3.5"
+                >
+                  <span className="border border-[#251b18] bg-[#3a2d27] px-1.5 py-[1px] text-[9px] text-[#ffdf6b] tabular-nums">
+                    Lv.{equippedHeroProg.level}
+                  </span>
                   {heroThumbUrl ? (
                     <img
                       src={heroThumbUrl}
                       alt={HERO_DEFS[meta.equippedHeroId].name}
                       draggable={false}
-                      className="pixelated h-16 w-16 sm:h-[86px] sm:w-[86px] [@media(max-height:480px)]:h-14 [@media(max-height:480px)]:w-14"
+                      className="pixelated h-16 w-16 sm:h-[82px] sm:w-[82px] [@media(max-height:480px)]:h-13 [@media(max-height:480px)]:w-13"
                       style={{ imageRendering: 'pixelated' }}
                     />
                   ) : null}
-                  <span
-                    className="h-[3px] w-7 sm:w-9"
-                    style={{ backgroundColor: HERO_DEFS[meta.equippedHeroId].accentColor }}
-                    aria-hidden="true"
-                  />
+                  <div className="h-[5px] w-14 border border-[#251b18] bg-[#4a3a31]">
+                    <div
+                      className="h-full bg-[#5ad2ff]"
+                      style={{ width: `${equippedHeroXpPct}%` }}
+                    />
+                  </div>
                   <span className="truncate text-[10px] text-[#ffdf6b] sm:text-xs">
                     {HERO_DEFS[meta.equippedHeroId].shortName}
                   </span>
-                </div>
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Action Hub: Hero CTA (`Bắt đầu`) + `Vô tận` + 5 Clean Secondary Controls */}
-          <div className="flex w-full flex-col gap-2 sm:gap-2.5 [@media(max-height:480px)]:w-[270px] [@media(max-height:480px)]:shrink-0">
+          {/* Action Hub: Hero CTA (`Bắt đầu`) + `Vô tận` + 6 Clean Professional Buttons */}
+          <div className="flex w-full flex-col gap-2 sm:gap-2.5 [@media(max-height:480px)]:w-[290px] [@media(max-height:480px)]:shrink-0">
             <div className="grid w-full grid-cols-[1.55fr_1fr] gap-2">
               <button
                 type="button"
                 data-start="true"
                 onClick={() => {
+                  unlockAudio();
                   playHudClickSound(meta.settings.soundEnabled, 'shield');
                   setIsEndless(false);
                   setSelectedStage(activeLobbyStage);
@@ -464,6 +561,7 @@ export default function App() {
                 type="button"
                 data-start-endless="true"
                 onClick={() => {
+                  unlockAudio();
                   playHudClickSound(meta.settings.soundEnabled, 'shield');
                   setIsEndless(true);
                   setSelectedStage(Math.max(1, activeLobbyStage));
@@ -474,12 +572,32 @@ export default function App() {
                 {showKeyBadges ? <span className="tv-key absolute top-1 left-1">2</span> : null}
                 <span className="whitespace-nowrap text-xs sm:text-sm">Vô tận</span>
                 <span className="whitespace-nowrap text-[9px] text-[#ffdf6b] sm:text-[10px]">
-                  {endlessBestWave > 0 ? `Kỷ lục: Đ${endlessBestWave}` : 'Quái 1–50'}
+                  {endlessBestWave > 0 ? `Kỷ lục: Đ${endlessBestWave}` : 'Bùa lợi'}
                 </span>
               </button>
             </div>
 
-            <div className="grid w-full grid-cols-5 gap-1.5 sm:gap-2 [@media(max-height:480px)]:grid-cols-3">
+            <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2 [@media(max-height:480px)]:grid-cols-3">
+              <button
+                type="button"
+                data-lobby-btn="hero"
+                onClick={() => {
+                  playHudClickSound(meta.settings.soundEnabled, 'soft');
+                  setActiveLobbyModal('hero');
+                }}
+                className="pixel-btn-gold relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+              >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">3</span> : null}
+                <PixelSword className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
+                <span className="whitespace-nowrap">Hero</span>
+                {hasAffordableHeroUpgrade ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 h-2.5 w-2.5 border border-[#251b18] bg-[#4ade80]"
+                  />
+                ) : null}
+              </button>
+
               <button
                 type="button"
                 data-lobby-btn="squad"
@@ -487,9 +605,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('squad');
                 }}
-                className="pixel-btn-gold relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">3</span> : null}
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">4</span> : null}
                 <PixelGroup className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#3b6ea5" />
                 <span className="whitespace-nowrap">Lập nhóm</span>
               </button>
@@ -503,7 +621,7 @@ export default function App() {
                 }}
                 className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">4</span> : null}
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">5</span> : null}
                 <PixelArrowUp className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#376b36" />
                 <span className="whitespace-nowrap">Nâng cấp</span>
                 {hasAffordableUpgrade ? (
@@ -523,7 +641,7 @@ export default function App() {
                 }}
                 className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">5</span> : null}
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">6</span> : null}
                 <PixelCard className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#9942bd" />
                 <span className="whitespace-nowrap">Rút thẻ</span>
               </button>
@@ -537,7 +655,7 @@ export default function App() {
                 }}
                 className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">6</span> : null}
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">7</span> : null}
                 <PixelScroll className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
                 <span className="whitespace-nowrap">Nhiệm vụ</span>
                 {claimableQuestsCount > 0 ? (
@@ -557,14 +675,14 @@ export default function App() {
                 }}
                 className="pixel-btn-dark relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">7</span> : null}
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">8</span> : null}
                 <PixelGear className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#fff9e8" />
                 <span className="whitespace-nowrap">Cài đặt</span>
               </button>
             </div>
             {showKeyBadges ? (
               <div className="pixel-panel-dark px-2.5 py-1 text-center text-[10px] text-[#ffdf6b] sm:text-[11px]">
-                Phím số TV: [1–7] Chọn mục · [8/9] Đổi màn · [0] Ẩn/Hiện số
+                Phím số TV: [1–8] Chọn mục · [9] Đổi màn · [0] Ẩn/Hiện số
               </div>
             ) : null}
           </div>

@@ -10,10 +10,14 @@ import {
   HERO_SPRITE_SPECS,
   HERO_SPRITE_W,
   MAX_HERO_LEVEL,
+  MAX_META_HERO_LEVEL,
   awardHeroXp,
   createInitialHeroState,
   getHeroEffectiveDamage,
   getHeroLevelMult,
+  getHeroMetaGoldCost,
+  getHeroMetaStatMult,
+  getHeroMetaXpRequired,
   isHeroId,
   resolveHeroAnimFrame,
   stepHeroMovement,
@@ -22,9 +26,9 @@ import {
 
 const HERO_STATES: HeroAnimState[] = ['idle', 'walk', 'attack', 'die'];
 
-test('all 3 heroes have crisp 32x36 sprites with 50 frames (15 idle / 15 walk / 15 attack / 5 die)', () => {
+test('all 3 heroes have crisp 32x36 sprites with 60 frames (10 idle / 15 walk / 30 attack / 5 die)', () => {
   assert.deepEqual(ALL_HERO_IDS, ['knight', 'ranger', 'frost_mage']);
-  assert.deepEqual(HERO_FRAME_COUNTS, { idle: 15, walk: 15, attack: 15, die: 5 });
+  assert.deepEqual(HERO_FRAME_COUNTS, { idle: 10, walk: 15, attack: 30, die: 5 });
 
   for (const id of ALL_HERO_IDS) {
     const def = HERO_DEFS[id];
@@ -55,15 +59,15 @@ test('all 3 heroes have crisp 32x36 sprites with 50 frames (15 idle / 15 walk / 
         }
       }
     }
-    assert.equal(total, 50, `${id} must total 50 animation frames`);
+    assert.equal(total, 60, `${id} must total 60 animation frames`);
   }
 });
 
 test('resolveHeroAnimFrame loops idle/walk/attack and clamps die at frame 4', () => {
   assert.equal(resolveHeroAnimFrame('idle', 0, 10), 0);
-  assert.equal(resolveHeroAnimFrame('idle', 1.5, 10), 0);
+  assert.equal(resolveHeroAnimFrame('idle', 1.0, 10), 0);
   assert.equal(resolveHeroAnimFrame('walk', 0.7, 10), 7);
-  assert.equal(resolveHeroAnimFrame('attack', 1.4, 10), 14);
+  assert.equal(resolveHeroAnimFrame('attack', 2.9, 10), 29);
   assert.equal(resolveHeroAnimFrame('die', 0, 8), 0);
   assert.equal(resolveHeroAnimFrame('die', 0.3, 8), 2);
   assert.equal(resolveHeroAnimFrame('die', 5, 8), 4);
@@ -124,4 +128,14 @@ test('awardHeroXp levels hero up, restores full HP, and caps at MAX_HERO_LEVEL',
   assert.equal(hero.xp, 0);
   assert.equal(awardHeroXp(hero, 100), false);
 });
+
+test('meta hero Lv.1-30 scaling curves grow cleanly', () => {
+  assert.equal(MAX_META_HERO_LEVEL, 30);
+  assert.equal(getHeroMetaStatMult(1), 1);
+  assert.ok(getHeroMetaStatMult(30) > getHeroMetaStatMult(15));
+  assert.ok(getHeroMetaStatMult(15) > getHeroMetaStatMult(1));
+  assert.ok(getHeroMetaXpRequired(30) > getHeroMetaXpRequired(1));
+  assert.ok(getHeroMetaGoldCost(30) > getHeroMetaGoldCost(1));
+});
+
 

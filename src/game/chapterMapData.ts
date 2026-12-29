@@ -403,12 +403,57 @@ function buildTowerSlots(stage: number, pathPoints: readonly Point2D[]): Point2D
   return chosen;
 }
 
+export function getStageDifficulty(stage: number): StageDifficulty {
+  const clamped = Math.max(1, Math.min(TOTAL_STAGES, Math.round(stage)));
+  if (clamped % 10 === 0) return 'Trùm';
+  if (clamped % 5 === 0) return 'Khó';
+  // Breathing-room easy stages, mixed steady climb, and crisp hard spike stages
+  if (
+    clamped <= 3 ||
+    clamped === 6 ||
+    clamped === 11 ||
+    clamped === 16 ||
+    clamped === 21 ||
+    clamped === 26 ||
+    clamped === 31 ||
+    clamped === 36 ||
+    clamped === 41
+  ) {
+    return 'Dễ';
+  }
+  if (
+    clamped === 8 ||
+    clamped === 13 ||
+    clamped === 18 ||
+    clamped === 23 ||
+    clamped === 28 ||
+    clamped === 33 ||
+    clamped === 38 ||
+    clamped === 43 ||
+    clamped === 47 ||
+    clamped === 48 ||
+    clamped === 49
+  ) {
+    return 'Khó';
+  }
+  if (clamped >= 42) return 'Tinh anh';
+  return 'Vừa';
+}
+
+export function getStageTargetSlotCount(stage: number): number {
+  const clamped = Math.max(1, Math.min(TOTAL_STAGES, Math.round(stage)));
+  const diff = getStageDifficulty(clamped);
+  const hash = (clamped * 2654435761) >>> 0;
+  if (diff === 'Dễ') return 7 + (hash % 4); // 7..10 pads
+  if (diff === 'Vừa') return 6 + (hash % 3); // 6..8 pads
+  if (diff === 'Trùm') return 6 + (hash % 3); // 6..8 pads
+  if (diff === 'Tinh anh') return 5 + (hash % 3); // 5..7 pads
+  return 4 + (hash % 3); // Khó: 4..6 pads
+}
+
 function getDifficulty(stage: number, isBoss: boolean): StageDifficulty {
   if (isBoss) return 'Trùm';
-  if (stage <= 10) return 'Dễ';
-  if (stage <= 24) return 'Vừa';
-  if (stage <= 39) return 'Khó';
-  return 'Tinh anh';
+  return getStageDifficulty(stage);
 }
 
 /** Smooth non-overlapping wave path across 3600x1000 chapter world (safe band y=320..655) */

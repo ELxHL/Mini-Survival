@@ -12,11 +12,14 @@ import {
   saveStageStar,
   selectTowerTargets,
 } from '../game/campaignWaves';
-import { TOTAL_STAGES } from '../game/chapterMapData';
+import { TOTAL_STAGES, getStageDifficulty } from '../game/chapterMapData';
 import { prebakeModularStage } from '../game/modularMapBaker';
 import {
   applyMetaToTowerStats,
+  awardHeroMetaXp,
+  computeEndlessGoldReward,
   computeStageGemReward,
+  computeStageGoldReward,
   getEffectiveStartingGold,
   loadPlayerMeta,
   savePlayerMeta,
@@ -53,6 +56,7 @@ import {
   createInitialHeroState,
   getHeroEffectiveDamage,
   getHeroLevelMult,
+  getHeroMetaStatMult,
   stepHeroMovement,
 } from '../game/heroSystem';
 import { getHeroThumb128 } from '../game/canvasSpriteCache';
@@ -87,7 +91,12 @@ import {
   type TowerBranchId,
   type TowerTypeId,
 } from '../game/towerData';
-import { playHudClickSound } from '../hud/soundFx';
+import {
+  playBattleSfx,
+  playHudClickSound,
+  syncBackgroundMusic,
+  unlockAudio,
+} from '../hud/soundFx';
 import {
   BattlefieldCanvas,
   type BattleSimState,
@@ -198,6 +207,10 @@ export function StagePreviewScreen({
   const [outcome, setOutcome] = useState<MatchOutcome>('playing');
   const [earnedStars, setEarnedStars] = useState<1 | 2 | 3>(3);
   const [earnedGems, setEarnedGems] = useState<number>(0);
+  const [earnedGold, setEarnedGold] = useState<number>(0);
+  const [earnedHeroXp, setEarnedHeroXp] = useState<number>(0);
+  const [autoWaveCountdown, setAutoWaveCountdown] = useState<number | null>(null);
+  const [heroMoveMode, setHeroMoveMode] = useState<boolean>(false);
   const [waveBanner, setWaveBanner] = useState<string | null>(null);
   const [spellCooldowns, setSpellCooldowns] = useState<Record<SpellId, number>>({
     arrowRain: 0,
@@ -227,6 +240,11 @@ export function StagePreviewScreen({
   const chestSpawnTimerRef = useRef<number>(20);
   const lastStreakDisplayRef = useRef<number>(0);
   const lastHeroCdDisplayRef = useRef<string>('0:0:1');
+  const heroMetaXpRef = useRef<number>(0);
+  const waveElapsedRef = useRef<number>(0);
+  const waveClearTimerRef = useRef<number>(0);
+  const lastAutoWaveDispRef = useRef<number | null>(null);
+  const callNextWaveFnRef = useRef<() => void>(() => {});
   const draftShownWaveRef = useRef<number>(0);
   const activePerksRef = useRef<PerkId[]>(activePerks);
   activePerksRef.current = activePerks;
@@ -320,6 +338,10 @@ export function StagePreviewScreen({
       setKills(0);
       killsRef.current = 0;
       setEarnedGems(0);
+      setEarnedGold(0);
+      setEarnedHeroXp(0);
+      setAutoWaveCountdown(null);
+      setHeroMoveMode(false);
       setOutcome('playing');
       outcomeRef.current = 'playing';
       setIsPaused(false);
@@ -347,8 +369,10 @@ export function StagePreviewScreen({
       s.shakeTimer = 0;
       s.lightningArcs = [];
       s.chests = [];
+      const heroMetaLv = m.heroProgress[m.equippedHeroId]?.level ?? 1;
+      const heroMetaMult = getHeroMetaStatMult(heroMetaLv);
       const heroSpawn = samplePolylineAt(metricsRef.current, 0.78);
-      s.hero = createInitialHeroState(m.equippedHeroId, heroSpawn.x, heroSpawn.y, 1);
+      s.hero = createInitialHeroState(m.equippedHeroId, heroSpawn.x, heroSpawn.y, heroMetaMult);
       setActivePerks([]);
       activePerksRef.current = [];
       setPerkChoices(null);
@@ -361,6 +385,10 @@ export function StagePreviewScreen({
       chestSpawnTimerRef.current = 20;
       lastStreakDisplayRef.current = 0;
       lastHeroCdDisplayRef.current = '0:0:1';
+      heroMetaXpRef.current = 0;
+      waveElapsedRef.current = 0;
+      waveClearTimerRef.current = 0;
+      lastAutoWaveDispRef.current = null;
       setStreakCount(0);
       setMaxStreak(0);
       setFuryDisplay(0);
@@ -380,6 +408,12 @@ export function StagePreviewScreen({
       }
     }
   }, [stage, isEndless, wavePlan, resetStageState]);
+
+  useEffect(() => {
+    if (outcome === 'playing') {
+      syncBackgroundMusic(meta.settings.musicEnabled, 'battle');
+    }
+  }, [outcome, meta.settings.musicEnabled]);
 
   const handleCallNextWave = useCallback(() => {
     const plan = wavePlanRef.current;
@@ -404,7 +438,12 @@ export function StagePreviewScreen({
     const wasActive = s.enemies.length > 0 || s.spawnQueue.length > 0;
     const bonus = curr > 0 && wasActive ? getEarlyCallBonus(nextWaveNum) : 0;
 
-    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+    unlockAudio();
+    playBattleSfx(metaRef.current.settings.soundEnabled, 'wave_horn');
+    waveElapsedRef.current = 0;
+    waveClearTimerRef.current = 0;
+    lastAutoWaveDispRef.current = null;
+    setAutoWaveCountdown(null);
     if (bonus > 0) {
       setGold((g) => g + bonus);
       s.pops.push({
@@ -442,6 +481,7 @@ export function StagePreviewScreen({
     );
     s.bannerTimer = 3.0;
   }, [spawn.x, spawn.y]);
+  callNextWaveFnRef.current = handleCallNextWave;
 
   // Ultra-lightweight decoupled simulation loop (NO React re-render per frame!)
   useEffect(() => {
@@ -602,6 +642,8 @@ export function StagePreviewScreen({
               }
               goldEarned += en.rewardGold;
               killsGained += 1;
+              heroMetaXpRef.current += en.isBoss ? 40 : 6;
+              playBattleSfx(metaRef.current.settings.soundEnabled, 'enemy_kill');
               streakCountRef.current += 1;
               if (streakCountRef.current > maxStreakRef.current) {
                 maxStreakRef.current = streakCountRef.current;
@@ -610,13 +652,16 @@ export function StagePreviewScreen({
               streakTimerRef.current = 3.8;
               // Award Hero XP on kill + Level-Up burst!
               if (hero) {
+                const hMetaLv = metaRef.current.heroProgress[hero.heroId]?.level ?? 1;
+                const hTotalMight = perkMods.heroMightMult * getHeroMetaStatMult(hMetaLv);
                 const leveled = awardHeroXp(
                   hero,
                   en.isBoss ? 35 : 8,
-                  perkMods.heroMightMult,
+                  hTotalMight,
                 );
                 if (leveled) {
                   setHeroLevelDisplay(hero.level);
+                  playBattleSfx(metaRef.current.settings.soundEnabled, 'hero_levelup');
                   s.blasts.push({
                     id: s.nextId++,
                     kind: 'heroSkill',
@@ -726,6 +771,7 @@ export function StagePreviewScreen({
               if (en.attackAge >= 0.52) {
                 hpLost += en.hpDamage;
                 s.flagHitFlash = 1;
+                playBattleSfx(metaRef.current.settings.soundEnabled, 'leak');
                 const bp = samplePolylineAt(metrics, 0.99);
                 s.pops.push({
                   id: s.nextId++,
@@ -776,6 +822,8 @@ export function StagePreviewScreen({
 
           // 2b. Simulate Playable Hero (move, auto-attack, signature skill, revive)
           if (hero && heroDef) {
+            const hMetaLv = metaRef.current.heroProgress[hero.heroId]?.level ?? 1;
+            const totalHeroMight = perkMods.heroMightMult * getHeroMetaStatMult(hMetaLv);
             hero.hitFlash = Math.max(0, hero.hitFlash - dt * 4);
             hero.moveOrderRingTimer = Math.max(0, hero.moveOrderRingTimer - dt);
             hero.attackAnimTimer = Math.max(0, hero.attackAnimTimer - dt);
@@ -788,7 +836,7 @@ export function StagePreviewScreen({
                 hero.isDead = false;
                 hero.dieAnimAge = 0;
                 hero.animState = 'idle';
-                hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult * getHeroLevelMult(hero.level));
+                hero.maxHp = Math.round(heroDef.maxHp * totalHeroMight * getHeroLevelMult(hero.level));
                 hero.hp = hero.maxHp;
                 s.pops.push({
                   id: s.nextId++,
@@ -801,7 +849,7 @@ export function StagePreviewScreen({
                 });
               }
             } else {
-              hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult * getHeroLevelMult(hero.level));
+              hero.maxHp = Math.round(heroDef.maxHp * totalHeroMight * getHeroLevelMult(hero.level));
               hero.hp = Math.min(hero.maxHp, hero.hp + 3.5 * dt);
               const moving = stepHeroMovement(hero, dt, TRIO_ARENA_W, TRIO_ARENA_H);
               hero.attackCooldown = Math.max(0, hero.attackCooldown - dt);
@@ -824,9 +872,10 @@ export function StagePreviewScreen({
                 hero.facing = nearestPos.x >= hero.x ? 1 : -1;
                 if (hero.skillCooldown <= 0) {
                   hero.skillCooldown = heroDef.skillCooldown * perkMods.spellCooldownMult;
-                  hero.attackAnimTimer = 0.36;
+                  hero.attackAnimTimer = 0.56;
                   hero.skillPulseTimer = 0.55;
-                  const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult, hero.level) * 1.9);
+                  playBattleSfx(metaRef.current.settings.soundEnabled, 'hero_skill');
+                  const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, totalHeroMight, hero.level) * 1.9);
                   s.blasts.push({
                     id: s.nextId++,
                     kind: 'heroSkill',
@@ -861,8 +910,9 @@ export function StagePreviewScreen({
                   });
                 } else if (hero.attackCooldown <= 0) {
                   hero.attackCooldown = heroDef.attackInterval;
-                  hero.attackAnimTimer = 0.24;
-                  const hDmg = getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult, hero.level);
+                  hero.attackAnimTimer = 0.42;
+                  playBattleSfx(metaRef.current.settings.soundEnabled, 'hero_slash');
+                  const hDmg = getHeroEffectiveDamage(hero.heroId, totalHeroMight, hero.level);
                   applyDamage(nearest, hDmg);
                   if (heroDef.slowFactor > 0) {
                     nearest.slowFactor = Math.max(nearest.slowFactor, heroDef.slowFactor * 0.75);
@@ -942,6 +992,11 @@ export function StagePreviewScreen({
                 const cDef = TREASURE_CHEST_DEFS[ch.kind];
                 if (ch.kind === 'gold') {
                   goldEarned += ch.rewardAmount;
+                  const bonusLobbyGold = Math.round(ch.rewardAmount * 0.5);
+                  applyMetaRef.current({
+                    ...metaRef.current,
+                    gold: metaRef.current.gold + bonusLobbyGold,
+                  });
                 } else if (ch.kind === 'gems') {
                   applyMetaRef.current({
                     ...metaRef.current,
@@ -973,7 +1028,7 @@ export function StagePreviewScreen({
                     ch.kind === 'gold'
                       ? `+${ch.rewardAmount} VÀNG`
                       : ch.kind === 'gems'
-                        ? `+${ch.rewardAmount} NGỌC`
+                        ? `+${ch.rewardAmount} KC`
                         : ch.kind === 'fury'
                           ? 'CUỒNG NỘ +30%!'
                           : `+${ch.rewardAmount} MÁU CỜ`,
@@ -981,7 +1036,7 @@ export function StagePreviewScreen({
                   age: 0,
                   duration: 1.0,
                 });
-                playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+                playBattleSfx(metaRef.current.settings.soundEnabled, 'chest');
                 continue;
               }
               keptChests.push(ch);
@@ -1021,19 +1076,25 @@ export function StagePreviewScreen({
             hpRef.current = nextHp;
             setHp(nextHp);
             if (nextHp <= 0) {
+              playBattleSfx(metaRef.current.settings.soundEnabled, 'defeat');
+              const xpGain = Math.max(15, heroMetaXpRef.current);
+              setEarnedHeroXp(xpGain);
+              let nextMeta = awardHeroMetaXp(metaRef.current, metaRef.current.equippedHeroId, xpGain);
               if (isEndlessRef.current) {
                 const cleared = Math.max(0, currentWaveRef.current - 1);
                 const best = saveEndlessBestWave(cleared);
                 setEndlessBest(best);
                 const gemReward = computeEndlessGemReward(cleared);
+                const goldReward = computeEndlessGoldReward(cleared, killsRef.current);
                 setEarnedGems(gemReward);
-                if (gemReward > 0) {
-                  applyMetaRef.current({
-                    ...metaRef.current,
-                    gems: metaRef.current.gems + gemReward,
-                  });
-                }
+                setEarnedGold(goldReward);
+                nextMeta = {
+                  ...nextMeta,
+                  gems: nextMeta.gems + gemReward,
+                  gold: nextMeta.gold + goldReward,
+                };
               }
+              applyMetaRef.current(nextMeta);
               outcomeRef.current = 'defeat';
               setOutcome('defeat');
             }
@@ -1159,6 +1220,14 @@ export function StagePreviewScreen({
                 const muzzleOff = getTowerMuzzleOffset(tower.typeId, facing);
                 const originX = slot.x + muzzleOff.dx;
                 const originY = slot.y + muzzleOff.dy;
+                playBattleSfx(
+                  metaRef.current.settings.soundEnabled,
+                  tower.typeId === 'cannon'
+                    ? 'cannon_shot'
+                    : tower.typeId === 'mage'
+                      ? 'mage_shot'
+                      : 'archer_shot',
+                );
 
                 for (const t of targets) {
                   if (tower.typeId === 'archer') {
@@ -1269,6 +1338,7 @@ export function StagePreviewScreen({
 
             if (p.progress >= 1) {
               if (isBomb) {
+                playBattleSfx(metaRef.current.settings.soundEnabled, 'cannon_boom');
                 s.blasts.push({
                   id: s.nextId++,
                   kind: 'explosion',
@@ -1445,7 +1515,7 @@ export function StagePreviewScreen({
           for (const pop of s.pops) pop.age += dt;
           s.pops = s.pops.filter((pop) => pop.age < pop.duration);
 
-          // 5. Wave-call cooldown (updates React state only when integer second ticks!)
+          // 5. Wave-call cooldown & auto-advance (5s after wave cleared / 20s while wave active!)
           const waveCleared =
             currentWaveRef.current > 0 && s.spawnQueue.length === 0 && s.enemies.length === 0;
           const nextCd = advanceWaveCooldown(s.waveCooldown, dt, waveCleared);
@@ -1456,16 +1526,52 @@ export function StagePreviewScreen({
             setWaveCooldown(nextCd);
           }
 
-          // 5b. Roguelite 3-card Perk Draft when a wave is cleared!
+          const hasMoreWaves =
+            isEndlessRef.current || currentWaveRef.current < wavePlanRef.current.waves.length;
+
+          // 5b. Roguelite 3-card Perk Draft — ONLY in Endless mode!
           const shouldOfferDraft =
+            isEndlessRef.current &&
             waveCleared &&
             outcomeRef.current === 'playing' &&
             hpRef.current > 0 &&
-            currentWaveRef.current > draftShownWaveRef.current &&
-            (isEndlessRef.current || currentWaveRef.current < wavePlanRef.current.waves.length);
+            currentWaveRef.current > draftShownWaveRef.current;
           if (shouldOfferDraft) {
             draftShownWaveRef.current = currentWaveRef.current;
             setPerkChoices(rollPerkChoices(3));
+          }
+
+          // 5c. Auto-advance wave timers (when not paused / draft closed / waves remain)
+          if (currentWaveRef.current > 0 && hasMoreWaves && outcomeRef.current === 'playing') {
+            let nextDisp: number | null = null;
+            if (waveCleared) {
+              waveElapsedRef.current = 0;
+              waveClearTimerRef.current += dt;
+              const rem = Math.max(0, 5 - waveClearTimerRef.current);
+              nextDisp = Math.ceil(rem);
+              if (rem <= 0) {
+                waveClearTimerRef.current = 0;
+                s.waveCooldown = 0;
+                callNextWaveFnRef.current();
+              }
+            } else {
+              waveClearTimerRef.current = 0;
+              waveElapsedRef.current += dt;
+              const rem = Math.max(0, 20 - waveElapsedRef.current);
+              nextDisp = Math.ceil(rem);
+              if (rem <= 0) {
+                waveElapsedRef.current = 0;
+                s.waveCooldown = 0;
+                callNextWaveFnRef.current();
+              }
+            }
+            if (nextDisp !== lastAutoWaveDispRef.current) {
+              lastAutoWaveDispRef.current = nextDisp;
+              setAutoWaveCountdown(nextDisp);
+            }
+          } else if (lastAutoWaveDispRef.current !== null) {
+            lastAutoWaveDispRef.current = null;
+            setAutoWaveCountdown(null);
           }
 
           // 6. Victory check (Campaign only; Endless continues forever!)
@@ -1477,6 +1583,7 @@ export function StagePreviewScreen({
             s.spawnQueue.length === 0 &&
             s.enemies.length === 0
           ) {
+            playBattleSfx(metaRef.current.settings.soundEnabled, 'victory');
             const prevStars = loadStageStars();
             const isFirstClear = !prevStars[wavePlanRef.current.stage];
             const stars = computeVictoryStars(hpRef.current, wavePlanRef.current.maxHp);
@@ -1486,12 +1593,27 @@ export function StagePreviewScreen({
               stars,
               isFirstClear,
             );
+            const goldReward = computeStageGoldReward(
+              wavePlanRef.current.stage,
+              stars,
+              isFirstClear,
+              killsRef.current,
+            );
+            const xpGain = heroMetaXpRef.current + 60 + wavePlanRef.current.stage * 5;
             setEarnedStars(stars);
             setEarnedGems(gemReward);
-            applyMetaRef.current({
-              ...metaRef.current,
-              gems: metaRef.current.gems + gemReward,
-            });
+            setEarnedGold(goldReward);
+            setEarnedHeroXp(xpGain);
+            const withXp = awardHeroMetaXp(
+              {
+                ...metaRef.current,
+                gems: metaRef.current.gems + gemReward,
+                gold: metaRef.current.gold + goldReward,
+              },
+              metaRef.current.equippedHeroId,
+              xpGain,
+            );
+            applyMetaRef.current(withXp);
             recordQuestRef.current?.('victory', 1);
             outcomeRef.current = 'victory';
             setOutcome('victory');
@@ -1581,7 +1703,10 @@ export function StagePreviewScreen({
       const s = simRef.current;
       const metrics = metricsRef.current;
 
-      playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+      playBattleSfx(
+        metaRef.current.settings.soundEnabled,
+        spellId === 'meteor' ? 'spell_meteor' : spellId === 'freeze' ? 'spell_freeze' : 'spell_arrow',
+      );
       const cdrMult = computePerkModifiers(activePerksRef.current).spellCooldownMult;
       const effCd = Math.max(4, Math.round(def.cooldownSec * cdrMult));
       spellCdRef.current = { ...spellCdRef.current, [spellId]: effCd };
@@ -1745,7 +1870,7 @@ export function StagePreviewScreen({
       age: 0,
       duration: 0.85,
     });
-    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+    playBattleSfx(metaRef.current.settings.soundEnabled, 'hero_skill');
     setHeroSkillCdDisplay(Math.ceil(hero.skillCooldown));
   }, []);
 
@@ -1755,12 +1880,18 @@ export function StagePreviewScreen({
       const k = e.key.toLowerCase();
       if (k === 'escape') {
         setActiveSpellTargeting(null);
+        setHeroMoveMode(false);
         return;
       }
       if (k === 'q') handleSpellButton('arrowRain');
       else if (k === 'w') handleSpellButton('meteor');
       else if (k === 'e') handleSpellButton('freeze');
       else if (k === 'r') handleTriggerHeroSkill();
+      else if (k === 'f') {
+        setActiveSpellTargeting(null);
+        setSelectedSlotIdx(null);
+        setHeroMoveMode((v) => !v);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1771,7 +1902,7 @@ export function StagePreviewScreen({
     const eqRarity = meta.equippedRarity[typeId] ?? 'uncommon';
     const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, eqRarity);
     if (!res.ok) return;
-    playHudClickSound(meta.settings.soundEnabled, 'shield');
+    playBattleSfx(meta.settings.soundEnabled, 'build');
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
@@ -1782,7 +1913,7 @@ export function StagePreviewScreen({
     const prev = towers[selectedSlotIdx];
     const res = upgradeTowerOnSlot(gold, towers, selectedSlotIdx, branch);
     if (!res.ok) return;
-    playHudClickSound(meta.settings.soundEnabled, 'shield');
+    playBattleSfx(meta.settings.soundEnabled, 'upgrade');
     setGold(res.gold);
     setTowers(res.towers);
     if (prev && prev.level === 2) {
@@ -1800,7 +1931,7 @@ export function StagePreviewScreen({
     if (selectedSlotIdx === null) return;
     const res = sellTowerOnSlot(gold, towers, selectedSlotIdx);
     if (!res.ok) return;
-    playHudClickSound(meta.settings.soundEnabled, 'soft');
+    playBattleSfx(meta.settings.soundEnabled, 'sell');
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
@@ -1816,6 +1947,11 @@ export function StagePreviewScreen({
     const cDef = TREASURE_CHEST_DEFS[ch.kind];
     if (ch.kind === 'gold') {
       setGold((g) => g + ch.rewardAmount);
+      const bonusLobbyGold = Math.round(ch.rewardAmount * 0.5);
+      applyMetaRef.current({
+        ...metaRef.current,
+        gold: metaRef.current.gold + bonusLobbyGold,
+      });
     } else if (ch.kind === 'gems') {
       applyMetaRef.current({
         ...metaRef.current,
@@ -1848,7 +1984,7 @@ export function StagePreviewScreen({
         ch.kind === 'gold'
           ? `+${ch.rewardAmount} VÀNG`
           : ch.kind === 'gems'
-            ? `+${ch.rewardAmount} NGỌC`
+            ? `+${ch.rewardAmount} KC`
             : ch.kind === 'fury'
               ? 'CUỒNG NỘ +30%!'
               : `+${ch.rewardAmount} MÁU CỜ`,
@@ -1856,7 +1992,7 @@ export function StagePreviewScreen({
       age: 0,
       duration: 1.0,
     });
-    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+    playBattleSfx(metaRef.current.settings.soundEnabled, 'chest');
   }, []);
 
   const handleRestart = () => {
@@ -2053,7 +2189,7 @@ export function StagePreviewScreen({
           </span>
           <span className="hidden text-[#786157] md:inline">·</span>
           <span className="hidden whitespace-nowrap text-xs text-[#59463f] md:inline sm:text-sm">
-            {mutator.id !== 'none' ? mutator.name : wavePlan.chapterName}
+            {mutator.id !== 'none' ? mutator.name : `${getStageDifficulty(wavePlan.stage)} · ${layout.towerSlots.length} ô`}
           </span>
           {activePerks.length > 0 ? (
             <span
@@ -2156,7 +2292,7 @@ export function StagePreviewScreen({
           return (
             <div
               data-wave-preview="true"
-              className="pointer-events-none fixed top-[44px] left-2.5 z-[1040] hidden max-w-[380px] flex-col gap-1 sm:top-[50px] sm:flex"
+              className="pointer-events-none fixed top-[54px] left-3 z-[1040] hidden max-w-[380px] flex-col gap-1 sm:top-[58px] sm:flex"
             >
               {line ? (
                 <div className="pixel-panel-dark truncate px-2.5 py-1 text-[10.5px] text-[#fff3e6]">
@@ -2205,12 +2341,16 @@ export function StagePreviewScreen({
         streakCount={streakCount}
         showTvKeys={showTvKeys}
         onCollectChest={handleCollectChest}
+        heroMoveMode={heroMoveMode}
+        autoWaveCountdown={autoWaveCountdown}
         onMoveHero={(x, y) => {
           const h = simRef.current.hero;
+          setHeroMoveMode(false);
           if (!h || h.isDead || outcomeRef.current !== 'playing') return;
           h.targetX = x;
           h.targetY = y;
           h.moveOrderRingTimer = 0.55;
+          playHudClickSound(metaRef.current.settings.soundEnabled, 'soft');
         }}
         onSelectSlot={(idx) => {
           playHudClickSound(
@@ -2366,6 +2506,36 @@ export function StagePreviewScreen({
                 </button>
               );
             })}
+            {/* Explicit Hero Move Command Toggle Button (F hotkey) */}
+            <button
+              type="button"
+              data-hero-move-btn="true"
+              aria-pressed={heroMoveMode}
+              disabled={heroIsDeadDisplay}
+              onClick={() => {
+                playHudClickSound(meta.settings.soundEnabled, 'soft');
+                setActiveSpellTargeting(null);
+                setSelectedSlotIdx(null);
+                setHeroMoveMode((v) => !v);
+              }}
+              style={{
+                backgroundColor: heroMoveMode ? '#eab242' : '#2f3d4d',
+                borderColor: heroMoveMode ? '#fff4bd' : '#7ce8ff',
+              }}
+              className="relative ml-0.5 flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 sm:h-11 sm:w-14"
+            >
+              <PixelTarget className="h-4 w-4 sm:h-5 sm:w-5" color={heroMoveMode ? '#251b18' : '#7ce8ff'} />
+              <span
+                className="truncate text-[8.5px] leading-none sm:text-[9px]"
+                style={{ color: heroMoveMode ? '#251b18' : '#fff9e8' }}
+              >
+                {heroMoveMode ? 'Hủy đi' : 'Di chuyển'}
+              </span>
+              <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+                F
+              </span>
+            </button>
+
             {/* Manual Hero Ultimate Button (R hotkey) */}
             {(() => {
               const hDef = HERO_DEFS[meta.equippedHeroId];
@@ -2734,7 +2904,7 @@ export function StagePreviewScreen({
                   <PixelCrown className="h-5 w-6" color="#f5cc58" />
                 </div>
 
-                <div className="flex items-center justify-center gap-2" aria-label={`Đạt ${earnedStars} sao`}>
+                <div className="flex flex-wrap items-center justify-center gap-2" aria-label={`Đạt ${earnedStars} sao`}>
                   {[1, 2, 3].map((idx) => (
                     <PixelStar
                       key={idx}
@@ -2742,10 +2912,21 @@ export function StagePreviewScreen({
                       className="h-7 w-7 sm:h-9 sm:w-9"
                     />
                   ))}
+                  {earnedGold > 0 ? (
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#ffdf6b]">
+                      <PixelCoin className="h-3.5 w-3.5" />
+                      <span>+{earnedGold} Vàng</span>
+                    </div>
+                  ) : null}
                   {earnedGems > 0 ? (
-                    <div className="pixel-panel-dark ml-2 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-[#9ce4ff]">
-                      <PixelGem className="h-4 w-4" />
-                      <span>+{earnedGems} Ngọc</span>
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#9ce4ff]">
+                      <PixelGem className="h-3.5 w-3.5" />
+                      <span>+{earnedGems} KC</span>
+                    </div>
+                  ) : null}
+                  {earnedHeroXp > 0 ? (
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#7de889]">
+                      <span>+{earnedHeroXp} EXP Hero</span>
                     </div>
                   ) : null}
                 </div>
@@ -2764,12 +2945,25 @@ export function StagePreviewScreen({
                     ? `Bạn đã vượt ${Math.max(0, currentWave - 1)} đợt · Kỷ lục cá nhân: Đợt ${endlessBest}`
                     : `Lá cờ ${wavePlan.chapterName} đã bị chọc thủng. Hãy nâng cấp thêm tháp và thử lại!`}
                 </p>
-                {isEndless && earnedGems > 0 ? (
-                  <div className="pixel-panel-dark inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-[#9ce4ff]">
-                    <PixelGem className="h-4 w-4" />
-                    <span>+{earnedGems} Ngọc</span>
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {earnedGold > 0 ? (
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#ffdf6b]">
+                      <PixelCoin className="h-3.5 w-3.5" />
+                      <span>+{earnedGold} Vàng</span>
+                    </div>
+                  ) : null}
+                  {earnedGems > 0 ? (
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#9ce4ff]">
+                      <PixelGem className="h-3.5 w-3.5" />
+                      <span>+{earnedGems} KC</span>
+                    </div>
+                  ) : null}
+                  {earnedHeroXp > 0 ? (
+                    <div className="pixel-panel-dark inline-flex items-center gap-1 px-2 py-1 text-xs text-[#7de889]">
+                      <span>+{earnedHeroXp} EXP Hero</span>
+                    </div>
+                  ) : null}
+                </div>
               </>
             )}
 

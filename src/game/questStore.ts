@@ -12,6 +12,7 @@ export interface QuestDef {
   title: string;
   desc: string;
   target: number;
+  rewardGold: number;
   rewardGems: number;
 }
 
@@ -22,7 +23,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Thợ Săn Quái',
     desc: 'Hạ gục 25 quái vật trên đường hành quân',
     target: 25,
-    rewardGems: 90,
+    rewardGold: 260,
+    rewardGems: 40,
   },
   {
     id: 'cast_3',
@@ -30,7 +32,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Chỉ Huy Tài Ba',
     desc: 'Dùng 3 lần kỹ năng chủ động trong trận',
     target: 3,
-    rewardGems: 100,
+    rewardGold: 240,
+    rewardGems: 45,
   },
   {
     id: 'draw_1',
@@ -38,7 +41,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Nhà Sưu Tầm',
     desc: 'Rút thẻ nâng cấp độ hiếm 1 lần',
     target: 1,
-    rewardGems: 80,
+    rewardGold: 200,
+    rewardGems: 40,
   },
   {
     id: 'evolve_1',
@@ -46,7 +50,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Tiến Hóa Tối Thượng',
     desc: 'Chọn nhánh cấp 3 cho 1 tháp bất kỳ',
     target: 1,
-    rewardGems: 110,
+    rewardGold: 320,
+    rewardGems: 55,
   },
   {
     id: 'clear_1',
@@ -54,7 +59,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Người Gác Cổng',
     desc: 'Chiến thắng 1 màn chiến dịch',
     target: 1,
-    rewardGems: 120,
+    rewardGold: 420,
+    rewardGems: 60,
   },
   {
     id: 'kill_100',
@@ -62,7 +68,8 @@ export const QUEST_DEFS: readonly QuestDef[] = [
     title: 'Diệt Quái Tinh Nhuệ',
     desc: 'Hạ gục tổng cộng 100 quái vật',
     target: 100,
-    rewardGems: 160,
+    rewardGold: 650,
+    rewardGems: 90,
   },
 ] as const;
 
@@ -151,13 +158,14 @@ export function countClaimableQuests(state: QuestState): number {
 export function claimQuestReward(
   state: QuestState,
   questId: string,
-): { ok: boolean; rewardGems: number; state: QuestState } {
+): { ok: boolean; rewardGold: number; rewardGems: number; state: QuestState } {
   const def = QUEST_DEFS.find((q) => q.id === questId);
   if (!def || !isQuestClaimable(state, def)) {
-    return { ok: false, rewardGems: 0, state };
+    return { ok: false, rewardGold: 0, rewardGems: 0, state };
   }
   return {
     ok: true,
+    rewardGold: def.rewardGold,
     rewardGems: def.rewardGems,
     state: {
       ...state,

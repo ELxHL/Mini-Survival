@@ -1,9 +1,9 @@
 /**
  * Playable Battlefield Hero System — Crisp 32×36 Native Pixel Art (upscaled to 128×128)
- * with FULL 50 Animation Frames per Hero:
- *   - 15 idle frames (breathing, cape/scarf sway, plume bob, weapon glint)
+ * with FULL 60 Animation Frames per Hero:
+ *   - 10 idle frames (breathing, cape/scarf sway, plume bob, weapon glint)
  *   - 15 walk frames (full stride gait, arm/weapon swing, fluttering cape)
- *   - 15 attack frames (anticipation windup -> dramatic slash/shot/spell burst -> recovery)
+ *   - 30 attack frames (anticipation windup -> charge aura -> dramatic slash/shot/spell burst -> recovery)
  *   -  5 die frames (stagger -> kneel -> collapse flat)
  */
 
@@ -11,9 +11,9 @@ export type HeroId = 'knight' | 'ranger' | 'frost_mage';
 export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'die';
 
 export const HERO_FRAME_COUNTS: Record<HeroAnimState, number> = {
-  idle: 15,
+  idle: 10,
   walk: 15,
-  attack: 15,
+  attack: 30,
   die: 5,
 };
 
@@ -247,11 +247,12 @@ function drawKnightFrame(
   skipOutline = false,
 ): HeroGrid {
   const g = new HeroGrid();
-  const phase = (idx / 15) * Math.PI * 2;
-  const bob = state === 'idle' ? (Math.sin(phase) > 0.35 ? 1 : 0) : state === 'walk' ? (idx % 4 < 2 ? 0 : -1) : 0;
-  const capeSway = Math.round(Math.sin(phase + 0.6) * (state === 'walk' ? 2.1 : 1.2));
-  const legSwing = state === 'walk' ? Math.round(Math.sin(phase) * 3) : 0;
-  const atkT = state === 'attack' ? idx / 14 : 0;
+  const totalFrames = HERO_FRAME_COUNTS[state];
+  const phase = (idx / totalFrames) * Math.PI * 2;
+  const bob = state === 'idle' ? (Math.sin(phase) > 0.3 ? 1 : 0) : state === 'walk' ? (idx % 4 < 2 ? 0 : -1) : 0;
+  const capeSway = Math.round(Math.sin(phase + 0.6) * (state === 'walk' ? 2.2 : 1.3));
+  const legSwing = state === 'walk' ? Math.round(Math.sin(phase) * 3.1) : 0;
+  const atkT = state === 'attack' ? idx / Math.max(1, totalFrames - 1) : 0;
 
   // Flowing crimson cape behind body
   g.rect(7 + capeSway, 15 + bob, 8, 12, 'r');
@@ -321,35 +322,52 @@ function drawKnightFrame(
   g.line(9, shY + 1, 9, shY + 6, 'Y');
   g.line(7, shY + 3, 11, shY + 3, 'Y');
 
-  // Broadsword (dynamic windup -> gleaming arc slash -> follow-through!)
+  // Broadsword (smooth 30-frame windup -> golden charge glint -> sweeping double-arc cleave -> recovery!)
   if (state === 'attack') {
-    if (atkT < 0.32) {
-      // Windup raised high behind shoulder
-      g.line(22, 15 + bob, 26, 6 + bob, 'g');
-      g.line(23, 14 + bob, 28, 3 + bob, 's');
-      g.line(24, 13 + bob, 29, 3 + bob, 'W');
-      g.rect(20, 14 + bob, 5, 2, 'g');
-    } else if (atkT < 0.72) {
-      // Dramatic forward cleave + bright golden crescent slash arc!
-      g.rect(21, 17 + bob, 9, 3, 's');
-      g.rect(21, 17 + bob, 8, 1, 'W');
-      g.rect(20, 15 + bob, 2, 6, 'g');
-      // Crescent energy arc
-      g.line(24, 6, 30, 14, 'Y');
-      g.line(23, 7, 29, 15, 'W');
-      g.line(30, 14, 29, 25, 'Y');
-      g.line(29, 15, 28, 24, 'W');
-      g.line(28, 25, 22, 30, 'g');
-      if (atkT > 0.45 && atkT < 0.62) {
-        g.px(30, 18, 'W');
-        g.px(29, 10, 'W');
-        g.px(27, 27, 'Y');
+    if (atkT < 0.28) {
+      // Phase 1: anticipation windup rising smoothly behind shoulder
+      const w = atkT / 0.28;
+      const tipX = Math.round(25 + w * 4);
+      const tipY = Math.round(10 - w * 7);
+      g.line(22, 16 + bob, tipX - 1, tipY + 1, 'g');
+      g.line(23, 15 + bob, tipX, tipY, 's');
+      g.line(23, 14 + bob, tipX, tipY, 'W');
+      g.rect(20, 14 + bob, 4, 2, 'g');
+      if (w > 0.55) {
+        g.px(tipX + 1, tipY, 'Y');
+        g.px(tipX, tipY - 1, 'W');
       }
+    } else if (atkT < 0.44) {
+      // Phase 2: charged sun glint at apex
+      g.line(22, 14 + bob, 29, 3 + bob, 'W');
+      g.line(21, 15 + bob, 28, 4 + bob, 'Y');
+      g.px(30, 3 + bob, 'W');
+      g.px(29, 1 + bob, 'Y');
+      g.px(27, 3 + bob, 'Y');
+      g.rect(20, 14 + bob, 4, 2, 'g');
+    } else if (atkT < 0.78) {
+      // Phase 3: sweeping forward cleave + traveling golden crescent shockwave!
+      const s = (atkT - 0.44) / 0.34;
+      const bladeY = Math.round(11 + s * 13);
+      g.line(20, 17 + bob, 29, bladeY, 's');
+      g.line(20, 16 + bob, 30, bladeY - 1, 'W');
+      g.rect(19, 15 + bob, 3, 5, 'g');
+      // Expanding golden energy crescent
+      const arcShift = Math.round(s * 2);
+      g.line(23 + arcShift, Math.max(4, bladeY - 10), 29 + arcShift, bladeY - 2, 'Y');
+      g.line(22 + arcShift, Math.max(5, bladeY - 9), 28 + arcShift, bladeY - 1, 'W');
+      g.line(29 + arcShift, bladeY - 2, 28, Math.min(31, bladeY + 9), 'Y');
+      g.line(28 + arcShift, bladeY - 1, 27, Math.min(30, bladeY + 8), 'W');
+      g.px(Math.min(30, 29 + arcShift), Math.min(30, bladeY + 2), 'W');
+      g.px(26, Math.min(31, bladeY + 7), 'Y');
     } else {
-      // Recovery lower guard
-      g.line(22, 19 + bob, 29, 24 + bob, 's');
-      g.line(23, 19 + bob, 30, 23 + bob, 'W');
-      g.rect(20, 18 + bob, 3, 4, 'g');
+      // Phase 4: smooth follow-through settle back to guard
+      const r = (atkT - 0.78) / 0.22;
+      const tipX = Math.round(29 - r * 1);
+      const tipY = Math.round(24 - r * 14);
+      g.line(21, 18 + bob, tipX, tipY, 's');
+      g.line(22, 18 + bob, tipX + 1, tipY - 1, 'W');
+      g.rect(20, 17 + bob, 4, 2, 'g');
     }
   } else {
     const swTilt = state === 'idle' ? Math.round(Math.sin(phase) * 0.8) : -legSwing * 0.4;
@@ -391,11 +409,12 @@ function drawRangerFrame(
   skipOutline = false,
 ): HeroGrid {
   const g = new HeroGrid();
-  const phase = (idx / 15) * Math.PI * 2;
-  const bob = state === 'idle' ? (Math.sin(phase) > 0.3 ? 1 : 0) : state === 'walk' ? (idx % 4 < 2 ? 0 : -1) : 0;
+  const totalFrames = HERO_FRAME_COUNTS[state];
+  const phase = (idx / totalFrames) * Math.PI * 2;
+  const bob = state === 'idle' ? (Math.sin(phase) > 0.25 ? 1 : 0) : state === 'walk' ? (idx % 4 < 2 ? 0 : -1) : 0;
   const scarfSway = Math.round(Math.sin(phase + 0.5) * (state === 'walk' ? 2.4 : 1.3));
-  const legSwing = state === 'walk' ? Math.round(Math.sin(phase) * 3) : 0;
-  const atkT = state === 'attack' ? idx / 14 : 0;
+  const legSwing = state === 'walk' ? Math.round(Math.sin(phase) * 3.1) : 0;
+  const atkT = state === 'attack' ? idx / Math.max(1, totalFrames - 1) : 0;
 
   // Quiver + feathered arrows strapped on back
   g.rect(8, 12 + bob, 4, 9, 'b');
@@ -458,27 +477,35 @@ function drawRangerFrame(
 
   const drawPull =
     state === 'attack'
-      ? atkT < 0.55
-        ? Math.round((atkT / 0.55) * 5)
-        : atkT < 0.7
-          ? 0
-          : Math.round(Math.sin(atkT * 20) * 1)
+      ? atkT < 0.52
+        ? Math.round((atkT / 0.52) * 6)
+        : atkT < 0.62
+          ? 6
+          : atkT < 0.72
+            ? 0
+            : Math.round(Math.sin(atkT * 28) * 1)
       : 0;
   // Bowstring
   g.line(bowX - 2, bowTopY + 1, bowX - 2 - drawPull, 16 + bob, 'W');
   g.line(bowX - 2 - drawPull, 16 + bob, bowX - 2, bowBotY - 1, 'W');
 
   if (state === 'attack' && atkT < 0.62) {
-    // Nocked glowing emerald arrow
+    // Nocked glowing emerald arrow with charging tip aura
     g.line(bowX - 3 - drawPull, 16 + bob, bowX + 5, 16 + bob, 'w');
     g.px(bowX + 6, 16 + bob, 'c');
     g.px(bowX + 7, 16 + bob, 'Y');
     g.px(bowX - 3 - drawPull, 15 + bob, 'E');
     g.px(bowX - 3 - drawPull, 17 + bob, 'E');
-  } else if (state === 'attack' && atkT >= 0.62 && atkT < 0.9) {
-    // Gleaming fired arrow streaking right!
-    const fx = Math.min(30, bowX + 3 + Math.round((atkT - 0.62) * 20));
-    g.line(fx - 4, 16 + bob, fx, 16 + bob, 'W');
+    if (atkT > 0.38) {
+      g.px(bowX + 6, 14 + bob, 'Y');
+      g.px(bowX + 6, 18 + bob, 'E');
+    }
+  } else if (state === 'attack' && atkT >= 0.62 && atkT < 0.94) {
+    // Gleaming fired arrow streaking right with emerald wind trail!
+    const fx = Math.min(30, bowX + 2 + Math.round((atkT - 0.62) * 26));
+    g.line(Math.max(bowX, fx - 5), 16 + bob, fx, 16 + bob, 'W');
+    g.px(fx - 2, 15 + bob, 'E');
+    g.px(fx - 2, 17 + bob, 'E');
     g.px(fx, 16 + bob, 'c');
     g.px(fx + 1, 16 + bob, 'Y');
   }
@@ -512,10 +539,11 @@ function drawFrostFrame(
   skipOutline = false,
 ): HeroGrid {
   const g = new HeroGrid();
-  const phase = (idx / 15) * Math.PI * 2;
+  const totalFrames = HERO_FRAME_COUNTS[state];
+  const phase = (idx / totalFrames) * Math.PI * 2;
   const hover = state === 'idle' ? (Math.sin(phase) > 0.25 ? -1 : 0) : state === 'walk' ? (idx % 4 < 2 ? 0 : -1) : 0;
   const robeSway = Math.round(Math.sin(phase + 0.4) * (state === 'walk' ? 1.8 : 1.0));
-  const atkT = state === 'attack' ? idx / 14 : 0;
+  const atkT = state === 'attack' ? idx / Math.max(1, totalFrames - 1) : 0;
 
   // Flowing wizard robe base (locked to HERO_FOOT_ROW = 33)
   g.rect(10 + robeSway * 0.4, 24, 12, 9, 'b');
@@ -572,17 +600,24 @@ function drawFrostFrame(
   g.rect(stX - 1, crY, 3, 3, 'C');
   g.px(stX, crY + 1, 'W');
 
-  // Swirling frost magic rings during attack cast!
-  if (state === 'attack' && atkT >= 0.2 && atkT <= 0.92) {
-    const orbX = stX + (atkT > 0.55 ? 4 : 0);
-    const orbY = crY + Math.round(Math.sin(atkT * 14) * 3);
-    g.px(orbX - 4, orbY - 2, 'C');
-    g.px(orbX + 3, orbY + 2, 'C');
-    g.px(orbX + 2, orbY - 4, 'c');
-    g.px(stX + 4, crY + 1, 'W');
-    if (atkT > 0.5) {
-      g.rect(28, 12, 3, 3, 'c');
-      g.px(29, 13, 'W');
+  // Multi-phase 30-frame swirling frost orb & ice lance cast!
+  if (state === 'attack' && atkT >= 0.14 && atkT <= 0.94) {
+    const orbit = atkT * Math.PI * 6;
+    const rad = atkT < 0.5 ? 5 - atkT * 3 : 2 + (atkT - 0.5) * 6;
+    const orbX = stX + Math.round(Math.cos(orbit) * Math.min(5, rad));
+    const orbY = crY + Math.round(Math.sin(orbit) * Math.min(4, rad));
+    g.px(orbX, orbY, 'C');
+    g.px(stX + Math.round(Math.cos(orbit + Math.PI) * 4), crY + Math.round(Math.sin(orbit + Math.PI) * 3), 'c');
+    if (atkT > 0.35 && atkT < 0.58) {
+      g.px(stX - 4, crY + 1, 'W');
+      g.px(stX + 4, crY - 1, 'W');
+      g.px(stX, crY - 4, 'C');
+    }
+    if (atkT >= 0.55) {
+      const lx = Math.min(30, stX + 1 + Math.round((atkT - 0.55) * 14));
+      g.rect(lx - 1, crY + 2, 3, 3, 'c');
+      g.px(lx, crY + 3, 'W');
+      g.px(lx + 1, crY + 3, 'C');
     }
   } else {
     // Gentle orbiting ice sparkle in idle/walk
@@ -616,6 +651,22 @@ export const HERO_SPRITE_SPECS: Record<HeroId, HeroSpriteSpec> = {
 };
 
 export const MAX_HERO_LEVEL = 5;
+export const MAX_META_HERO_LEVEL = 30;
+
+export function getHeroMetaXpRequired(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_META_HERO_LEVEL, Math.floor(level)));
+  return Math.round(40 + (lv - 1) * 28 + Math.pow(lv - 1, 1.35) * 8);
+}
+
+export function getHeroMetaGoldCost(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_META_HERO_LEVEL, Math.floor(level)));
+  return Math.round(80 + (lv - 1) * 55 + Math.pow(lv - 1, 1.3) * 14);
+}
+
+export function getHeroMetaStatMult(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_META_HERO_LEVEL, Math.floor(level)));
+  return Number((1 + (lv - 1) * 0.1).toFixed(2));
+}
 
 export function getHeroXpThreshold(level: number): number {
   const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level)));
