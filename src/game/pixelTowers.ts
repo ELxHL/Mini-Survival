@@ -23,10 +23,10 @@ import {
 } from './pixelSprites';
 import type { TowerRarityId, TowerTypeId } from './towerData';
 
-export type TowerSkinTier = 'common' | 'uncommon';
+export type TowerSkinTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export function resolveTowerSkinTier(rarity: TowerRarityId = 'uncommon'): TowerSkinTier {
-  return rarity === 'common' ? 'common' : 'uncommon';
+  return rarity;
 }
 
 export const PIXEL_TOWER_WIDTH = 40;
@@ -329,10 +329,298 @@ const MAGE_UNCOMMON_PALETTE: Record<string, string> = {
   h: '#f7fffc',
 };
 
+const ARCHER_RARE_PALETTE: Record<string, string> = {
+  k: '#1c1d2b',
+  H: '#edf3fa',
+  S: '#c3d1e3',
+  s: '#8a9eb8',
+  z: '#566882',
+  v: '#323f54',
+  L: '#d9e3f0',
+  W: '#9ab0cc',
+  w: '#5f7694',
+  u: '#3a4a63',
+  m: '#4fa3d4',
+  M: '#2d6c94',
+  i: '#9cb3cc',
+  I: '#4e637d',
+  E: '#8cf0ff',
+  G: '#3ca8f0',
+  g: '#1d6fc2',
+  d: '#124182',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181420',
+  R: '#a8dfff',
+  r: '#2e88e0',
+  n: '#124182',
+  b: '#e8f1fa',
+  Y: '#e8f6ff',
+  y: '#9ec4e8',
+  o: '#6be5ff',
+  q: '#9cf7ff',
+  h: '#ffffff',
+};
+
+const ARCHER_EPIC_PALETTE: Record<string, string> = {
+  k: '#1d1424',
+  H: '#b6a5c7',
+  S: '#88749c',
+  s: '#5c4b6e',
+  z: '#3c304a',
+  v: '#231b2e',
+  L: '#c9a0b8',
+  W: '#9c6e8a',
+  w: '#66435a',
+  u: '#3d2436',
+  m: '#9452d6',
+  M: '#5c2c94',
+  i: '#8f729c',
+  I: '#4a3554',
+  E: '#ff9cf0',
+  G: '#c94cf2',
+  g: '#8b24bd',
+  d: '#4f1373',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181120',
+  R: '#f5b8ff',
+  r: '#b53be0',
+  n: '#4f1373',
+  b: '#f2e4fa',
+  Y: '#ffd99e',
+  y: '#d98f45',
+  o: '#ff5ed4',
+  q: '#ffa8f9',
+  h: '#fff7fe',
+};
+
+const ARCHER_LEGENDARY_PALETTE: Record<string, string> = {
+  k: '#261c12',
+  H: '#fffdf2',
+  S: '#f2ebd7',
+  s: '#cfc3a3',
+  z: '#9e8e68',
+  v: '#615130',
+  L: '#ffe999',
+  W: '#f0c24d',
+  w: '#bd8a26',
+  u: '#7d5410',
+  m: '#4fd6c8',
+  M: '#24948c',
+  i: '#f5d26b',
+  I: '#9e7018',
+  E: '#9efff8',
+  G: '#ffd447',
+  g: '#e09a1d',
+  d: '#9c5f08',
+  f: '#f7d5b0',
+  F: '#dea97c',
+  e: '#1f160f',
+  R: '#fff4b8',
+  r: '#f0a61d',
+  n: '#8a5006',
+  b: '#fff9e6',
+  Y: '#ffffd1',
+  y: '#f2b824',
+  o: '#69fff2',
+  q: '#fff699',
+  h: '#ffffff',
+};
+
+const CANNON_RARE_PALETTE: Record<string, string> = {
+  k: '#1c1d2b',
+  H: '#eef4fc',
+  S: '#c5d3e6',
+  s: '#8d9eb5',
+  z: '#586982',
+  v: '#313d52',
+  w: '#5c718f',
+  W: '#90a6c4',
+  u: '#36455c',
+  L: '#e3f0ff',
+  M: '#9ab6d9',
+  m: '#536f94',
+  i: '#2c3d57',
+  E: '#8cf0ff',
+  G: '#3ca8f0',
+  g: '#1d6fc2',
+  d: '#124182',
+  C: '#8ad4ff',
+  c: '#2e88e0',
+  D: '#154787',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181420',
+  Y: '#eef8ff',
+  y: '#99c4eb',
+  a: '#5579a3',
+  o: '#6ee5ff',
+  q: '#b5f7ff',
+  h: '#ffffff',
+  P: '#e6effa',
+  p: '#adc2db',
+};
+
+const CANNON_EPIC_PALETTE: Record<string, string> = {
+  k: '#1d1424',
+  H: '#b8a6c9',
+  S: '#89739e',
+  s: '#5b4a6e',
+  z: '#3b2e4a',
+  v: '#21192b',
+  w: '#66435a',
+  W: '#9e6c8c',
+  u: '#3d2436',
+  L: '#e0b8d8',
+  M: '#a36ea0',
+  m: '#663f69',
+  i: '#38203d',
+  E: '#ff9cf0',
+  G: '#cc4bf2',
+  g: '#8b24bd',
+  d: '#4f1373',
+  C: '#f078e2',
+  c: '#a82cc7',
+  D: '#591675',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181120',
+  Y: '#ffd99e',
+  y: '#db8d44',
+  a: '#8f5222',
+  o: '#ff52cc',
+  q: '#ffb0f4',
+  h: '#fff7fe',
+  P: '#eddcf2',
+  p: '#b492c2',
+};
+
+const CANNON_LEGENDARY_PALETTE: Record<string, string> = {
+  k: '#261c12',
+  H: '#fffdf2',
+  S: '#f2ebd7',
+  s: '#cfc3a3',
+  z: '#9e8e68',
+  v: '#615130',
+  w: '#bd8a26',
+  W: '#f0c24d',
+  u: '#7d5410',
+  L: '#fff4bd',
+  M: '#f2c349',
+  m: '#b8821d',
+  i: '#6e470b',
+  E: '#9efff8',
+  G: '#ffd447',
+  g: '#e09a1d',
+  d: '#9c5f08',
+  C: '#ff9e4a',
+  c: '#e0671d',
+  D: '#8a3408',
+  f: '#f7d5b0',
+  F: '#dea97c',
+  e: '#1f160f',
+  Y: '#ffffd1',
+  y: '#f2b824',
+  a: '#a6700c',
+  o: '#75fff4',
+  q: '#fff594',
+  h: '#ffffff',
+  P: '#fffdf0',
+  p: '#e8d8ad',
+};
+
+const MAGE_RARE_PALETTE: Record<string, string> = {
+  k: '#1c1d2b',
+  H: '#eef5ff',
+  S: '#c8d8ed',
+  s: '#92a8c7',
+  z: '#5b7294',
+  v: '#162d54',
+  x: '#224782',
+  B: '#9ee0ff',
+  b: '#3b8ee0',
+  n: '#1c4d8f',
+  E: '#b5fbff',
+  G: '#47c9ff',
+  g: '#1a7ec2',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181420',
+  w: '#5a708c',
+  W: '#90acc9',
+  u: '#36465c',
+  Y: '#e8f7ff',
+  y: '#99c4eb',
+  a: '#5579a3',
+  C: '#b5fbff',
+  c: '#47c9ff',
+  t: '#1a7ec2',
+  h: '#ffffff',
+};
+
+const MAGE_EPIC_PALETTE: Record<string, string> = {
+  k: '#1d1424',
+  H: '#c9b8db',
+  S: '#9a82b5',
+  s: '#6a5485',
+  z: '#433359',
+  v: '#26133b',
+  x: '#4a2173',
+  B: '#f5a8ff',
+  b: '#a638e0',
+  n: '#571982',
+  E: '#ffc4fa',
+  G: '#e052f5',
+  g: '#9422bf',
+  f: '#f5cfa6',
+  F: '#d9a477',
+  e: '#181120',
+  w: '#6b4263',
+  W: '#a66d98',
+  u: '#3f223b',
+  Y: '#ffdb9e',
+  y: '#db8d44',
+  a: '#8c5020',
+  C: '#ff96ef',
+  c: '#d93ee8',
+  t: '#7d1ea3',
+  h: '#fff7fe',
+};
+
+const MAGE_LEGENDARY_PALETTE: Record<string, string> = {
+  k: '#261c12',
+  H: '#fffdf2',
+  S: '#f5eedc',
+  s: '#d4c6a3',
+  z: '#a39165',
+  v: '#1f4d5c',
+  x: '#2d7d8f',
+  B: '#a6fff8',
+  b: '#35bfb8',
+  n: '#1c7878',
+  E: '#fff9b5',
+  G: '#ffd447',
+  g: '#e09a1d',
+  f: '#f7d5b0',
+  F: '#dea97c',
+  e: '#1f160f',
+  w: '#bd8a26',
+  W: '#f0c24d',
+  u: '#7d5410',
+  Y: '#ffffd1',
+  y: '#f2b824',
+  a: '#a6700c',
+  C: '#9efff8',
+  c: '#3ce0d8',
+  t: '#198f8d',
+  h: '#ffffff',
+};
+
 // ---------------- 1. ARCHER WATCHTOWER BASE ----------------
 function buildArcherBase(flagPhase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[] {
   const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   // Cobblestone base (y=36..44, footing row 45)
   g.rect(9, 36, 22, 9, 's');
@@ -492,6 +780,84 @@ function buildArcherBase(flagPhase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[
     }
   }
 
+  // Tier-specific architectural ornaments (rare / epic / legendary)
+  const sparkHi = flagPhase === 0 || flagPhase === 2 ? 'E' : 'h';
+  const sparkLo = flagPhase === 1 || flagPhase === 3 ? 'o' : 'Y';
+  if (tier === 'rare') {
+    // Twin forged-silver sapphire corner finials
+    g.rect(5, 19, 2, 5, 'y');
+    g.px(5, 18, 'Y');
+    g.px(5, 17, sparkHi);
+    g.rect(33, 19, 2, 5, 'y');
+    g.px(34, 18, 'Y');
+    g.px(34, 17, sparkHi);
+    // Hanging sapphire pennant strips under deck
+    g.rect(12, 24, 2, 6, 'g');
+    g.px(12, 25, 'E');
+    g.px(12, 30, 'Y');
+    g.rect(26, 24, 2, 6, 'g');
+    g.px(27, 25, 'E');
+    g.px(27, 30, 'Y');
+  } else if (tier === 'epic') {
+    // Twin flaming amethyst braziers flanking the deck + spiked crown merlons
+    g.rect(4, 21, 3, 2, 'y');
+    g.px(5, 23, 'i');
+    g.px(5, 20, 'G');
+    g.px(4, 19, sparkLo);
+    g.px(6, 19, 'G');
+    g.px(5, 18, sparkHi);
+    g.rect(33, 21, 3, 2, 'y');
+    g.px(34, 23, 'i');
+    g.px(34, 20, 'G');
+    g.px(33, 19, 'G');
+    g.px(35, 19, sparkLo);
+    g.px(34, 18, sparkHi);
+    // Spiked obsidian parapet horns
+    g.px(13, 18, 'Y');
+    g.px(19, 17, 'E');
+    g.px(20, 17, 'Y');
+    g.px(26, 18, 'Y');
+    // Double imperial drapery
+    g.rect(12, 24, 3, 7, 'g');
+    g.px(13, 26, 'E');
+    g.px(13, 31, 'Y');
+    g.rect(25, 24, 3, 7, 'g');
+    g.px(26, 26, 'E');
+    g.px(26, 31, 'Y');
+  } else if (tier === 'legendary') {
+    // Winged sun-gold side crests + celestial cyan starlight flames
+    g.rect(4, 20, 3, 3, 'y');
+    g.px(3, 19, 'Y');
+    g.px(4, 18, 'o');
+    g.px(5, 17, sparkHi);
+    g.px(6, 19, 'Y');
+    g.rect(33, 20, 3, 3, 'y');
+    g.px(36, 19, 'Y');
+    g.px(35, 18, 'o');
+    g.px(34, 17, sparkHi);
+    g.px(33, 19, 'Y');
+    // Gold-trimmed celestial drapes
+    g.rect(12, 24, 3, 8, 'g');
+    g.rect(12, 24, 1, 7, 'Y');
+    g.px(13, 27, 'o');
+    g.px(13, 32, 'h');
+    g.rect(25, 24, 3, 8, 'g');
+    g.rect(27, 24, 1, 7, 'Y');
+    g.px(26, 27, 'o');
+    g.px(26, 32, 'h');
+    // Animated star-halo hovering above the watchtower banner pole
+    const haloY = flagPhase === 1 || flagPhase === 3 ? 2 : 3;
+    g.rect(17, haloY, 6, 1, 'Y');
+    g.px(16, haloY + 1, 'y');
+    g.px(23, haloY + 1, 'y');
+    g.px(19, haloY - 1, sparkHi);
+    g.px(20, haloY - 1, 'o');
+    // Golden crown stone plinth trim
+    g.rect(9, 36, 22, 1, 'Y');
+    g.px(19, 37, 'o');
+    g.px(20, 37, 'o');
+  }
+
   g.outline('k');
   return g.toRows();
 }
@@ -510,7 +876,7 @@ function drawArcherBody(
   stringVibX = 0,
 ) {
   const rx = shiftX;
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   // Quiver + feathered arrows
   g.rect(14 + rx, 12 + bobY, 3, 6, 'u');
@@ -670,7 +1036,7 @@ function buildArcherCharAnims(tier: TowerSkinTier): Record<SpriteAnimState, stri
 // ---------------- 2. CANNON BASTION BASE ----------------
 function buildCannonBase(phase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[] {
   const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   g.rect(7, 38, 26, 7, 's');
   g.rect(7, 38, 26, 1, 'H');
@@ -755,6 +1121,73 @@ function buildCannonBase(phase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[] {
     g.px(20, 22, 'Y');
   }
 
+  // Tier-specific bastion fortifications (rare / epic / legendary)
+  const cGlow = phase === 0 || phase === 2 ? 'E' : 'h';
+  const cFlame = phase === 1 || phase === 3 ? 'o' : 'Y';
+  if (tier === 'rare') {
+    // Twin forged-silver corner turret finials with sapphire beacons
+    g.rect(4, 21, 2, 5, 'y');
+    g.px(4, 20, 'Y');
+    g.px(4, 19, cGlow);
+    g.rect(34, 21, 2, 5, 'y');
+    g.px(35, 20, 'Y');
+    g.px(35, 19, cGlow);
+    // Silver shield studs on parapet
+    g.px(8, 23, 'E');
+    g.px(31, 23, 'E');
+    g.px(19, 20, 'E');
+  } else if (tier === 'epic') {
+    // Obsidian horn spikes + twin blazing amethyst fire-pots
+    g.rect(3, 21, 3, 2, 'y');
+    g.px(4, 23, 'i');
+    g.px(4, 20, 'G');
+    g.px(3, 19, cFlame);
+    g.px(5, 19, 'G');
+    g.px(4, 18, cGlow);
+    g.rect(34, 21, 3, 2, 'y');
+    g.px(35, 23, 'i');
+    g.px(35, 20, 'G');
+    g.px(34, 19, 'G');
+    g.px(36, 19, cFlame);
+    g.px(35, 18, cGlow);
+    // Spiked battlements
+    g.px(8, 18, 'Y');
+    g.px(16, 18, 'E');
+    g.px(24, 18, 'E');
+    g.px(31, 18, 'Y');
+    // Glowing amethyst core eye above bastion arch
+    g.rect(18, 33, 4, 2, 'd');
+    g.px(19, 33, 'E');
+    g.px(20, 33, cFlame);
+  } else if (tier === 'legendary') {
+    // Winged sun-gold citadel horns + twin celestial star braziers
+    g.rect(3, 20, 3, 4, 'y');
+    g.px(2, 19, 'Y');
+    g.px(3, 18, 'o');
+    g.px(4, 17, cGlow);
+    g.px(5, 19, 'Y');
+    g.rect(34, 20, 3, 4, 'y');
+    g.px(37, 19, 'Y');
+    g.px(36, 18, 'o');
+    g.px(35, 17, cGlow);
+    g.px(34, 19, 'Y');
+    // Gold fortress crown merlon tips
+    for (const mx of [8, 16, 24, 31]) g.px(mx, 18, 'Y');
+    // Radiant golden sun-shield above bastion gate
+    g.rect(18, 32, 4, 3, 'Y');
+    g.px(19, 33, 'o');
+    g.px(20, 33, 'h');
+    // Gold plinth base molding
+    g.rect(7, 38, 26, 1, 'Y');
+    // Floating imperial star-crest halo above parapet
+    const haloY = phase === 1 || phase === 3 ? 2 : 3;
+    g.rect(16, haloY, 8, 1, 'Y');
+    g.px(15, haloY + 1, 'y');
+    g.px(24, haloY + 1, 'y');
+    g.px(19, haloY - 1, cGlow);
+    g.px(20, haloY - 1, 'o');
+  }
+
   g.outline('k');
   return g.toRows();
 }
@@ -770,7 +1203,7 @@ function drawCannonCrew(
   smokeShift: number,
   tier: TowerSkinTier,
 ) {
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   // Gunner tunic
   g.rect(10 + gx, 15 + gy, 7, 5, 'c');
@@ -927,7 +1360,7 @@ function buildCannonCharAnims(tier: TowerSkinTier): Record<SpriteAnimState, stri
 // ---------------- 3. MAGE SPIRE BASE ----------------
 function buildMageBase(phase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[] {
   const g = new PixelGrid(PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT);
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   g.rect(9, 38, 22, 7, 's');
   g.rect(9, 38, 22, 1, upgraded ? 'Y' : 'H');
@@ -996,6 +1429,78 @@ function buildMageBase(phase: 0 | 1 | 2 | 3, tier: TowerSkinTier): string[] {
     g.px(31, 17, sideGlow);
   }
 
+  // Tier-specific astral spire ornaments (rare / epic / legendary)
+  const mGlow = phase === 0 || phase === 2 ? 'E' : 'h';
+  const mOrb = phase === 1 || phase === 3 ? 'o' : 'C';
+  if (tier === 'rare') {
+    // Twin floating sapphire prism pylons flanking the spire
+    const floatY = phase === 1 || phase === 3 ? 13 : 14;
+    g.rect(6, floatY, 2, 4, 'g');
+    g.px(6, floatY, 'E');
+    g.px(7, floatY + 1, 'h');
+    g.px(6, floatY + 4, 'y');
+    g.rect(32, floatY, 2, 4, 'g');
+    g.px(32, floatY, 'E');
+    g.px(33, floatY + 1, 'h');
+    g.px(33, floatY + 4, 'y');
+    // Silver balcony drop finials
+    g.px(8, 25, 'Y');
+    g.px(31, 25, 'Y');
+  } else if (tier === 'epic') {
+    // Twin blazing amethyst braziers flanking the balcony
+    g.rect(4, 19, 3, 2, 'y');
+    g.px(5, 21, 'y');
+    g.px(5, 18, 'G');
+    g.px(4, 17, mOrb);
+    g.px(6, 17, 'G');
+    g.px(5, 16, mGlow);
+    g.rect(33, 19, 3, 2, 'y');
+    g.px(34, 21, 'y');
+    g.px(34, 18, 'G');
+    g.px(33, 17, 'G');
+    g.px(35, 17, mOrb);
+    g.px(34, 16, mGlow);
+    // Floating obsidian arcane shard above doorway
+    g.rect(19, 23, 2, 2, 'G');
+    g.px(19, 23, mGlow);
+    g.px(20, 24, 'y');
+    // Base corner spikes
+    g.rect(7, 40, 2, 4, 'g');
+    g.px(7, 40, 'E');
+    g.rect(31, 40, 2, 4, 'g');
+    g.px(32, 40, 'E');
+  } else if (tier === 'legendary') {
+    // Celestial white-gold astral wing spires & orbiting star-crystals
+    const floatY = phase === 1 || phase === 3 ? 11 : 12;
+    g.rect(5, 17, 2, 5, 'y');
+    g.px(4, 16, 'Y');
+    g.rect(33, 17, 2, 5, 'y');
+    g.px(35, 16, 'Y');
+    // Orbiting twin cyan star-crystals
+    g.rect(5, floatY, 2, 3, 'b');
+    g.px(5, floatY, 'h');
+    g.px(6, floatY + 1, 'C');
+    g.rect(33, floatY, 2, 3, 'b');
+    g.px(33, floatY, 'h');
+    g.px(34, floatY + 1, 'C');
+    // Floating radiant sun-halo above the wizard crown
+    const haloY = phase === 1 || phase === 3 ? 2 : 3;
+    g.rect(15, haloY, 10, 1, 'Y');
+    g.px(14, haloY + 1, 'y');
+    g.px(25, haloY + 1, 'y');
+    g.px(19, haloY - 1, 'h');
+    g.px(20, haloY - 1, 'C');
+    g.px(17, haloY + 1, 'C');
+    g.px(22, haloY + 1, 'C');
+    // Golden temple plinth molding
+    g.rect(9, 38, 22, 1, 'Y');
+    g.px(19, 39, 'C');
+    g.px(20, 39, 'C');
+    // Glowing star-gem on balcony center
+    g.px(19, 22, 'h');
+    g.px(20, 22, 'C');
+  }
+
   g.outline('k');
   return g.toRows();
 }
@@ -1011,7 +1516,7 @@ function drawMageWizard(
   tier: TowerSkinTier,
 ) {
   const rx = shiftX;
-  const upgraded = tier === 'uncommon';
+  const upgraded = tier !== 'common';
 
   // Robe & belt
   g.rect(14 + rx, 14 + bobY, 9, 6, 'b');
@@ -1170,6 +1675,30 @@ function buildMageCharAnims(tier: TowerSkinTier): Record<SpriteAnimState, string
   return { idle, walk, attack, die };
 }
 
+const ARCHER_PALETTES: Record<TowerSkinTier, Record<string, string>> = {
+  common: ARCHER_COMMON_PALETTE,
+  uncommon: ARCHER_UNCOMMON_PALETTE,
+  rare: ARCHER_RARE_PALETTE,
+  epic: ARCHER_EPIC_PALETTE,
+  legendary: ARCHER_LEGENDARY_PALETTE,
+};
+
+const CANNON_PALETTES: Record<TowerSkinTier, Record<string, string>> = {
+  common: CANNON_COMMON_PALETTE,
+  uncommon: CANNON_UNCOMMON_PALETTE,
+  rare: CANNON_RARE_PALETTE,
+  epic: CANNON_EPIC_PALETTE,
+  legendary: CANNON_LEGENDARY_PALETTE,
+};
+
+const MAGE_PALETTES: Record<TowerSkinTier, Record<string, string>> = {
+  common: MAGE_COMMON_PALETTE,
+  uncommon: MAGE_UNCOMMON_PALETTE,
+  rare: MAGE_RARE_PALETTE,
+  epic: MAGE_EPIC_PALETTE,
+  legendary: MAGE_LEGENDARY_PALETTE,
+};
+
 function buildTowerSpec(id: TowerTypeId, tier: TowerSkinTier): PixelTowerSpec {
   if (id === 'archer') {
     const baseFrames = [0, 1, 2, 3].map((p) => buildArcherBase(p as 0 | 1 | 2 | 3, tier));
@@ -1180,7 +1709,7 @@ function buildTowerSpec(id: TowerTypeId, tier: TowerSkinTier): PixelTowerSpec {
       width: PIXEL_TOWER_WIDTH,
       height: PIXEL_TOWER_HEIGHT,
       fps: 12,
-      palette: tier === 'uncommon' ? ARCHER_UNCOMMON_PALETTE : ARCHER_COMMON_PALETTE,
+      palette: ARCHER_PALETTES[tier],
       baseFrames,
       charAnims,
       frames: charAnims.attack.map((ch, i) => compositeGrid(baseFrames[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT)),
@@ -1195,7 +1724,7 @@ function buildTowerSpec(id: TowerTypeId, tier: TowerSkinTier): PixelTowerSpec {
       width: PIXEL_TOWER_WIDTH,
       height: PIXEL_TOWER_HEIGHT,
       fps: 12,
-      palette: tier === 'uncommon' ? CANNON_UNCOMMON_PALETTE : CANNON_COMMON_PALETTE,
+      palette: CANNON_PALETTES[tier],
       baseFrames,
       charAnims,
       frames: charAnims.attack.map((ch, i) => compositeGrid(baseFrames[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT)),
@@ -1209,14 +1738,14 @@ function buildTowerSpec(id: TowerTypeId, tier: TowerSkinTier): PixelTowerSpec {
     width: PIXEL_TOWER_WIDTH,
     height: PIXEL_TOWER_HEIGHT,
     fps: 12,
-    palette: tier === 'uncommon' ? MAGE_UNCOMMON_PALETTE : MAGE_COMMON_PALETTE,
+    palette: MAGE_PALETTES[tier],
     baseFrames,
     charAnims,
     frames: charAnims.attack.map((ch, i) => compositeGrid(baseFrames[i % 4], ch, PIXEL_TOWER_WIDTH, PIXEL_TOWER_HEIGHT)),
   };
 }
 
-// ---------------- BUILD BOTH TIERS (Phổ biến + Thông thường) ----------------
+// ---------------- BUILD ALL 5 TIERS (Phổ biến -> Huyền thoại) ----------------
 export const PIXEL_TOWER_SPECS_BY_TIER: Record<TowerSkinTier, Record<TowerTypeId, PixelTowerSpec>> = {
   common: {
     archer: buildTowerSpec('archer', 'common'),
@@ -1227,6 +1756,21 @@ export const PIXEL_TOWER_SPECS_BY_TIER: Record<TowerSkinTier, Record<TowerTypeId
     archer: buildTowerSpec('archer', 'uncommon'),
     cannon: buildTowerSpec('cannon', 'uncommon'),
     mage: buildTowerSpec('mage', 'uncommon'),
+  },
+  rare: {
+    archer: buildTowerSpec('archer', 'rare'),
+    cannon: buildTowerSpec('cannon', 'rare'),
+    mage: buildTowerSpec('mage', 'rare'),
+  },
+  epic: {
+    archer: buildTowerSpec('archer', 'epic'),
+    cannon: buildTowerSpec('cannon', 'epic'),
+    mage: buildTowerSpec('mage', 'epic'),
+  },
+  legendary: {
+    archer: buildTowerSpec('archer', 'legendary'),
+    cannon: buildTowerSpec('cannon', 'legendary'),
+    mage: buildTowerSpec('mage', 'legendary'),
   },
 };
 
@@ -1266,6 +1810,21 @@ export const PIXEL_TOWER_LAYERS_BY_TIER: Record<TowerSkinTier, Record<TowerTypeI
     archer: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.uncommon.archer),
     cannon: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.uncommon.cannon),
     mage: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.uncommon.mage),
+  },
+  rare: {
+    archer: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.rare.archer),
+    cannon: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.rare.cannon),
+    mage: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.rare.mage),
+  },
+  epic: {
+    archer: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.epic.archer),
+    cannon: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.epic.cannon),
+    mage: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.epic.mage),
+  },
+  legendary: {
+    archer: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.legendary.archer),
+    cannon: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.legendary.cannon),
+    mage: renderTowerLayerSet(PIXEL_TOWER_SPECS_BY_TIER.legendary.mage),
   },
 };
 

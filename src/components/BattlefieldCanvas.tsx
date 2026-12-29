@@ -9,7 +9,7 @@ import {
   getTowerPadBitmap64,
   warmupStageBitmaps64,
 } from '../game/canvasSpriteCache';
-import { HERO_DEFS, type LiveHeroState } from '../game/heroSystem';
+import { HERO_DEFS, resolveHeroAnimFrame, type LiveHeroState } from '../game/heroSystem';
 import type { EnemySkillTrait, StageMutatorId } from '../game/rogueliteSystem';
 import {
   WAVE_CALL_COOLDOWN_SEC,
@@ -197,6 +197,7 @@ interface BattlefieldCanvasProps {
   onMoveHero?: (x: number, y: number) => void;
   mutatorId?: StageMutatorId;
   mutatorTintRgba?: string;
+  streakCount?: number;
   overlayNode?: React.ReactNode;
 }
 
@@ -524,6 +525,7 @@ export function BattlefieldCanvas({
   onMoveHero,
   mutatorId,
   mutatorTintRgba,
+  streakCount = 0,
   overlayNode,
 }: BattlefieldCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -555,6 +557,7 @@ export function BattlefieldCanvas({
     onMoveHero,
     mutatorId,
     mutatorTintRgba,
+    streakCount,
   });
   stateRef.current = {
     layout,
@@ -575,6 +578,7 @@ export function BattlefieldCanvas({
     onMoveHero,
     mutatorId,
     mutatorTintRgba,
+    streakCount,
   };
 
   // Pre-baked 500×280 terrain canvas + fallback image
@@ -785,7 +789,35 @@ export function BattlefieldCanvas({
             built.rarity,
           );
 
-          // Crisp 64×64 tower rendered at 104×104 arena units (super readable!)
+          // Rare / Epic / Legendary & Lv3 evolved tower aura glow ring + sparkles
+          const auraColor =
+            built.rarity === 'legendary'
+              ? '#ffe066'
+              : built.rarity === 'epic'
+                ? '#d96bff'
+                : built.rarity === 'rare'
+                  ? '#5ad2ff'
+                  : built.level === 3
+                    ? '#ffd166'
+                    : null;
+          if (auraColor) {
+            const pulse = 0.5 + 0.5 * Math.sin(s.elapsed * 3.8 + idx * 1.7);
+            ctx.save();
+            ctx.globalAlpha = 0.22 + pulse * 0.18;
+            ctx.fillStyle = auraColor;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy + 4, 34 + pulse * 4, 15 + pulse * 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 0.65 + pulse * 0.3;
+            ctx.strokeStyle = auraColor;
+            ctx.lineWidth = built.rarity === 'legendary' ? 2.5 : 2;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy + 4, 32 + pulse * 3, 14 + pulse * 1.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Crisp 128×128 tower rendered at 104×104 arena units (super readable!)
           const twSize = 104;
           const twX = sx - twSize / 2;
           const twY = sy - twSize + 18;
@@ -800,6 +832,20 @@ export function BattlefieldCanvas({
             ctx.restore();
           } else {
             ctx.drawImage(charBmp, twX, twY, twSize, twSize);
+          }
+
+          if (built.rarity === 'epic' || built.rarity === 'legendary') {
+            const spCount = built.rarity === 'legendary' ? 3 : 2;
+            ctx.fillStyle = built.rarity === 'legendary' ? '#fff8bd' : '#ffb8ff';
+            for (let sp = 0; sp < spCount; sp++) {
+              const u = (s.elapsed * 0.85 + sp * 0.33 + idx * 0.19) % 1;
+              const pxSp = sx + Math.sin(u * Math.PI * 2 + sp * 2.2) * 26;
+              const pySp = sy - 10 - u * 66;
+              ctx.globalAlpha = Math.sin(u * Math.PI) * 0.92;
+              const sq = built.rarity === 'legendary' ? 4 : 3;
+              ctx.fillRect(Math.round(pxSp), Math.round(pySp), sq, sq);
+            }
+            ctx.globalAlpha = 1;
           }
 
           // Crisp 3-star upgrade badge below tower (with branch evolution crest color!)
@@ -929,39 +975,54 @@ export function BattlefieldCanvas({
         }
 
         if (hero.isDead) {
-          // Compact respawn emblem ring
-          ctx.fillStyle = 'rgba(22, 18, 14, 0.58)';
-          ctx.beginPath();
-          ctx.ellipse(hx, hy - 8, 22, 14, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#ffdf6b';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.font = 'bold 12px "Tiny5", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#ffdf6b';
-          ctx.fillText(`${Math.ceil(hero.reviveTimer)}s`, hx, hy - 8);
+          if (hero.dieAnimAge < 0.72) {
+            // Crisp 5-frame die collapse animation
+            const dieIdx = resolveHeroAnimFrame('die', hero.dieAnimAge, 7);
+            const hBmp = getHeroBitmap128(hero.heroId, 'die', dieIdx, hero.dieAnimAge < 0.14);
+            const hSize = 80;
+            const hDrawY = hy - hSize + 10;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0.25, 1 - Math.max(0, (hero.dieAnimAge - 0.36) / 0.36) * 0.75);
+            if (hero.facing === -1) {
+              ctx.translate(hx, 0);
+              ctx.scale(-1, 1);
+              ctx.drawImage(hBmp, -hSize / 2, hDrawY, hSize, hSize);
+            } else {
+              ctx.drawImage(hBmp, hx - hSize / 2, hDrawY, hSize, hSize);
+            }
+            ctx.restore();
+          } else {
+            // Compact respawn emblem ring
+            ctx.fillStyle = 'rgba(22, 18, 14, 0.62)';
+            ctx.beginPath();
+            ctx.ellipse(hx, hy - 8, 22, 14, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffdf6b';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.font = 'bold 12px "Tiny5", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#ffdf6b';
+            ctx.fillText(`${Math.ceil(hero.reviveTimer)}s`, hx, hy - 8);
+          }
         } else {
           // Grounded shadow + hero aura ring
           ctx.fillStyle = 'rgba(22, 18, 14, 0.36)';
-          ctx.fillRect(hx - 18, hy + 2, 36, 7);
+          ctx.fillRect(hx - 20, hy + 2, 40, 7);
+          const hPulse = 0.5 + 0.5 * Math.sin(s.elapsed * 4.2);
           ctx.strokeStyle = hDef.accentColor;
           ctx.lineWidth = 2.5;
-          ctx.globalAlpha = 0.72;
+          ctx.globalAlpha = 0.62 + hPulse * 0.25;
           ctx.beginPath();
-          ctx.ellipse(hx, hy + 2, 22, 11, 0, 0, Math.PI * 2);
+          ctx.ellipse(hx, hy + 2, 24, 11, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.globalAlpha = 1;
 
-          const hFrameIdx =
-            hero.animState === 'attack'
-              ? Math.floor(s.elapsed * 8) % 2
-              : hero.animState === 'walk'
-                ? Math.floor(s.elapsed * 7) % 2
-                : Math.floor(s.elapsed * 2.5) % 2;
+          const hFps = hero.animState === 'attack' ? 14 : hero.animState === 'walk' ? 12 : 8;
+          const hFrameIdx = resolveHeroAnimFrame(hero.animState, s.elapsed, hFps);
           const hBmp = getHeroBitmap128(hero.heroId, hero.animState, hFrameIdx, hero.hitFlash > 0.25);
-          const hSize = 76;
+          const hSize = 80;
           const hDrawY = hy - hSize + 10;
           if (hero.facing === -1) {
             ctx.save();
@@ -975,7 +1036,7 @@ export function BattlefieldCanvas({
 
           // Hero HP bar snapped snugly above helmet
           const hPct = Math.max(0, Math.min(1, hero.hp / hero.maxHp));
-          const hBarY = hy - 62;
+          const hBarY = hy - 68;
           ctx.fillStyle = INK;
           ctx.fillRect(hx - 21, hBarY, 42, 6);
           ctx.fillStyle = hPct > 0.45 ? '#5ce68a' : '#ff6b6b';
@@ -1159,7 +1220,53 @@ export function BattlefieldCanvas({
         ctx.restore();
       }
 
-      // 10c. Subtle atmospheric Stage Mutator overlay
+      // 10c. Biome-matched ambient floating particles (zero heap alloc!)
+      const biomeId = mod?.biome.id ?? 'meadow';
+      const pCount = biomeId === 'blossom' || biomeId === 'snow' ? 18 : 12;
+      for (let i = 0; i < pCount; i++) {
+        const seed = i * 97.31;
+        if (biomeId === 'blossom') {
+          const px = ((i * 83 + s.elapsed * (22 + (i % 4) * 6) + Math.sin(s.elapsed * 1.4 + seed) * 18) % TRIO_ARENA_W);
+          const py = ((i * 61 + s.elapsed * (28 + (i % 3) * 8)) % TRIO_ARENA_H);
+          ctx.fillStyle = i % 3 === 0 ? '#ffd1e4' : '#ff9ec4';
+          ctx.globalAlpha = 0.78;
+          ctx.fillRect(Math.round(px), Math.round(py), 5, 3);
+        } else if (biomeId === 'autumn') {
+          const px = ((i * 91 + s.elapsed * (28 + (i % 4) * 7) + Math.sin(s.elapsed * 1.8 + seed) * 14) % TRIO_ARENA_W);
+          const py = ((i * 57 + s.elapsed * (32 + (i % 3) * 7)) % TRIO_ARENA_H);
+          ctx.fillStyle = i % 2 === 0 ? '#f0a63b' : '#d96234';
+          ctx.globalAlpha = 0.72;
+          ctx.fillRect(Math.round(px), Math.round(py), 5, 3);
+        } else if (biomeId === 'snow') {
+          const px = ((i * 73 + s.elapsed * (16 + (i % 3) * 8) + Math.sin(s.elapsed * 1.2 + seed) * 10) % TRIO_ARENA_W);
+          const py = ((i * 53 + s.elapsed * (38 + (i % 4) * 8)) % TRIO_ARENA_H);
+          ctx.fillStyle = '#f2fbff';
+          ctx.globalAlpha = 0.76;
+          ctx.fillRect(Math.round(px), Math.round(py), i % 3 === 0 ? 4 : 3, i % 3 === 0 ? 4 : 3);
+        } else if (biomeId === 'volcanic') {
+          const px = ((i * 89 + Math.sin(s.elapsed * 2.1 + seed) * 20) % TRIO_ARENA_W + TRIO_ARENA_W) % TRIO_ARENA_W;
+          const py = TRIO_ARENA_H - ((i * 67 + s.elapsed * (36 + (i % 4) * 12)) % TRIO_ARENA_H);
+          ctx.fillStyle = i % 2 === 0 ? '#ffdf6b' : '#ff6b3b';
+          ctx.globalAlpha = 0.75;
+          ctx.fillRect(Math.round(px), Math.round(py), 3, 4);
+        } else if (biomeId === 'desert') {
+          const px = ((i * 97 + s.elapsed * (60 + (i % 3) * 18)) % TRIO_ARENA_W);
+          const py = ((i * 71 + Math.sin(s.elapsed * 0.9 + seed) * 16) % TRIO_ARENA_H + TRIO_ARENA_H) % TRIO_ARENA_H;
+          ctx.fillStyle = '#fae0a2';
+          ctx.globalAlpha = 0.38;
+          ctx.fillRect(Math.round(px), Math.round(py), 6, 2);
+        } else {
+          // meadow / swamp sunlit pollen & fireflies
+          const px = ((i * 109 + Math.sin(s.elapsed * 0.8 + seed) * 28) % TRIO_ARENA_W + TRIO_ARENA_W) % TRIO_ARENA_W;
+          const py = ((i * 79 + Math.cos(s.elapsed * 0.7 + seed) * 20) % TRIO_ARENA_H + TRIO_ARENA_H) % TRIO_ARENA_H;
+          ctx.fillStyle = biomeId === 'swamp' ? '#a6ff9e' : '#fff6a6';
+          ctx.globalAlpha = 0.32 + 0.38 * (0.5 + 0.5 * Math.sin(s.elapsed * 2.6 + seed));
+          ctx.fillRect(Math.round(px), Math.round(py), 3, 3);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // 10d. Subtle atmospheric Stage Mutator overlay
       if (st.mutatorTintRgba) {
         ctx.fillStyle = st.mutatorTintRgba;
         ctx.fillRect(0, 0, TRIO_ARENA_W, TRIO_ARENA_H);
@@ -1171,6 +1278,19 @@ export function BattlefieldCanvas({
           const fy = ((i * 113 + s.elapsed * (st.mutatorId === 'gold_rain' ? 140 : 65)) % TRIO_ARENA_H);
           ctx.fillRect(Math.round(fx), Math.round(fy), st.mutatorId === 'gold_rain' ? 3 : 4, st.mutatorId === 'gold_rain' ? 10 : 4);
         }
+      }
+
+      // 10e. Kill Streak Fever warm golden edge sparks at ×5+
+      if (st.streakCount >= 5) {
+        const intensity = Math.min(1, (st.streakCount - 4) / 10);
+        ctx.fillStyle = st.streakCount >= 10 ? '#ff9d47' : '#ffdf6b';
+        ctx.globalAlpha = 0.4 + intensity * 0.45;
+        for (let i = 0; i < 10; i++) {
+          const sxp = i % 2 === 0 ? 6 + (i % 3) * 4 : TRIO_ARENA_W - 10 - (i % 3) * 4;
+          const syp = TRIO_ARENA_H - ((i * 64 + s.elapsed * 115) % TRIO_ARENA_H);
+          ctx.fillRect(Math.round(sxp), Math.round(syp), 4, 8);
+        }
+        ctx.globalAlpha = 1;
       }
 
       // 11. Range label badge drawn above props/towers so trees never obscure it
@@ -1256,8 +1376,10 @@ export function BattlefieldCanvas({
           height={TRIO_ARENA_H}
           data-testid="battlefield-canvas"
           onClick={(e) => {
-            if (activeSpellTargeting || !stateRef.current.onMoveHero) return;
+            if (activeSpellTargeting) return;
             e.stopPropagation();
+            onDeselect();
+            if (!stateRef.current.onMoveHero) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const ax = Math.max(36, Math.min(TRIO_ARENA_W - 36, ((e.clientX - rect.left) / rect.width) * TRIO_ARENA_W));
             const ay = Math.max(60, Math.min(TRIO_ARENA_H - 42, ((e.clientY - rect.top) / rect.height) * TRIO_ARENA_H));

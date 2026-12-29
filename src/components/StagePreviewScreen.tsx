@@ -47,6 +47,7 @@ import {
   getHeroEffectiveDamage,
   stepHeroMovement,
 } from '../game/heroSystem';
+import { getHeroThumb128 } from '../game/canvasSpriteCache';
 import {
   PERK_DEFS,
   buildEndlessWave,
@@ -204,6 +205,13 @@ export function StagePreviewScreen({
   const [activePerks, setActivePerks] = useState<PerkId[]>([]);
   const [perkChoices, setPerkChoices] = useState<PerkId[] | null>(null);
   const [endlessBest, setEndlessBest] = useState<number>(() => loadEndlessBestWave());
+  const [streakCount, setStreakCount] = useState<number>(0);
+  const [heroSkillCdDisplay, setHeroSkillCdDisplay] = useState<number>(0);
+  const [heroIsDeadDisplay, setHeroIsDeadDisplay] = useState<boolean>(false);
+  const streakCountRef = useRef<number>(0);
+  const streakTimerRef = useRef<number>(0);
+  const lastStreakDisplayRef = useRef<number>(0);
+  const lastHeroCdDisplayRef = useRef<string>('0:0');
   const draftShownWaveRef = useRef<number>(0);
   const activePerksRef = useRef<PerkId[]>(activePerks);
   activePerksRef.current = activePerks;
@@ -328,6 +336,13 @@ export function StagePreviewScreen({
       activePerksRef.current = [];
       setPerkChoices(null);
       draftShownWaveRef.current = 0;
+      streakCountRef.current = 0;
+      streakTimerRef.current = 0;
+      lastStreakDisplayRef.current = 0;
+      lastHeroCdDisplayRef.current = '0:0';
+      setStreakCount(0);
+      setHeroSkillCdDisplay(0);
+      setHeroIsDeadDisplay(false);
     },
     [],
   );
@@ -563,6 +578,8 @@ export function StagePreviewScreen({
               }
               goldEarned += en.rewardGold;
               killsGained += 1;
+              streakCountRef.current += 1;
+              streakTimerRef.current = 3.8;
               continue;
             }
 
@@ -661,6 +678,8 @@ export function StagePreviewScreen({
                 if (hero.hp <= 0) {
                   hero.hp = 0;
                   hero.isDead = true;
+                  hero.dieAnimAge = 0;
+                  hero.animState = 'die';
                   hero.reviveTimer = Math.max(4, heroDef.reviveSec / perkMods.heroMightMult);
                 }
               }
@@ -687,9 +706,13 @@ export function StagePreviewScreen({
             hero.attackAnimTimer = Math.max(0, hero.attackAnimTimer - dt);
             hero.skillPulseTimer = Math.max(0, hero.skillPulseTimer - dt);
             if (hero.isDead) {
+              hero.dieAnimAge += dt;
+              hero.animState = 'die';
               hero.reviveTimer -= dt;
               if (hero.reviveTimer <= 0) {
                 hero.isDead = false;
+                hero.dieAnimAge = 0;
+                hero.animState = 'idle';
                 hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult);
                 hero.hp = hero.maxHp;
                 s.pops.push({
@@ -783,6 +806,26 @@ export function StagePreviewScreen({
               }
               hero.animState = hero.attackAnimTimer > 0 ? 'attack' : moving ? 'walk' : 'idle';
             }
+
+            const heroCdInt = Math.ceil(hero.skillCooldown);
+            const heroHudKey = `${hero.isDead ? 1 : 0}:${heroCdInt}`;
+            if (heroHudKey !== lastHeroCdDisplayRef.current) {
+              lastHeroCdDisplayRef.current = heroHudKey;
+              setHeroSkillCdDisplay(heroCdInt);
+              setHeroIsDeadDisplay(hero.isDead);
+            }
+          }
+
+          // Tick Kill Streak Fever decay
+          if (streakTimerRef.current > 0) {
+            streakTimerRef.current -= dt;
+            if (streakTimerRef.current <= 0) {
+              streakCountRef.current = 0;
+            }
+          }
+          if (streakCountRef.current !== lastStreakDisplayRef.current) {
+            lastStreakDisplayRef.current = streakCountRef.current;
+            setStreakCount(streakCountRef.current);
           }
 
           // Update top Boss HP bar cleanly only when value changes
@@ -858,10 +901,18 @@ export function StagePreviewScreen({
                   ? Math.round(baseStats.damage * perkMods.cannonDmgMult)
                   : baseStats.damage,
               range: baseStats.range + curMut.rangeBonus,
-              fireRate:
-                tower.typeId === 'archer'
-                  ? Number((baseStats.fireRate * perkMods.archerFireRateMult).toFixed(2))
-                  : baseStats.fireRate,
+              fireRate: (() => {
+                const streakBoost =
+                  streakCountRef.current >= 15
+                    ? 1.3
+                    : streakCountRef.current >= 10
+                      ? 1.22
+                      : streakCountRef.current >= 5
+                        ? 1.15
+                        : 1;
+                const archMult = tower.typeId === 'archer' ? perkMods.archerFireRateMult : 1;
+                return Number((baseStats.fireRate * archMult * streakBoost).toFixed(2));
+              })(),
               splashRadius:
                 tower.typeId === 'cannon' && baseStats.splashRadius
                   ? baseStats.splashRadius + perkMods.cannonSplashBonus
@@ -1457,6 +1508,83 @@ export function StagePreviewScreen({
     [handleCastSpellAt],
   );
 
+  const handleTriggerHeroSkill = useCallback(() => {
+    if (outcomeRef.current !== 'playing') return;
+    const s = simRef.current;
+    const hero = s.hero;
+    if (!hero || hero.isDead || hero.skillCooldown > 0) return;
+    const heroDef = HERO_DEFS[hero.heroId];
+    const perkMods = computePerkModifiers(activePerksRef.current);
+    const metrics = metricsRef.current;
+
+    let targetX = hero.x;
+    let targetY = hero.y;
+    let bestD = Infinity;
+    for (const en of s.enemies) {
+      if (en.hp <= 0) continue;
+      const ep = samplePolylineAt(metrics, en.progress);
+      const d = Math.hypot(ep.x - hero.x, ep.y - hero.y);
+      if (d < bestD) {
+        bestD = d;
+        targetX = ep.x;
+        targetY = ep.y;
+      }
+    }
+
+    const cx = hero.heroId === 'knight' ? hero.x : bestD < Infinity ? targetX : hero.x;
+    const cy = hero.heroId === 'knight' ? hero.y : bestD < Infinity ? targetY : hero.y;
+    hero.facing = cx >= hero.x ? 1 : -1;
+    hero.skillCooldown = heroDef.skillCooldown * perkMods.spellCooldownMult;
+    hero.attackAnimTimer = 0.52;
+    hero.skillPulseTimer = 0.65;
+
+    const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult) * 2.4);
+    const radius = (heroDef.splashRadius || 78) + 28;
+    s.blasts.push({
+      id: s.nextId++,
+      kind: 'heroSkill',
+      x: cx,
+      y: cy,
+      radius,
+      age: 0,
+      duration: 0.58,
+      color: heroDef.accentColor,
+    });
+    s.shakeTimer = Math.max(s.shakeTimer, 0.22);
+
+    for (const en of s.enemies) {
+      if (en.hp <= 0) continue;
+      const ep = samplePolylineAt(metrics, en.progress);
+      if (Math.hypot(ep.x - cx, ep.y - cy) <= radius + 16) {
+        let rem = hDmg;
+        if ((en.shield ?? 0) > 0) {
+          const absorbed = Math.min(en.shield ?? 0, rem);
+          en.shield = (en.shield ?? 0) - absorbed;
+          rem -= absorbed;
+        }
+        if (rem > 0) en.hp -= rem;
+        en.hitFlash = 1;
+        if (heroDef.stunDuration > 0) en.stunTimer = Math.max(en.stunTimer, heroDef.stunDuration + 0.3);
+        if (heroDef.slowFactor > 0) {
+          en.slowFactor = Math.max(en.slowFactor, Math.min(0.75, heroDef.slowFactor + 0.1));
+          en.slowTimer = Math.max(en.slowTimer, heroDef.slowDuration + 0.6);
+        }
+      }
+    }
+
+    s.pops.push({
+      id: s.nextId++,
+      x: hero.x,
+      y: hero.y - 48,
+      text: `${heroDef.skillName.toUpperCase()}!`,
+      color: heroDef.accentColor,
+      age: 0,
+      duration: 0.85,
+    });
+    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+    setHeroSkillCdDisplay(Math.ceil(hero.skillCooldown));
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (outcomeRef.current !== 'playing') return;
@@ -1468,10 +1596,11 @@ export function StagePreviewScreen({
       if (k === 'q') handleSpellButton('arrowRain');
       else if (k === 'w') handleSpellButton('meteor');
       else if (k === 'e') handleSpellButton('freeze');
+      else if (k === 'r') handleTriggerHeroSkill();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSpellButton]);
+  }, [handleSpellButton, handleTriggerHeroSkill]);
 
   const handleBuild = (typeId: TowerTypeId) => {
     if (selectedSlotIdx === null) return;
@@ -1703,6 +1832,7 @@ export function StagePreviewScreen({
         onCastSpellAt={handleCastSpellAt}
         mutatorId={mutator.id}
         mutatorTintRgba={mutator.tintRgba}
+        streakCount={streakCount}
         onMoveHero={(x, y) => {
           const h = simRef.current.hero;
           if (!h || h.isDead || outcomeRef.current !== 'playing') return;
@@ -1862,7 +1992,56 @@ export function StagePreviewScreen({
                 </button>
               );
             })}
+            {/* Manual Hero Ultimate Button (R hotkey) */}
+            {(() => {
+              const hDef = HERO_DEFS[meta.equippedHeroId];
+              const ready = !heroIsDeadDisplay && heroSkillCdDisplay <= 0;
+              return (
+                <button
+                  type="button"
+                  data-hero-skill-btn="true"
+                  disabled={!ready}
+                  aria-label={`Kỹ năng tướng ${hDef.skillName} (R)${ready ? '' : ` hồi ${heroSkillCdDisplay} giây`}`}
+                  onClick={handleTriggerHeroSkill}
+                  style={{
+                    backgroundColor: ready ? '#3a2b1d' : '#2a221f',
+                    borderColor: ready ? hDef.accentColor : '#5e524d',
+                  }}
+                  className="relative ml-0.5 flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-11 sm:w-14"
+                >
+                  <img
+                    src={getHeroThumb128(meta.equippedHeroId, 0)}
+                    alt={hDef.name}
+                    className="pixelated h-5 w-5 object-contain sm:h-6 sm:w-6"
+                  />
+                  <span className="truncate text-[8.5px] leading-none text-[#fff9e8] sm:text-[9px]">
+                    {heroIsDeadDisplay ? 'Hồi...' : ready ? 'Chiêu R' : `${heroSkillCdDisplay}s`}
+                  </span>
+                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+                    R
+                  </span>
+                </button>
+              );
+            })()}
           </div>
+
+          {streakCount >= 3 ? (
+            <div
+              data-streak-badge="true"
+              className="pixel-panel-dark pointer-events-none inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px]"
+              style={{
+                color: streakCount >= 15 ? '#ff7c4d' : streakCount >= 10 ? '#ffbd4a' : '#ffdf6b',
+                borderColor: streakCount >= 10 ? '#ff9d47' : '#d9a42e',
+              }}
+            >
+              <span>Liên Kích ×{streakCount}</span>
+              {streakCount >= 5 ? (
+                <span className="text-[9px] text-[#fff4bd]">
+                  +{streakCount >= 15 ? 30 : streakCount >= 10 ? 22 : 15}% tốc
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </footer>
       ) : null}
 

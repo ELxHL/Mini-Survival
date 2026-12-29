@@ -4,31 +4,71 @@ import {
   ALL_HERO_IDS,
   DEFAULT_HERO_ID,
   HERO_DEFS,
+  HERO_FOOT_ROW,
+  HERO_FRAME_COUNTS,
+  HERO_SPRITE_H,
   HERO_SPRITE_SPECS,
+  HERO_SPRITE_W,
   createInitialHeroState,
   getHeroEffectiveDamage,
   isHeroId,
+  resolveHeroAnimFrame,
   stepHeroMovement,
+  type HeroAnimState,
 } from './heroSystem';
 
-test('all 3 heroes have valid sprite matrices and stats', () => {
+const HERO_STATES: HeroAnimState[] = ['idle', 'walk', 'attack', 'die'];
+
+test('all 3 heroes have crisp 32x36 sprites with 50 frames (15 idle / 15 walk / 15 attack / 5 die)', () => {
   assert.deepEqual(ALL_HERO_IDS, ['knight', 'ranger', 'frost_mage']);
+  assert.deepEqual(HERO_FRAME_COUNTS, { idle: 15, walk: 15, attack: 15, die: 5 });
+
   for (const id of ALL_HERO_IDS) {
     const def = HERO_DEFS[id];
     assert.ok(def.maxHp > 100);
     assert.ok(def.damage > 10);
     assert.ok(def.moveSpeed > 100);
+
     const spec = HERO_SPRITE_SPECS[id];
-    assert.ok(spec.idle.length >= 2);
-    assert.ok(spec.attack.length >= 2);
-    for (const row of spec.idle[0]) {
-      assert.equal(row.length, spec.idle[0][0].length);
+    assert.ok(HERO_FOOT_ROW > 0 && HERO_FOOT_ROW < HERO_SPRITE_H - 1);
+
+    let total = 0;
+    for (const st of HERO_STATES) {
+      const frames = spec[st];
+      assert.equal(frames.length, HERO_FRAME_COUNTS[st], `${id}.${st} frame count`);
+      total += frames.length;
+      const distinct = new Set(frames.map((f) => f.join('\n'))).size;
+      assert.ok(distinct >= 4, `${id}.${st} should have lively distinct motion`);
+
+      for (let f = 0; f < frames.length; f++) {
+        const frame = frames[f];
+        assert.equal(frame.length, HERO_SPRITE_H, `${id}.${st}[${f}] height`);
+        for (let y = 0; y < frame.length; y++) {
+          assert.equal(frame[y].length, HERO_SPRITE_W, `${id}.${st}[${f}] row ${y} width`);
+          for (const ch of frame[y]) {
+            if (ch === '.') continue;
+            assert.ok(ch in spec.palette, `${id}.${st}[${f}] unknown palette char '${ch}'`);
+          }
+        }
+      }
     }
+    assert.equal(total, 50, `${id} must total 50 animation frames`);
   }
+});
+
+test('resolveHeroAnimFrame loops idle/walk/attack and clamps die at frame 4', () => {
+  assert.equal(resolveHeroAnimFrame('idle', 0, 10), 0);
+  assert.equal(resolveHeroAnimFrame('idle', 1.5, 10), 0);
+  assert.equal(resolveHeroAnimFrame('walk', 0.7, 10), 7);
+  assert.equal(resolveHeroAnimFrame('attack', 1.4, 10), 14);
+  assert.equal(resolveHeroAnimFrame('die', 0, 8), 0);
+  assert.equal(resolveHeroAnimFrame('die', 0.3, 8), 2);
+  assert.equal(resolveHeroAnimFrame('die', 5, 8), 4);
 });
 
 test('stepHeroMovement moves smoothly toward target and flips facing', () => {
   const hero = createInitialHeroState(DEFAULT_HERO_ID, 500, 300);
+  assert.equal(hero.dieAnimAge, 0);
   hero.targetX = 620;
   hero.targetY = 300;
   const moved = stepHeroMovement(hero, 0.5, 1000, 560);

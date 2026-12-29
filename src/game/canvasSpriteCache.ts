@@ -4,7 +4,12 @@ import {
   upscaleTo64x64,
   type Hd64GridResult,
 } from './pixelHd64';
-import { HERO_SPRITE_SPECS, type HeroId } from './heroSystem';
+import {
+  HERO_FOOT_ROW,
+  HERO_SPRITE_SPECS,
+  type HeroAnimState,
+  type HeroId,
+} from './heroSystem';
 import {
   PIXEL_PROP_SPECS,
   PIXEL_TOWER_PAD_GRID,
@@ -257,7 +262,7 @@ export function warmupStageBitmaps64(
 
 export function getHeroBitmap128(
   heroId: HeroId,
-  state: 'idle' | 'walk' | 'attack',
+  state: HeroAnimState,
   frameIdx: number,
   flashWhite = false,
 ): HTMLCanvasElement {
@@ -269,9 +274,9 @@ export function getHeroBitmap128(
     () =>
       upscaleTo64x64(frames[idx], spec.palette, {
         anchorMode: 'bottom',
-        srcFootRow: 16,
+        srcFootRow: HERO_FOOT_ROW,
         targetFootRow: 61,
-        fitMaxW: 60,
+        fitMaxW: 58,
         fitMaxH: 60,
         refineOutline: true,
         directionalShade: true,

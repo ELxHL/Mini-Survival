@@ -16,7 +16,7 @@ import {
 } from './pixelTowers';
 
 const TOWER_IDS = ['archer', 'cannon', 'mage'] as const;
-const SKIN_TIERS = ['common', 'uncommon'] as const;
+const SKIN_TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'] as const;
 const STATES: SpriteAnimState[] = ['idle', 'walk', 'attack', 'die'];
 
 function decodeSvgDataUrl(uri: string): string {
@@ -37,7 +37,7 @@ function getOpaqueSpan(row: string): { first: number; last: number } {
   return { first, last };
 }
 
-test('both Phổ biến (common) and Thông thường (uncommon) pixel tower skins use split unflipped bases + 50-frame (15/15/15/5) defenders and differ visually', () => {
+test('all 5 tower skin tiers (Phổ biến -> Huyền thoại) use split unflipped bases + 50-frame (15/15/15/5) defenders and differ visually', () => {
   assert.equal(PIXEL_TOWER_ATTACK_FRAMES, 15);
 
   for (const id of TOWER_IDS) {
@@ -88,20 +88,27 @@ test('both Phổ biến (common) and Thông thường (uncommon) pixel tower ski
       });
     }
 
-    // Common and Uncommon skins must be visibly distinct
-    const commonSpec = getTowerSpecForRarity(id, 'common');
-    const uncommonSpec = getTowerSpecForRarity(id, 'uncommon');
-    const legendarySpec = getTowerSpecForRarity(id, 'legendary');
-    assert.equal(uncommonSpec, legendarySpec, `${id} legendary should use upgraded base skin`);
-    assert.notDeepEqual(
-      commonSpec.baseFrames[0],
-      uncommonSpec.baseFrames[0],
-      `${id} common and uncommon skins must have distinct bases`,
+    // Every rarity tier must produce a visually distinct base geometry
+    const serializedBases = SKIN_TIERS.map((tier) =>
+      getTowerSpecForRarity(id, tier).baseFrames[0].join('\n'),
+    );
+    assert.equal(
+      new Set(serializedBases).size,
+      SKIN_TIERS.length,
+      `${id} all 5 rarity tiers must have distinct base geometry`,
+    );
+    const serializedPalettes = SKIN_TIERS.map((tier) =>
+      JSON.stringify(getTowerSpecForRarity(id, tier).palette),
+    );
+    assert.equal(
+      new Set(serializedPalettes).size,
+      SKIN_TIERS.length,
+      `${id} all 5 rarity tiers must have distinct palettes`,
     );
   }
 });
 
-test('rendered tower layers and composites emit crispEdges 40x48 SVG data URIs for both tiers', () => {
+test('rendered tower layers and composites emit crispEdges 40x48 SVG data URIs for all 5 tiers', () => {
   for (const id of TOWER_IDS) {
     assert.equal(PIXEL_TOWER_FRAMES[id].frames.length, 15);
     assert.equal(PIXEL_TOWER_LAYERS[id].base.length, 4);
