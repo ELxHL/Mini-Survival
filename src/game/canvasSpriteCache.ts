@@ -1,51 +1,33 @@
 import type { AssetPropId } from './assetManifest';
 import type { HeroAnimState, HeroId } from './heroSystem';
+import { renderHiResEnemy80, renderHiResHero96 } from './hiResPixelEntities';
 import {
-  getPaintedAssetsVersion,
-  onPaintedAssetsReady,
-  preloadCorePaintedAssets,
-  renderPaintedEnemy256,
-  renderPaintedHero256,
-  renderPaintedProp256,
-  renderPaintedTowerBase256,
-  renderPaintedTowerChar256,
-  renderPaintedTowerComposite256,
-  renderPaintedTowerPad256,
-} from './paintedSpriteEngine';
+  renderHiResTowerBase128,
+  renderHiResTowerChar128,
+  renderHiResTowerComposite128,
+} from './hiResPixelTowers';
+import { renderHiResProp72, renderHiResTowerPad96 } from './hiResPixelWorld';
 import type { PixelEnemyKey, SpriteAnimState } from './pixelSprites';
 import type { TowerRarityId, TowerTypeId } from './towerData';
-import { renderVectorEnemy256 } from './vectorEnemies256';
-import { renderVectorHero256 } from './vectorHeroes256';
-import { renderVectorProp256, renderVectorTowerPad256 } from './vectorProps256';
-import {
-  renderVectorTowerBase256,
-  renderVectorTowerChar256,
-  renderVectorTowerComposite256,
-} from './vectorTowers256';
 
 /**
- * Hand-Painted Kingdom Rush / Gold Tower Defense Sprite Cache (256×256).
- * Serves authentic hand-painted WebP composites once loaded, falling back
- * instantaneously during the first ~40ms decode or headless unit tests.
+ * Pure-Code High-Resolution Pixel Art Sprite Cache:
+ *  - 128×128 Towers (split 4-frame base + 15-frame defender + composite)
+ *  - 96×96 Heroes (60 animation frames: 10 idle / 15 walk / 30 attack / 5 die)
+ *  - 80×80 Enemies & Bosses (50 frames: 15 idle / 15 walk / 15 attack / 5 die)
+ *  - 72×72 Scenery Props (animated windmill / campfire / lanternPost) & 96×64 Cobblestone Pad
+ * Zero blurry WebPs, zero CSS hue-rotate swaps, zero smoothing.
  */
 
 const bitmapCache = new Map<string, HTMLCanvasElement>();
 const pngThumbCache = new Map<string, string>();
-let lastAssetVer = -1;
 
-function syncCacheVersion(): void {
-  const v = getPaintedAssetsVersion();
-  if (v !== lastAssetVer) {
-    lastAssetVer = v;
-    bitmapCache.clear();
-    pngThumbCache.clear();
-  }
+export function preloadCorePaintedAssets(): void {
+  // Pure-code procedural pixel buffers generate synchronously on demand — no network preload needed.
 }
 
-export { onPaintedAssetsReady, preloadCorePaintedAssets };
-
-if (typeof Image !== 'undefined') {
-  preloadCorePaintedAssets();
+export function onPaintedAssetsReady(_cb: () => void): () => void {
+  return () => {};
 }
 
 export interface EnemyBitmapInfo64 {
@@ -56,14 +38,14 @@ export interface EnemyBitmapInfo64 {
 const ENEMY_HEAD_TOP_FRAC: Record<PixelEnemyKey, number> = {
   coral: 0.36,
   amber: 0.22,
-  boar: 0.24,
-  shaman: 0.18,
-  lizard: 0.24,
+  boar: 0.26,
+  shaman: 0.16,
+  lizard: 0.22,
   teal: 0.20,
-  troll: 0.16,
+  troll: 0.15,
   knight: 0.14,
   violet: 0.16,
-  wyvern: 0.10,
+  wyvern: 0.12,
 };
 
 export function getEnemyBitmapInfo64(
@@ -72,18 +54,12 @@ export function getEnemyBitmapInfo64(
   frameIdx: number,
   flashWhite = false,
 ): EnemyBitmapInfo64 {
-  syncCacheVersion();
   const idx = Math.max(0, Math.round(frameIdx) % (state === 'die' ? 5 : 15));
-  const key = `pEn:${enemyKey}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  const key = `hrEn:${enemyKey}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
   let canvas = bitmapCache.get(key);
   if (!canvas) {
-    const painted = renderPaintedEnemy256(enemyKey, state, idx, flashWhite);
-    if (painted) {
-      canvas = painted;
-      bitmapCache.set(key, canvas);
-    } else {
-      canvas = renderVectorEnemy256(enemyKey, state, idx, flashWhite);
-    }
+    canvas = renderHiResEnemy80(enemyKey, state, idx, flashWhite);
+    bitmapCache.set(key, canvas);
   }
   return {
     canvas,
@@ -105,17 +81,14 @@ export function getTowerBaseBitmap64(
   baseFrameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  syncCacheVersion();
   const idx = ((Math.round(baseFrameIdx) % 4) + 4) % 4;
-  const key = `pTwBase:${rarity}:${typeId}:${idx}`;
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedTowerBase256(typeId, rarity, idx);
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const key = `hrTwBase:${rarity}:${typeId}:${idx}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResTowerBase128(typeId, rarity, idx);
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorTowerBase256(typeId, rarity, idx);
+  return canvas;
 }
 
 export function getTowerCharBitmap64(
@@ -124,17 +97,14 @@ export function getTowerCharBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `pTwChar:${rarity}:${typeId}:${state}:${idx}`;
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedTowerChar256(typeId, rarity, state, idx);
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const key = `hrTwChar:${rarity}:${typeId}:${state}:${idx}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResTowerChar128(typeId, rarity, state, idx);
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorTowerChar256(typeId, rarity, state, idx);
+  return canvas;
 }
 
 export function getTowerCompositeBitmap64(
@@ -142,17 +112,14 @@ export function getTowerCompositeBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `pTwFull:${rarity}:${typeId}:${idx}`;
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedTowerComposite256(typeId, rarity, idx);
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const key = `hrTwFull:${rarity}:${typeId}:${idx}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResTowerComposite128(typeId, rarity, idx);
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorTowerComposite256(typeId, rarity, idx);
+  return canvas;
 }
 
 export function getTowerCompositeThumb64(
@@ -160,18 +127,14 @@ export function getTowerCompositeThumb64(
   frameIdx = 0,
   rarity: TowerRarityId = 'uncommon',
 ): string {
-  syncCacheVersion();
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `pTwFull:${rarity}:${typeId}:${idx}`;
-  const cached = pngThumbCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedTowerComposite256(typeId, rarity, idx);
-  if (painted) {
-    const url = painted.toDataURL('image/png');
+  const key = `hrTwFull:${rarity}:${typeId}:${idx}`;
+  let url = pngThumbCache.get(key);
+  if (!url) {
+    url = getTowerCompositeBitmap64(typeId, idx, rarity).toDataURL('image/png');
     pngThumbCache.set(key, url);
-    return url;
   }
-  return renderVectorTowerComposite256(typeId, rarity, idx).toDataURL('image/png');
+  return url;
 }
 
 export function getPropBitmap64(
@@ -179,30 +142,24 @@ export function getPropBitmap64(
   frameIdx = 0,
   _isGroundDetail = false,
 ): HTMLCanvasElement {
-  syncCacheVersion();
-  const idx = ((Math.round(frameIdx) % 4) + 4) % 4;
-  const key = `pProp:${propId}`;
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedProp256(propId);
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const idx = propId === 'windmill' || propId === 'campfire' || propId === 'lanternPost' ? Math.abs(Math.round(frameIdx)) % 2 : 0;
+  const key = `hrProp:${propId}:${idx}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResProp72(propId, idx);
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorProp256(propId, idx);
+  return canvas;
 }
 
 export function getTowerPadBitmap64(): HTMLCanvasElement {
-  syncCacheVersion();
-  const key = 'pUi:towerPad';
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedTowerPad256();
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const key = 'hrUi:towerPad';
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResTowerPad96();
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorTowerPad256();
+  return canvas;
 }
 
 export function warmupStageBitmaps64(
@@ -210,7 +167,6 @@ export function warmupStageBitmaps64(
   enemyKeys: readonly PixelEnemyKey[],
 ): void {
   if (typeof document === 'undefined') return;
-  preloadCorePaintedAssets();
   getTowerPadBitmap64();
   for (const pid of propIds) getPropBitmap64(pid, 0);
   for (const tid of ['archer', 'cannon', 'mage'] as const) {
@@ -233,30 +189,24 @@ export function getHeroBitmap128(
   frameIdx: number,
   flashWhite = false,
 ): HTMLCanvasElement {
-  syncCacheVersion();
   const maxFrames = state === 'idle' ? 10 : state === 'walk' ? 15 : state === 'attack' ? 30 : 5;
   const idx = ((Math.round(frameIdx) % maxFrames) + maxFrames) % maxFrames;
-  const key = `pHero:${heroId}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
-  const cached = bitmapCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedHero256(heroId, state, idx, flashWhite);
-  if (painted) {
-    bitmapCache.set(key, painted);
-    return painted;
+  const key = `hrHero:${heroId}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderHiResHero96(heroId, state, idx, flashWhite);
+    bitmapCache.set(key, canvas);
   }
-  return renderVectorHero256(heroId, state, idx, flashWhite);
+  return canvas;
 }
 
 export function getHeroThumb128(heroId: HeroId, frameIdx = 0): string {
-  syncCacheVersion();
-  const key = `pHeroThumb:${heroId}:${frameIdx}`;
-  const cached = pngThumbCache.get(key);
-  if (cached) return cached;
-  const painted = renderPaintedHero256(heroId, 'idle', frameIdx);
-  if (painted) {
-    const url = painted.toDataURL('image/png');
+  const idx = ((Math.round(frameIdx) % 10) + 10) % 10;
+  const key = `hrHeroThumb:${heroId}:${idx}`;
+  let url = pngThumbCache.get(key);
+  if (!url) {
+    url = getHeroBitmap128(heroId, 'idle', idx, false).toDataURL('image/png');
     pngThumbCache.set(key, url);
-    return url;
   }
-  return renderVectorHero256(heroId, 'idle', frameIdx).toDataURL('image/png');
+  return url;
 }

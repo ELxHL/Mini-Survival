@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GAME_ASSETS } from './game/assetManifest';
 import {
   clearCampaignProgress,
   getHighestUnlockedStage,
@@ -13,6 +12,7 @@ import {
   onPaintedAssetsReady,
   preloadCorePaintedAssets,
 } from './game/canvasSpriteCache';
+import { getHiResLobbyBackdropUrl } from './game/hiResPixelWorld';
 import { renderSunFalconConceptSheet } from './game/legendarySunFalconTower';
 import { renderArcherLineupSheet } from './game/archerLineupPixel';
 import {
@@ -235,8 +235,10 @@ export default function App() {
 
   const heroThumbUrl = useMemo(() => {
     if (typeof document === 'undefined') return '';
-    return getHeroThumb128(meta.equippedHeroId, frameTick % 2);
+    return getHeroThumb128(meta.equippedHeroId, frameTick % 10);
   }, [meta.equippedHeroId, frameTick]);
+
+  const lobbyBackdropUrl = useMemo(() => getHiResLobbyBackdropUrl(), []);
 
   // TV Remote / Keyboard numeric shortcuts (1..7 actions, 8/9 stage switch, 0 toggle TV badges, Enter/Space start)
   useEffect(() => {
@@ -400,12 +402,12 @@ export default function App() {
         backgroundColor: '#263952',
       }}
     >
-      {/* Full-bleed winter fortress backdrop rendered via CSS background-size:cover for 100% legacy Samsung TV safety */}
+      {/* Full-bleed pure-code pixel art winter fortress backdrop */}
       <div
         aria-hidden="true"
         className="lobby-bg"
         style={{
-          backgroundImage: `url("${GAME_ASSETS.bg.lobbyWinter}")`,
+          backgroundImage: lobbyBackdropUrl ? `url("${lobbyBackdropUrl}")` : undefined,
         }}
       />
       <div aria-hidden="true" className="lobby-vignette" />
@@ -533,7 +535,7 @@ export default function App() {
               <div className="lobby-crest-inner">
                 <div className="lobby-title-row">
                   <PixelCrown className="lobby-svg-crown lobby-svg-crown-l" color="#eab242" />
-                  <h1 className="lobby-title">THỦ THÀNH 2D</h1>
+                  <h1 className="lobby-title">THỦ THÀNH PIXEL</h1>
                   <PixelCrown className="lobby-svg-crown lobby-svg-crown-r" color="#eab242" />
                 </div>
 
@@ -578,6 +580,7 @@ export default function App() {
                           draggable={false}
                           className="lobby-sprite-tower"
                           style={{
+                            imageRendering: 'pixelated',
                             width: squadCount >= 5 ? 58 : undefined,
                             height: squadCount >= 5 ? 58 : undefined,
                           }}
@@ -612,6 +615,7 @@ export default function App() {
                       alt={HERO_DEFS[meta.equippedHeroId].name}
                       draggable={false}
                       className="lobby-sprite-hero"
+                      style={{ imageRendering: 'pixelated' }}
                     />
                   ) : null}
                   <div className="lobby-xp-track">

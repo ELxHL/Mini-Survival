@@ -696,8 +696,7 @@ export function BattlefieldCanvas({
       const mod = st.layout.modular;
       const padBmp = getTowerPadBitmap64();
 
-      ctx.imageSmoothingEnabled = true;
-      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingEnabled = false;
       ctx.save();
       if (s.shakeTimer > 0) {
         const amp = Math.min(8, s.shakeTimer * 18);
@@ -851,10 +850,10 @@ export function BattlefieldCanvas({
             ctx.restore();
           }
 
-          // Crisp 128×128 tower rendered at 104×104 arena units (super readable!)
-          const twSize = 104;
+          // Crisp 128×128 high-res pixel tower rendered at 108×108 arena units
+          const twSize = 108;
           const twX = sx - twSize / 2;
-          const twY = sy - twSize + 18;
+          const twY = sy - twSize + 16;
           ctx.drawImage(baseBmp, twX, twY, twSize, twSize);
 
           const facing = anim?.facing ?? 1;
@@ -940,7 +939,7 @@ export function BattlefieldCanvas({
           animKey === 'attack' ? en.attackAge / 0.52 : s.elapsed + en.id * 0.13,
           animKey === 'idle' ? 8 : 12,
         );
-        const size = Math.round(getEnemySpriteSize(en.enemyKey, en.isBoss) * 1.18);
+        const size = Math.round(getEnemySpriteSize(en.enemyKey, en.isBoss) * 1.24);
         const { canvas: bmp, headTopFrac } = getEnemyBitmapInfo64(
           en.enemyKey,
           animKey,
@@ -1076,7 +1075,7 @@ export function BattlefieldCanvas({
           const hFps = hero.animState === 'attack' ? 28 : hero.animState === 'walk' ? 14 : 8;
           const hFrameIdx = resolveHeroAnimFrame(hero.animState, s.elapsed, hFps);
           const hBmp = getHeroBitmap128(hero.heroId, hero.animState, hFrameIdx, hero.hitFlash > 0.25);
-          const hSize = 80;
+          const hSize = 84;
           const hDrawY = hy - hSize + 10;
           if (hero.facing === -1) {
             ctx.save();
@@ -1173,7 +1172,7 @@ export function BattlefieldCanvas({
       }
       ctx.globalAlpha = 1;
 
-      // 9. Crisp projectiles (archer, cannon, mage)
+      // 9. Crisp High-Res Pixel Projectiles (archer feathered bolt, iron bomb shell, glowing rune orb)
       for (const pr of s.projectiles) {
         const px = Math.round(pr.x);
         const py = Math.round(pr.y);
@@ -1181,31 +1180,43 @@ export function BattlefieldCanvas({
           ctx.save();
           ctx.translate(px, py);
           ctx.rotate((pr.angleDeg * Math.PI) / 180);
-          ctx.fillStyle = '#694224';
-          ctx.fillRect(-14, -1.5, 22, 3);
-          ctx.fillStyle = '#fff9e8';
-          ctx.fillRect(8, -3.5, 4, 7);
-          ctx.fillStyle = '#7de889';
-          ctx.fillRect(12, -1.5, 3, 3);
-          ctx.fillStyle = '#2d9c5e';
-          ctx.fillRect(-16, -3.5, 4, 7);
+          ctx.fillStyle = INK;
+          ctx.fillRect(-16, -2, 30, 4);
+          ctx.fillStyle = '#945B35';
+          ctx.fillRect(-14, -1, 22, 2);
+          // Steel + gold arrow tip
+          ctx.fillStyle = '#E8F3FF';
+          ctx.fillRect(8, -3, 5, 6);
+          ctx.fillStyle = '#FFE066';
+          ctx.fillRect(12, -1, 4, 2);
+          // Crimson + white feathered fletching
+          ctx.fillStyle = '#CC3143';
+          ctx.fillRect(-17, -4, 5, 8);
+          ctx.fillStyle = '#FFFDF0';
+          ctx.fillRect(-15, -2, 3, 4);
           ctx.restore();
         } else if (pr.kind === 'cannon') {
           ctx.fillStyle = INK;
-          ctx.fillRect(px - 9, py - 9, 18, 18);
-          ctx.fillStyle = '#3a404a';
-          ctx.fillRect(px - 7, py - 7, 14, 14);
-          ctx.fillStyle = '#9aa6b5';
-          ctx.fillRect(px - 5, py - 5, 5, 5);
-          ctx.fillStyle = '#ffdf6b';
-          ctx.fillRect(px + 2, py - 10, 5, 5);
+          ctx.fillRect(px - 10, py - 10, 20, 20);
+          ctx.fillStyle = '#364154';
+          ctx.fillRect(px - 8, py - 8, 16, 16);
+          ctx.fillStyle = '#7D91AD';
+          ctx.fillRect(px - 6, py - 6, 8, 8);
+          ctx.fillStyle = '#E8F3FF';
+          ctx.fillRect(px - 5, py - 5, 3, 3);
+          ctx.fillStyle = '#FF7A24';
+          ctx.fillRect(px + 3, py - 11, 5, 5);
+          ctx.fillStyle = '#FFF6AD';
+          ctx.fillRect(px + 4, py - 10, 3, 3);
         } else {
-          ctx.fillStyle = '#1e74ab';
-          ctx.fillRect(px - 7, py - 7, 14, 14);
-          ctx.fillStyle = '#7de8c2';
-          ctx.fillRect(px - 5, py - 5, 10, 10);
-          ctx.fillStyle = '#f5feff';
-          ctx.fillRect(px - 2, py - 2, 4, 4);
+          ctx.fillStyle = '#16376E';
+          ctx.fillRect(px - 8, py - 8, 16, 16);
+          ctx.fillStyle = '#45E3FF';
+          ctx.fillRect(px - 6, py - 6, 12, 12);
+          ctx.fillStyle = '#F2FFFF';
+          ctx.fillRect(px - 3, py - 3, 6, 6);
+          ctx.fillStyle = '#C470FA';
+          ctx.fillRect(px - 10, py - 2, 3, 4);
         }
       }
 
@@ -1478,7 +1489,7 @@ export function BattlefieldCanvas({
     <div
       ref={containerRef}
       onClick={onDeselect}
-      className="relative min-h-0 flex-1 w-full overflow-hidden"
+      className="battle-backdrop-pattern relative min-h-0 flex-1 w-full overflow-hidden"
     >
       {/* Crisp 1000×560 pixel battlefield canvas (GPU accelerated, zero React DOM churn!) */}
       <div
@@ -1488,7 +1499,7 @@ export function BattlefieldCanvas({
           width: drawBox.width,
           height: drawBox.height,
         }}
-        className="absolute overflow-hidden border-2 border-[#251b18] shadow-[0_6px_0_rgba(24,18,14,0.34)]"
+        className="absolute overflow-hidden border-[3px] border-[#1b120e] shadow-[0_0_0_2px_rgba(255,224,102,0.22),0_8px_0_rgba(14,9,8,0.58)]"
       >
         <canvas
           ref={canvasRef}
@@ -1515,6 +1526,7 @@ export function BattlefieldCanvas({
             if (!stateRef.current.heroMoveMode || !stateRef.current.onMoveHero) return;
             stateRef.current.onMoveHero(ax, ay);
           }}
+          style={{ imageRendering: 'pixelated' }}
           className={`block h-full w-full ${heroMoveMode ? 'cursor-crosshair' : 'cursor-pointer'}`}
         />
 

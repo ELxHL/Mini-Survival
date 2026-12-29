@@ -94,10 +94,11 @@ input:focus-visible {
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: #263952;
+  background-color: #16223b;
   background-position: center center;
   background-repeat: no-repeat;
   background-size: cover;
+  image-rendering: pixelated;
   pointer-events: none;
   z-index: 0;
 }
@@ -233,55 +234,56 @@ input:focus-visible {
   flex-direction: column;
 }
 
-/* Ornate Medieval Title Crest — crisp rounded parchment plaque */
+/* Ornate Pixel Art Title Crest — crisp stepped bevel parchment plaque */
 .lobby-crest {
   position: relative;
   width: 100%;
   padding: 12px 16px 11px;
   text-align: center;
-  border-radius: 14px;
-  border: 2.5px solid #2b1a10;
-  background: linear-gradient(180deg, #fff8e6 0%, #f3e0b8 55%, #debe85 100%);
+  border-radius: 0;
+  border: 3px solid #1e141a;
+  background: linear-gradient(180deg, #fff4d2 0%, #edd39e 58%, #d4ae6a 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -4px 0 rgba(164, 122, 62, 0.42),
-    0 5px 0 #1c120d,
-    0 14px 28px rgba(0, 0, 0, 0.46);
+    inset 0 3px 0 #fffdf2,
+    inset 3px 0 0 #fff7de,
+    inset -3px 0 0 #c99d56,
+    inset 0 -4px 0 #b07f3a,
+    0 5px 0 #140d0a;
 }
 
 .lobby-crest-inner {
   position: relative;
-  border-radius: 9px;
-  border: 1.5px solid rgba(133, 92, 38, 0.32);
+  border-radius: 0;
+  border: 2px solid #8a622a;
   padding: 8px 12px 7px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(206, 162, 88, 0.1) 100%);
+  background: rgba(255, 248, 224, 0.36);
 }
 
 .lobby-rivet {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #ffe98a 0%, #d49622 100%);
-  border: 1.5px solid #3a2314;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  background-color: #ffd04d;
+  border: 2px solid #2b160b;
+  box-shadow: inset 2px 2px 0 #fff6ad;
 }
 
-.lobby-rivet-tl { top: 6px; left: 6px; }
-.lobby-rivet-tr { top: 6px; right: 6px; }
-.lobby-rivet-bl { bottom: 6px; left: 6px; }
-.lobby-rivet-br { bottom: 6px; right: 6px; }
+.lobby-rivet-tl { top: 5px; left: 5px; }
+.lobby-rivet-tr { top: 5px; right: 5px; }
+.lobby-rivet-bl { bottom: 5px; left: 5px; }
+.lobby-rivet-br { bottom: 5px; right: 5px; }
 
 .lobby-title {
   margin: 0;
-  font-size: 29px;
+  font-size: 28px;
   font-weight: 800;
   line-height: 1.08;
-  letter-spacing: 0.03em;
-  color: #3a1f10;
+  letter-spacing: 0.04em;
+  color: #2e180c;
   text-shadow:
-    0 1.5px 0 rgba(255, 252, 235, 0.9),
-    0 3px 0 rgba(102, 60, 20, 0.18);
+    0 2px 0 #fff8df,
+    2px 3px 0 rgba(112, 66, 22, 0.25);
 }
 
 .lobby-badges-row {
@@ -300,20 +302,19 @@ input:focus-visible {
   margin: 2px 4px;
 }
 
-/* Lit Medieval Stone & Oak Squad Pedestal */
+/* Lit Medieval Pixel Stone & Oak Squad Pedestal */
 .lobby-pedestal {
   position: relative;
   width: 100%;
   margin-top: 12px;
   padding: 12px 12px 11px;
-  border-radius: 14px;
-  border: 2.5px solid #1b120e;
-  background: linear-gradient(180deg, rgba(68, 49, 41, 0.96) 0%, rgba(40, 29, 24, 0.96) 65%, rgba(28, 20, 17, 0.98) 100%);
+  border-radius: 0;
+  border: 3px solid #150e0c;
+  background: linear-gradient(180deg, #433129 0%, #2a1e19 65%, #1d1411 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 222, 176, 0.2),
-    inset 0 -4px 0 rgba(16, 10, 8, 0.65),
-    0 5px 0 #140d0a,
-    0 14px 28px rgba(0, 0, 0, 0.48);
+    inset 0 2px 0 rgba(255, 220, 172, 0.22),
+    inset 0 -4px 0 #120b09,
+    0 5px 0 #100a08;
 }
 
 .lobby-slots-row {
@@ -342,10 +343,10 @@ input:focus-visible {
   -webkit-justify-content: flex-end;
   justify-content: flex-end;
   padding: 8px 4px 6px;
-  border-radius: 10px;
+  border-radius: 0;
   border: 2px solid #2b1f1a;
-  background: radial-gradient(ellipse at 50% 48%, rgba(255, 232, 180, 0.16) 0%, rgba(20, 14, 12, 0.72) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.22), 0 2px 6px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #2d2321 0%, #191210 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 244, 214, 0.16), inset 0 -3px 0 rgba(0, 0, 0, 0.45);
 }
 
 .lobby-hero-alcove {
@@ -362,15 +363,14 @@ input:focus-visible {
   -webkit-justify-content: flex-end;
   justify-content: flex-end;
   padding: 6px 5px 6px;
-  border-radius: 10px;
-  border: 2px solid #e0a630;
-  background: radial-gradient(ellipse at 50% 48%, rgba(255, 218, 102, 0.3) 0%, rgba(44, 29, 16, 0.88) 100%);
+  border-radius: 0;
+  border: 2px solid #ffd04d;
+  background: linear-gradient(180deg, #4f361b 0%, #2a1b0e 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 242, 186, 0.65),
-    inset 0 -3px 0 rgba(92, 58, 14, 0.65),
-    0 3px 0 #180f0a,
-    0 4px 10px rgba(0, 0, 0, 0.38);
-  transition: transform 90ms ease-out, filter 90ms ease-out;
+    inset 0 2px 0 rgba(255, 242, 186, 0.52),
+    inset 0 -3px 0 #1f1308,
+    0 3px 0 #140d09;
+  transition: transform 80ms steps(2), filter 80ms steps(2);
 }
 
 .lobby-hero-alcove:hover {
@@ -548,14 +548,15 @@ input:focus-visible {
   display: inline-flex;
   -webkit-align-items: center;
   align-items: center;
-  border-radius: 999px;
-  border: 1px solid rgba(110, 76, 36, 0.45);
+  border-radius: 0;
+  border: 2px solid #3d2514;
   background-color: #ead5a7;
-  color: #3d2514;
-  padding: 3px 10px;
+  color: #2e1a0c;
+  padding: 3px 9px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.15;
+  box-shadow: inset 0 1px 0 #fff7de;
 }
 
 .lobby-badge-dark {
@@ -563,62 +564,62 @@ input:focus-visible {
   display: inline-flex;
   -webkit-align-items: center;
   align-items: center;
-  border-radius: 999px;
-  border: 1.5px solid #1b120e;
-  background-color: #30231e;
+  border-radius: 0;
+  border: 2px solid #140d0b;
+  background-color: #2b1f1a;
   color: #ffe066;
-  padding: 3px 10px;
+  padding: 3px 9px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.15;
 }
 
 .lobby-diff-pill {
   margin-left: 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.4);
+  border-radius: 0;
+  border: 1.5px solid #140d0b;
   background-color: #1f1612;
   padding: 2px 7px;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.15;
 }
 
 .lobby-sprite-tower {
-  width: 102px;
-  height: 102px;
+  width: 108px;
+  height: 108px;
   display: block;
-  image-rendering: auto;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.5));
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(14, 9, 8, 0.72));
 }
 
 .lobby-sprite-hero {
-  width: 98px;
-  height: 98px;
+  width: 104px;
+  height: 104px;
   display: block;
-  image-rendering: auto;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.5));
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(14, 9, 8, 0.72));
 }
 
 .lobby-rarity-tag {
   display: inline-block;
   margin-top: 3px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 9px;
   font-weight: 800;
   line-height: 1.25;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
   color: #fffdf5;
-  background-color: rgba(18, 12, 10, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background-color: #16100e;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
   white-space: nowrap;
 }
 
 .lobby-slot-name {
   margin-top: 2px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.2;
   color: #fff7e2;
   white-space: nowrap;
@@ -641,11 +642,11 @@ input:focus-visible {
 
 .lobby-lv-badge {
   display: inline-block;
-  border-radius: 999px;
-  border: 1.5px solid #2b1a0c;
+  border-radius: 0;
+  border: 2px solid #2b1a0c;
   background: linear-gradient(180deg, #ffe27a 0%, #e5a125 100%);
   color: #2b1a0c;
-  padding: 1px 8px;
+  padding: 1px 7px;
   font-size: 10px;
   font-weight: 800;
   line-height: 1.2;
@@ -654,18 +655,18 @@ input:focus-visible {
 
 .lobby-xp-track {
   width: 62px;
-  height: 6px;
+  height: 7px;
   margin-top: 4px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 224, 130, 0.45);
+  border-radius: 0;
+  border: 1.5px solid #ffd04d;
   background-color: #16202e;
   overflow: hidden;
 }
 
 .lobby-xp-fill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #3ac9ff 0%, #7be3ff 100%);
+  border-radius: 0;
+  background: #45e3ff;
 }
 
 .lobby-cta-play-inner {
@@ -692,10 +693,10 @@ input:focus-visible {
   margin-right: 10px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background-color: rgba(18, 58, 18, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  border-radius: 0;
+  border: 2px solid #163b16;
+  background-color: #1d571e;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.25);
 }
 
 .lobby-cta-text-col {
@@ -719,7 +720,7 @@ input:focus-visible {
 .lobby-cta-sub {
   margin-top: 1px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: #e2ffdc;
   white-space: nowrap;
 }
@@ -748,7 +749,7 @@ input:focus-visible {
 .lobby-cta-endless-sub {
   margin-top: 1px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: #ffe8a3;
   white-space: nowrap;
 }
@@ -760,7 +761,7 @@ input:focus-visible {
   white-space: nowrap;
 }
 
-/* Tactile numeric keycap badge for TV remotes & keyboards */
+/* Tactile pixel numeric keycap badge for TV remotes & keyboards */
 .tv-key {
   display: -webkit-inline-flex;
   display: inline-flex;
@@ -771,14 +772,14 @@ input:focus-visible {
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
-  border-radius: 5px;
+  border-radius: 0;
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
   background-color: #1f1612;
   color: #ffe066;
-  border: 1.5px solid #ffe066;
-  box-shadow: 0 1px 0 #120c0a;
+  border: 2px solid #ffe066;
+  box-shadow: 0 2px 0 #120c0a;
   font-variant-numeric: tabular-nums;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
@@ -788,11 +789,10 @@ input:focus-visible {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid #1b120e;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
+  border: 2px solid #1b120e;
 }
 
 /* Portrait Mobile (iPhone/Android): balanced vertical spacing + sharp compact cards */
@@ -802,7 +802,7 @@ input:focus-visible {
   }
   .lobby-crest {
     padding: 10px 12px 9px;
-    border-radius: 12px;
+    border-radius: 0;
   }
   .lobby-crest-inner {
     padding: 7px 8px 6px;
@@ -813,7 +813,7 @@ input:focus-visible {
   .lobby-pedestal {
     margin-top: 10px;
     padding: 10px 9px 9px;
-    border-radius: 12px;
+    border-radius: 0;
   }
   .lobby-slots-row > * + * {
     margin-left: 6px;
@@ -821,15 +821,15 @@ input:focus-visible {
   .lobby-tower-alcove,
   .lobby-hero-alcove {
     padding: 6px 3px 5px;
-    border-radius: 9px;
+    border-radius: 0;
   }
   .lobby-sprite-tower {
-    width: 78px;
-    height: 78px;
+    width: 84px;
+    height: 84px;
   }
   .lobby-sprite-hero {
-    width: 76px;
-    height: 76px;
+    width: 80px;
+    height: 80px;
   }
   .lobby-col-right {
     margin-top: 12px;
@@ -901,7 +901,7 @@ input:focus-visible {
   }
   .lobby-crest {
     padding: 7px 10px 6px;
-    border-radius: 12px;
+    border-radius: 0;
   }
   .lobby-crest-inner {
     padding: 5px 8px 4px;
@@ -909,7 +909,7 @@ input:focus-visible {
   .lobby-pedestal {
     margin-top: 8px;
     padding: 8px 8px 7px;
-    border-radius: 12px;
+    border-radius: 0;
   }
   .lobby-sprite-tower,
   .lobby-sprite-hero {
@@ -951,46 +951,47 @@ input:focus-visible {
   }
 }
 
-/* Sleek Rounded 3D Beveled RPG Panels & Glossy Buttons (legacy TV & iOS safe) */
+/* Crisp Stepped-Bevel RPG Pixel Art Panels & Buttons (legacy TV & iOS safe) */
 .pixel-panel {
-  border-radius: 12px;
-  border: 2px solid #2b1d15;
-  background: linear-gradient(180deg, #fff8e6 0%, #eedbb6 100%);
+  border-radius: 0;
+  border: 3px solid #1e141a;
+  background: linear-gradient(180deg, #fff5dc 0%, #ead5aa 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -3px 0 rgba(164, 128, 72, 0.35),
-    0 4px 0 #1b120e,
-    0 10px 22px rgba(0, 0, 0, 0.38);
+    inset 0 2px 0 #fffdf4,
+    inset 2px 0 0 #fff8e2,
+    inset -2px 0 0 #caa05e,
+    inset 0 -3px 0 #b48642,
+    0 4px 0 #140d0a;
 }
 
 .pixel-panel-dark {
-  border-radius: 9px;
-  border: 1.5px solid #1a110d;
-  background: linear-gradient(180deg, #43322a 0%, #2a1e19 100%);
+  border-radius: 0;
+  border: 2px solid #150e0c;
+  background: linear-gradient(180deg, #3e2e27 0%, #261b17 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 224, 186, 0.16),
-    inset 0 -2px 0 rgba(12, 8, 6, 0.65),
-    0 2px 0 #140d0a;
+    inset 0 2px 0 rgba(255, 224, 186, 0.16),
+    inset 0 -2px 0 #110b09,
+    0 3px 0 #100a08;
 }
 
 .pixel-inset {
-  border-radius: 8px;
-  border: 1.5px solid #3c291b;
-  background-color: #d4bf98;
+  border-radius: 0;
+  border: 2px solid #3c291b;
+  background-color: #d8c296;
   box-shadow:
     inset 0 2px 0 rgba(102, 76, 42, 0.35),
-    inset 0 -1px 0 rgba(255, 250, 232, 0.6);
+    inset 0 -2px 0 rgba(255, 250, 232, 0.52);
 }
 
-/* Shared button press physics */
+/* Shared pixel button press physics */
 .pixel-btn,
 .pixel-btn-gold,
 .pixel-btn-dark,
 .pixel-btn-green,
 .pixel-btn-danger {
-  border-radius: 8px;
-  font-weight: 700;
-  transition: transform 75ms ease-out, filter 75ms ease-out;
+  border-radius: 0;
+  font-weight: 800;
+  transition: transform 60ms steps(2), filter 60ms steps(2);
 }
 
 .btn-royal-emerald,
@@ -1000,9 +1001,9 @@ input:focus-visible {
 .btn-royal-amethyst,
 .btn-royal-parchment,
 .btn-royal-iron {
-  border-radius: 10px;
+  border-radius: 0;
   font-weight: 800;
-  transition: transform 75ms ease-out, filter 75ms ease-out;
+  transition: transform 60ms steps(2), filter 60ms steps(2);
 }
 
 .pixel-btn:hover:not(:disabled),
@@ -1021,215 +1022,222 @@ input:focus-visible {
 }
 
 .pixel-btn {
-  border: 2px solid #2b1d15;
-  background: linear-gradient(180deg, #fff7e2 0%, #e8d0a2 100%);
+  border: 2px solid #1e141a;
+  background: linear-gradient(180deg, #fff5dc 0%, #e5cb98 100%);
   color: #2b1a0e;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
-    inset 0 -3px 0 rgba(154, 118, 66, 0.5),
-    0 3px 0 #1b120e;
+    inset 0 2px 0 #fffdf4,
+    inset 0 -3px 0 #b89152,
+    0 3px 0 #140d0a;
 }
 
 .pixel-btn:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(154, 118, 66, 0.5), 0 1px 0 #1b120e;
+  box-shadow: inset 0 2px 0 #b89152, 0 1px 0 #140d0a;
 }
 
 .pixel-btn-gold {
-  border: 2px solid #2c1b0a;
-  background: linear-gradient(180deg, #ffe06d 0%, #eba426 100%);
+  border: 2px solid #2b160b;
+  background: linear-gradient(180deg, #ffe370 0%, #e89e22 100%);
   color: #2c1808;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 252, 214, 0.9),
-    inset 0 -3px 0 rgba(145, 86, 10, 0.55),
-    0 3px 0 #1b120e;
+    inset 0 2px 0 #fff7ba,
+    inset 0 -3px 0 #a3610f,
+    0 3px 0 #140d0a;
 }
 
 .pixel-btn-gold:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(145, 86, 10, 0.55), 0 1px 0 #1b120e;
+  box-shadow: inset 0 2px 0 #a3610f, 0 1px 0 #140d0a;
 }
 
 .pixel-btn-dark {
-  border: 1.5px solid #17100c;
+  border: 2px solid #140d0a;
   background: linear-gradient(180deg, #544138 0%, #31251f 100%);
   color: #fff3c4;
   box-shadow:
-    inset 0 1px 0 rgba(255, 224, 186, 0.2),
-    inset 0 -2px 0 rgba(16, 10, 8, 0.7),
-    0 3px 0 #140d0a;
+    inset 0 2px 0 rgba(255, 224, 186, 0.22),
+    inset 0 -2px 0 #150e0b,
+    0 3px 0 #0f0908;
 }
 
 .pixel-btn-dark:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(16, 10, 8, 0.7), 0 1px 0 #140d0a;
+  box-shadow: inset 0 2px 0 #150e0b, 0 1px 0 #0f0908;
 }
 
 .pixel-btn-green {
-  border: 1.5px solid #162a14;
-  background: linear-gradient(180deg, #5ec956 0%, #338c33 100%);
+  border: 2px solid #122911;
+  background: linear-gradient(180deg, #5fd156 0%, #328c32 100%);
   color: #fffdf5;
   box-shadow:
-    inset 0 1.5px 0 rgba(206, 255, 196, 0.6),
-    inset 0 -2px 0 rgba(22, 68, 22, 0.65),
-    0 3px 0 #140d0a;
+    inset 0 2px 0 #b8ffa8,
+    inset 0 -3px 0 #1c591c,
+    0 3px 0 #100a08;
 }
 
 .pixel-btn-green:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(22, 68, 22, 0.65), 0 1px 0 #140d0a;
+  box-shadow: inset 0 2px 0 #1c591c, 0 1px 0 #100a08;
 }
 
 .pixel-btn-danger {
-  border: 1.5px solid #2e1010;
-  background: linear-gradient(180deg, #eb5d55 0%, #b02a25 100%);
+  border: 2px solid #2b0f0f;
+  background: linear-gradient(180deg, #f05b52 0%, #b02822 100%);
   color: #fff8eb;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 200, 196, 0.6),
-    inset 0 -2px 0 rgba(88, 16, 14, 0.65),
-    0 3px 0 #140d0a;
+    inset 0 2px 0 #ffb3ad,
+    inset 0 -3px 0 #6b1512,
+    0 3px 0 #100a08;
 }
 
 .pixel-btn-danger:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(88, 16, 14, 0.65), 0 1px 0 #140d0a;
+  box-shadow: inset 0 2px 0 #6b1512, 0 1px 0 #100a08;
 }
 
-/* Signature Glossy 3D Royal Buttons for the Lobby */
+/* Signature Pixel-Bevel Royal Buttons for the Lobby */
 .btn-royal-emerald {
-  border: 2px solid #122911;
-  background: linear-gradient(180deg, #6ee062 0%, #3fa638 48%, #267824 100%);
+  border: 3px solid #112611;
+  background: linear-gradient(180deg, #62db56 0%, #3da336 52%, #247322 100%);
   color: #fffdf5;
-  text-shadow: 0 1.5px 1px rgba(16, 48, 14, 0.72);
+  text-shadow: 0 2px 0 #123612;
   box-shadow:
-    inset 0 2px 0 rgba(212, 255, 204, 0.72),
-    inset 0 -4px 0 rgba(18, 64, 16, 0.68),
-    0 4px 0 #120d0a,
-    0 8px 18px rgba(0, 0, 0, 0.4);
+    inset 0 3px 0 #b8ffad,
+    inset 3px 0 0 #82eb75,
+    inset -3px 0 0 #236920,
+    inset 0 -4px 0 #184f16,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-emerald:active:not(:disabled) {
   -webkit-transform: translateY(3px);
   transform: translateY(3px);
-  box-shadow: inset 0 2px 0 rgba(18, 64, 16, 0.68), 0 1px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #184f16, 0 1px 0 #0f0a08;
 }
 
 .btn-royal-ruby {
-  border: 2px solid #2b0f0f;
-  background: linear-gradient(180deg, #f26b61 0%, #c93832 48%, #961d19 100%);
+  border: 3px solid #2b0e0e;
+  background: linear-gradient(180deg, #f0655b 0%, #c7342e 52%, #8f1b17 100%);
   color: #fffaf0;
-  text-shadow: 0 1.5px 1px rgba(72, 12, 10, 0.72);
+  text-shadow: 0 2px 0 #4f100e;
   box-shadow:
-    inset 0 2px 0 rgba(255, 204, 198, 0.7),
-    inset 0 -4px 0 rgba(78, 12, 10, 0.68),
-    0 4px 0 #120d0a,
-    0 8px 18px rgba(0, 0, 0, 0.4);
+    inset 0 3px 0 #ffb3ad,
+    inset 3px 0 0 #f5867d,
+    inset -3px 0 0 #801814,
+    inset 0 -4px 0 #5c100e,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-ruby:active:not(:disabled) {
   -webkit-transform: translateY(3px);
   transform: translateY(3px);
-  box-shadow: inset 0 2px 0 rgba(78, 12, 10, 0.68), 0 1px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #5c100e, 0 1px 0 #0f0a08;
 }
 
 .btn-royal-gold {
-  border: 2px solid #2c1a08;
-  background: linear-gradient(180deg, #ffe682 0%, #f2b42e 52%, #cf8510 100%);
-  color: #301a06;
-  text-shadow: 0 1px 0 rgba(255, 248, 210, 0.72);
+  border: 3px solid #2b1608;
+  background: linear-gradient(180deg, #ffe578 0%, #f0ad28 52%, #c97d0e 100%);
+  color: #2e1706;
+  text-shadow: 0 1px 0 #fff5bd;
   box-shadow:
-    inset 0 2px 0 rgba(255, 252, 220, 0.85),
-    inset 0 -4px 0 rgba(128, 72, 6, 0.55),
-    0 4px 0 #120d0a,
-    0 6px 14px rgba(0, 0, 0, 0.36);
+    inset 0 3px 0 #fff8bf,
+    inset 3px 0 0 #ffdf73,
+    inset -3px 0 0 #b8700c,
+    inset 0 -4px 0 #8f5008,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-gold:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 rgba(128, 72, 6, 0.55), 0 2px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #8f5008, 0 2px 0 #0f0a08;
 }
 
 .btn-royal-sapphire {
-  border: 2px solid #102036;
-  background: linear-gradient(180deg, #74baff 0%, #3a80d6 52%, #2258a3 100%);
+  border: 3px solid #0e1c33;
+  background: linear-gradient(180deg, #6cb4ff 0%, #367ad1 52%, #1f539c 100%);
   color: #fffdf8;
-  text-shadow: 0 1.5px 1px rgba(14, 42, 84, 0.7);
+  text-shadow: 0 2px 0 #102a54;
   box-shadow:
-    inset 0 2px 0 rgba(206, 234, 255, 0.78),
-    inset 0 -4px 0 rgba(18, 48, 96, 0.68),
-    0 4px 0 #120d0a,
-    0 6px 14px rgba(0, 0, 0, 0.36);
+    inset 0 3px 0 #bde3ff,
+    inset 3px 0 0 #87c4ff,
+    inset -3px 0 0 #1e4b8c,
+    inset 0 -4px 0 #143769,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-sapphire:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 rgba(18, 48, 96, 0.68), 0 2px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #143769, 0 2px 0 #0f0a08;
 }
 
 .btn-royal-amethyst {
-  border: 2px solid #241133;
-  background: linear-gradient(180deg, #c980f2 0%, #9243c4 52%, #682496 100%);
+  border: 3px solid #220e33;
+  background: linear-gradient(180deg, #c77af2 0%, #8f3fc2 52%, #632191 100%);
   color: #fffdf8;
-  text-shadow: 0 1.5px 1px rgba(52, 14, 80, 0.72);
+  text-shadow: 0 2px 0 #340e50;
   box-shadow:
-    inset 0 2px 0 rgba(238, 206, 255, 0.76),
-    inset 0 -4px 0 rgba(56, 16, 86, 0.68),
-    0 4px 0 #120d0a,
-    0 6px 14px rgba(0, 0, 0, 0.36);
+    inset 0 3px 0 #ebc7ff,
+    inset 3px 0 0 #d696fa,
+    inset -3px 0 0 #5b1f85,
+    inset 0 -4px 0 #421463,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-amethyst:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 rgba(56, 16, 86, 0.68), 0 2px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #421463, 0 2px 0 #0f0a08;
 }
 
 .btn-royal-parchment {
-  border: 2px solid #2b1d12;
-  background: linear-gradient(180deg, #fff8e2 0%, #edd39e 52%, #cea561 100%);
+  border: 3px solid #2b1a10;
+  background: linear-gradient(180deg, #fff5dc 0%, #ebd098 52%, #c99d59 100%);
   color: #2f1a0c;
-  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.78);
+  text-shadow: 0 1px 0 #fffdf4;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.88),
-    inset 0 -4px 0 rgba(132, 96, 44, 0.5),
-    0 4px 0 #120d0a,
-    0 6px 14px rgba(0, 0, 0, 0.36);
+    inset 0 3px 0 #fffdf4,
+    inset 3px 0 0 #fff4d4,
+    inset -3px 0 0 #ba8e4c,
+    inset 0 -4px 0 #946b31,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-parchment:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 rgba(132, 96, 44, 0.5), 0 2px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #946b31, 0 2px 0 #0f0a08;
 }
 
 .btn-royal-iron {
-  border: 2px solid #16110e;
-  background: linear-gradient(180deg, #75635a 0%, #4d3f39 52%, #302622 100%);
+  border: 3px solid #140e0c;
+  background: linear-gradient(180deg, #75635a 0%, #4d3f39 52%, #2e2420 100%);
   color: #fff6e2;
-  text-shadow: 0 1.5px 1px rgba(18, 12, 10, 0.7);
+  text-shadow: 0 2px 0 #140d0a;
   box-shadow:
-    inset 0 2px 0 rgba(196, 178, 168, 0.42),
-    inset 0 -4px 0 rgba(24, 16, 14, 0.72),
-    0 4px 0 #120d0a,
-    0 6px 14px rgba(0, 0, 0, 0.36);
+    inset 0 3px 0 #a89990,
+    inset 3px 0 0 #8a786e,
+    inset -3px 0 0 #332823,
+    inset 0 -4px 0 #1f1714,
+    0 4px 0 #0f0a08;
 }
 
 .btn-royal-iron:active:not(:disabled) {
   -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 rgba(24, 16, 14, 0.72), 0 2px 0 #120d0a;
+  box-shadow: inset 0 2px 0 #1f1714, 0 2px 0 #0f0a08;
 }
 
 .pixel-chip {
-  border-radius: 999px;
-  border: 1.5px solid #251b18;
+  border-radius: 0;
+  border: 2px solid #251b18;
 }
 
 .pixel-text-shadow {
@@ -1255,7 +1263,27 @@ input:focus-visible {
 }
 
 .pixelated {
-  image-rendering: auto;
+  image-rendering: pixelated;
+}
+
+.battle-backdrop-pattern {
+  background-image:
+    linear-gradient(rgba(16, 11, 9, 0.28), rgba(16, 11, 9, 0.42)),
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.08) 0px,
+      rgba(0, 0, 0, 0.08) 4px,
+      rgba(255, 255, 255, 0.03) 4px,
+      rgba(255, 255, 255, 0.03) 8px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.06) 0px,
+      rgba(0, 0, 0, 0.06) 4px,
+      transparent 4px,
+      transparent 8px
+    );
+  box-shadow: inset 0 18px 42px rgba(10, 7, 5, 0.45), inset 0 -18px 42px rgba(10, 7, 5, 0.45);
 }
 
 /* Transparency checkerboard for sprite preview */
