@@ -517,10 +517,14 @@ export default function App() {
                         />
                       ) : null}
                       <span
-                        className="lobby-rarity-bar"
-                        style={{ backgroundColor: rarityDef.borderColor }}
-                        aria-hidden="true"
-                      />
+                        className="lobby-rarity-tag"
+                        style={{
+                          borderColor: rarityDef.borderColor,
+                          color: rarityDef.borderColor,
+                        }}
+                      >
+                        {rarityDef.shortLabel}
+                      </span>
                       <span className="lobby-slot-name">{def.shortName}</span>
                     </div>
                   );
@@ -626,14 +630,15 @@ export default function App() {
                   {showKeyBadges ? (
                     <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>3</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelSword className="lobby-svg-18" />
                   </span>
                   <span className="lobby-hub-label">Hero</span>
                   {hasAffordableHeroUpgrade ? (
                     <span
                       aria-hidden="true"
-                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#4ade80', border: '1.5px solid #1b120e' }}
+                      className="lobby-badge-dot"
+                      style={{ backgroundColor: '#4ade80' }}
                     />
                   ) : null}
                 </button>
@@ -650,9 +655,9 @@ export default function App() {
                   className="btn-royal-sapphire lobby-hub-tile"
                 >
                   {showKeyBadges ? (
-                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>4</span>
+                    <span className="tv-key" style={{ position: 'absolute', top: 3, left: 3 }}>4</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelGroup className="lobby-svg-18" color="#fffdf5" />
                   </span>
                   <span className="lobby-hub-label">Lập nhóm</span>
@@ -670,16 +675,17 @@ export default function App() {
                   className="btn-royal-emerald lobby-hub-tile"
                 >
                   {showKeyBadges ? (
-                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>5</span>
+                    <span className="tv-key" style={{ position: 'absolute', top: 3, left: 3 }}>5</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelArrowUp className="lobby-svg-18" color="#fffdf5" />
                   </span>
                   <span className="lobby-hub-label">Nâng cấp</span>
                   {hasAffordableUpgrade ? (
                     <span
                       aria-hidden="true"
-                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#ffdf6b', border: '1.5px solid #1b120e' }}
+                      className="lobby-badge-dot"
+                      style={{ backgroundColor: '#ffe066' }}
                     />
                   ) : null}
                 </button>
@@ -696,9 +702,9 @@ export default function App() {
                   className="btn-royal-amethyst lobby-hub-tile"
                 >
                   {showKeyBadges ? (
-                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>6</span>
+                    <span className="tv-key" style={{ position: 'absolute', top: 3, left: 3 }}>6</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelCard className="lobby-svg-18" color="#fffdf5" />
                   </span>
                   <span className="lobby-hub-label">Rút thẻ</span>
@@ -716,16 +722,17 @@ export default function App() {
                   className="btn-royal-parchment lobby-hub-tile"
                 >
                   {showKeyBadges ? (
-                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>7</span>
+                    <span className="tv-key" style={{ position: 'absolute', top: 3, left: 3 }}>7</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelScroll className="lobby-svg-18" />
                   </span>
                   <span className="lobby-hub-label">Nhiệm vụ</span>
                   {claimableQuestsCount > 0 ? (
                     <span
                       aria-label={`${claimableQuestsCount} nhiệm vụ chờ nhận`}
-                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#4ade80', border: '1.5px solid #1b120e' }}
+                      className="lobby-badge-dot"
+                      style={{ backgroundColor: '#4ade80' }}
                     />
                   ) : null}
                 </button>
@@ -742,9 +749,9 @@ export default function App() {
                   className="btn-royal-iron lobby-hub-tile"
                 >
                   {showKeyBadges ? (
-                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>8</span>
+                    <span className="tv-key" style={{ position: 'absolute', top: 3, left: 3 }}>8</span>
                   ) : null}
-                  <span className="lobby-icon-well">
+                  <span className="lobby-hub-icon">
                     <PixelGear className="lobby-svg-18" color="#fff9e8" />
                   </span>
                   <span className="lobby-hub-label">Cài đặt</span>

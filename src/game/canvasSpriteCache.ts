@@ -20,10 +20,10 @@ import {
   type SpriteAnimState,
 } from './pixelSprites';
 import {
-  PIXEL_TOWER_FOOT_ROW,
-  getTowerSpecForRarity,
-  resolveTowerSkinTier,
-} from './pixelTowers';
+  renderTowerBase128,
+  renderTowerChar128,
+  renderTowerComposite128,
+} from './towerArt128';
 import type { TowerRarityId, TowerTypeId } from './towerData';
 
 /**
@@ -119,20 +119,13 @@ export function getTowerBaseBitmap64(
   baseFrameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  const tier = resolveTowerSkinTier(rarity);
-  const spec = getTowerSpecForRarity(typeId, rarity);
-  const idx = Math.max(0, Math.min(spec.baseFrames.length - 1, baseFrameIdx));
-  return getOrBuildCanvas(`twBase:${tier}:${typeId}:${idx}`, () =>
-    upscaleTo64x64(spec.baseFrames[idx], spec.palette, {
-      anchorMode: 'bottom',
-      srcFootRow: PIXEL_TOWER_FOOT_ROW,
-      targetFootRow: 61,
-      fitMaxW: 60,
-      fitMaxH: 60,
-      refineOutline: true,
-      directionalShade: true,
-    }),
-  );
+  const idx = ((Math.round(baseFrameIdx) % 4) + 4) % 4;
+  const key = `twBase128:${rarity}:${typeId}:${idx}`;
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderTowerBase128(typeId, rarity, idx);
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 export function getTowerCharBitmap64(
@@ -141,21 +134,13 @@ export function getTowerCharBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  const tier = resolveTowerSkinTier(rarity);
-  const spec = getTowerSpecForRarity(typeId, rarity);
-  const frames = spec.charAnims[state];
-  const idx = Math.max(0, Math.min(frames.length - 1, frameIdx));
-  return getOrBuildCanvas(`twChar:${tier}:${typeId}:${state}:${idx}`, () =>
-    upscaleTo64x64(frames[idx], spec.palette, {
-      anchorMode: 'bottom',
-      srcFootRow: PIXEL_TOWER_FOOT_ROW,
-      targetFootRow: 61,
-      fitMaxW: 60,
-      fitMaxH: 60,
-      refineOutline: true,
-      directionalShade: true,
-    }),
-  );
+  const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
+  const key = `twChar128:${rarity}:${typeId}:${state}:${idx}`;
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderTowerChar128(typeId, rarity, state, idx);
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 export function getTowerCompositeBitmap64(
@@ -163,20 +148,13 @@ export function getTowerCompositeBitmap64(
   frameIdx: number,
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
-  const tier = resolveTowerSkinTier(rarity);
-  const spec = getTowerSpecForRarity(typeId, rarity);
-  const idx = Math.max(0, Math.min(spec.frames.length - 1, frameIdx));
-  return getOrBuildCanvas(`twFull:${tier}:${typeId}:${idx}`, () =>
-    upscaleTo64x64(spec.frames[idx], spec.palette, {
-      anchorMode: 'bottom',
-      srcFootRow: PIXEL_TOWER_FOOT_ROW,
-      targetFootRow: 61,
-      fitMaxW: 60,
-      fitMaxH: 60,
-      refineOutline: true,
-      directionalShade: true,
-    }),
-  );
+  const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
+  const key = `twFull128:${rarity}:${typeId}:${idx}`;
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderTowerComposite128(typeId, rarity, idx);
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 export function getTowerCompositeThumb64(
@@ -184,11 +162,11 @@ export function getTowerCompositeThumb64(
   frameIdx = 0,
   rarity: TowerRarityId = 'uncommon',
 ): string {
-  const tier = resolveTowerSkinTier(rarity);
-  const key = `twFull:${tier}:${typeId}:${frameIdx}`;
+  const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
+  const key = `twFull128:${rarity}:${typeId}:${idx}`;
   const cached = pngThumbCache.get(key);
   if (cached) return cached;
-  const url = getTowerCompositeBitmap64(typeId, frameIdx, rarity).toDataURL('image/png');
+  const url = getTowerCompositeBitmap64(typeId, idx, rarity).toDataURL('image/png');
   pngThumbCache.set(key, url);
   return url;
 }
