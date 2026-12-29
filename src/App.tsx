@@ -14,6 +14,7 @@ import {
   preloadCorePaintedAssets,
 } from './game/canvasSpriteCache';
 import { renderSunFalconConceptSheet } from './game/legendarySunFalconTower';
+import { renderArcherLineupSheet } from './game/archerLineupPixel';
 import {
   ALL_HERO_IDS,
   HERO_DEFS,
@@ -71,7 +72,7 @@ import {
 } from './components/PixelIcons';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
 
-type AppView = 'lobby' | 'stage-preview' | 'concept-sheet';
+type AppView = 'lobby' | 'stage-preview' | 'concept-sheet' | 'archer-lineup';
 
 const UPGRADE_BRANCHES: readonly MetaUpgradeBranch[] = [...ALL_TOWER_IDS, 'economy'];
 
@@ -79,13 +80,16 @@ function getInitialUrlParams(): {
   autostart: boolean;
   stageOverride: number | null;
   conceptSheet: boolean;
+  archerLineup: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { autostart: false, stageOverride: null, conceptSheet: false };
+    return { autostart: false, stageOverride: null, conceptSheet: false, archerLineup: false };
   }
   const params = new URLSearchParams(window.location.search);
   const autostart = params.get('autostart') === '1';
-  const conceptSheet = params.get('concept') === 'sun-falcon';
+  const conceptParam = params.get('concept');
+  const conceptSheet = conceptParam === 'sun-falcon';
+  const archerLineup = conceptParam === 'archer-lineup';
   const rawStage = Number(params.get('stage'));
   const stars = loadStageStars();
   const highest = getHighestUnlockedStage(stars);
@@ -93,7 +97,7 @@ function getInitialUrlParams(): {
     Number.isInteger(rawStage) && rawStage >= 1 && rawStage <= TOTAL_STAGES
       ? Math.min(rawStage, highest)
       : null;
-  return { autostart, stageOverride, conceptSheet };
+  return { autostart, stageOverride, conceptSheet, archerLineup };
 }
 
 /**
@@ -105,9 +109,16 @@ function getInitialUrlParams(): {
 export default function App() {
   const [urlInit] = useState(() => getInitialUrlParams());
   const [view, setView] = useState<AppView>(() =>
-    urlInit.conceptSheet ? 'concept-sheet' : urlInit.autostart ? 'stage-preview' : 'lobby',
+    urlInit.archerLineup
+      ? 'archer-lineup'
+      : urlInit.conceptSheet
+        ? 'concept-sheet'
+        : urlInit.autostart
+          ? 'stage-preview'
+          : 'lobby',
   );
   const conceptCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lineupCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedStage, setSelectedStage] = useState<number>(
     () => urlInit.stageOverride ?? getNextPlayableStage(loadStageStars()),
   );
@@ -290,6 +301,23 @@ export default function App() {
     if (view !== 'concept-sheet' || !conceptCanvasRef.current) return;
     renderSunFalconConceptSheet(conceptCanvasRef.current, 7, 'attack');
   }, [view]);
+
+  useEffect(() => {
+    if (view !== 'archer-lineup' || !lineupCanvasRef.current) return;
+    renderArcherLineupSheet(lineupCanvasRef.current, 2);
+  }, [view]);
+
+  if (view === 'archer-lineup') {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center overflow-hidden bg-[#E6E8EB]">
+        <canvas
+          ref={lineupCanvasRef}
+          className="h-auto w-[min(98vw,1520px)] max-h-[96vh]"
+          style={{ imageRendering: 'pixelated' }}
+        />
+      </div>
+    );
+  }
 
   if (view === 'concept-sheet') {
     return (

@@ -17,6 +17,12 @@ import {
   renderSunFalconTowerChar,
   renderSunFalconTowerComposite,
 } from './legendarySunFalconTower';
+import {
+  ARCHER_LINEUP_H,
+  ARCHER_LINEUP_TIERS,
+  ARCHER_LINEUP_W,
+  renderArcherLineupPixelCanvas,
+} from './archerLineupPixel';
 import type { PixelEnemyKey } from './pixelSprites';
 import type { HeroId } from './heroSystem';
 import type { TowerRarityId, TowerTypeId } from './towerData';
@@ -161,6 +167,28 @@ test('hand-drawn Legendary Elven Sun-Falcon Archer Tower renders 512px studio sh
     sheet.height = 720;
     renderSunFalconConceptSheet(sheet, 7, 'attack');
     assert.ok(sheet.ops.includes('FR') && sheet.ops.includes('DI'));
+  } finally {
+    restoreDocument();
+  }
+});
+
+test('pixel-art 5-tier Archer Tower lineup renders integer pixels with all 5 exact rarity labels', () => {
+  assert.deepEqual(
+    ARCHER_LINEUP_TIERS.map((t) => t.label),
+    [
+      'COMMON / PHỔ BIẾN',
+      'UNCOMMON / THÔNG THƯỜNG',
+      'RARE / HIẾM',
+      'EPIC / SỬ THI',
+      'LEGENDARY / HUYỀN THOẠI',
+    ],
+  );
+  installMockCanvasDocument();
+  try {
+    const c = renderArcherLineupPixelCanvas(2) as unknown as MockCanvas;
+    assert.equal(c.width, ARCHER_LINEUP_W * 2);
+    assert.equal(c.height, ARCHER_LINEUP_H * 2);
+    assert.ok(c.ops.every((op) => op === 'FR'), 'Lineup must strictly emit discrete fillRect pixels only');
   } finally {
     restoreDocument();
   }
