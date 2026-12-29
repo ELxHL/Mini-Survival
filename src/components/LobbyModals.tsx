@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { nextBattleSpeed, parseTvDigitKey } from '../game/battleBonus';
 import {
   MAX_META_UPGRADE_LEVEL,
   META_UPGRADE_DEFS,
@@ -126,6 +127,93 @@ export function LobbyModal({
     onUpdateMeta(res.meta);
   };
 
+  const showKeyBadges = meta.settings.tvMode;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        playHudClickSound(meta.settings.soundEnabled, 'soft');
+        onClose();
+        return;
+      }
+      const digit = parseTvDigitKey(e.key);
+      if (digit === null) return;
+      if (digit === 0) {
+        e.preventDefault();
+        playHudClickSound(meta.settings.soundEnabled, 'soft');
+        onClose();
+        return;
+      }
+      if (kind === 'squad') {
+        if (digit === 8) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setSquadTab('towers');
+        } else if (digit === 9) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setSquadTab((prev) => (prev === 'towers' ? 'heroes' : 'towers'));
+        } else if (squadTab === 'towers' && digit >= 1 && digit <= ALL_TOWER_IDS.length) {
+          e.preventDefault();
+          handleToggleSquad(ALL_TOWER_IDS[digit - 1]);
+        } else if (squadTab === 'heroes' && digit >= 1 && digit <= ALL_HERO_IDS.length) {
+          e.preventDefault();
+          handleEquipHero(ALL_HERO_IDS[digit - 1]);
+        }
+      } else if (kind === 'upgrade') {
+        if (digit >= 1 && digit <= UPGRADE_BRANCH_LIST.length) {
+          e.preventDefault();
+          handleUpgrade(UPGRADE_BRANCH_LIST[digit - 1]);
+        }
+      } else if (kind === 'summon') {
+        if (digit === 1) {
+          e.preventDefault();
+          handleDraw(1);
+        } else if (digit === 2) {
+          e.preventDefault();
+          handleDraw(3);
+        }
+      } else if (kind === 'quests' && questState && onClaimQuest) {
+        const q = QUEST_DEFS[digit - 1];
+        if (q && isQuestClaimable(questState, q)) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'shield');
+          onClaimQuest(q.id);
+        }
+      } else if (kind === 'settings') {
+        if (digit === 1) {
+          e.preventDefault();
+          const nextVal = !meta.settings.soundEnabled;
+          if (nextVal) playHudClickSound(true, 'shield');
+          onUpdateMeta(updatePlayerSettings(meta, { soundEnabled: nextVal }));
+        } else if (digit === 2) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          onUpdateMeta(
+            updatePlayerSettings(meta, {
+              defaultSpeed: nextBattleSpeed(meta.settings.defaultSpeed),
+            }),
+          );
+        } else if (digit === 3) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          onUpdateMeta(updatePlayerSettings(meta, { showHints: !meta.settings.showHints }));
+        } else if (digit === 4) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          onUpdateMeta(updatePlayerSettings(meta, { tvMode: !meta.settings.tvMode }));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const modalTitle =
     kind === 'squad'
       ? 'Lập Nhóm · Tháp & Hero'
@@ -144,7 +232,7 @@ export function LobbyModal({
       onClick={onClose}
     >
       <div
-        className="pixel-panel flex max-h-[92dvh] w-[min(96vw,720px)] flex-col overflow-hidden"
+        className="pixel-panel modal-max-h flex w-[min(96vw,720px)] flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -178,8 +266,9 @@ export function LobbyModal({
                 onClose();
               }}
               aria-label="Đóng"
-              className="pixel-btn-dark flex h-7 w-7 cursor-pointer items-center justify-center"
+              className="pixel-btn-dark flex h-7 cursor-pointer items-center justify-center gap-1 px-1.5"
             >
+              {showKeyBadges ? <span className="tv-key">0</span> : null}
               <PixelClose className="h-3.5 w-3.5" color="#fff9e8" />
             </button>
           </div>
@@ -204,6 +293,7 @@ export function LobbyModal({
                     squadTab === 'towers' ? 'pixel-btn-gold' : 'pixel-btn'
                   } flex h-9 cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm`}
                 >
+                  {showKeyBadges ? <span className="tv-key">8</span> : null}
                   <span>Tháp ({meta.equippedSquad.length}/{MAX_SQUAD_SIZE})</span>
                 </button>
                 <button
@@ -219,6 +309,7 @@ export function LobbyModal({
                     squadTab === 'heroes' ? 'pixel-btn-gold' : 'pixel-btn'
                   } flex h-9 cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm`}
                 >
+                  {showKeyBadges ? <span className="tv-key">9</span> : null}
                   <span>Hero ({HERO_DEFS[meta.equippedHeroId].shortName})</span>
                 </button>
               </div>
@@ -237,7 +328,7 @@ export function LobbyModal({
 
               {/* 3 Towers Grid */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {ALL_TOWER_IDS.map((towerId) => {
+                {ALL_TOWER_IDS.map((towerId, tIdx) => {
                   const def = TOWER_DEFS[towerId];
                   const eqRarity = meta.equippedRarity[towerId] ?? 'uncommon';
                   const rDef = TOWER_RARITIES[eqRarity];
@@ -259,14 +350,17 @@ export function LobbyModal({
                           : 'border-[#59463f] bg-[#e6d7b9] opacity-85 hover:opacity-100'
                       }`}
                     >
-                      {/* Slot order badge */}
-                      <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center border border-[#251b18] text-[10px] tabular-nums absolute top-1.5 right-1.5 ${
-                          isSelected ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
-                        }`}
-                      >
-                        {isSelected ? squadIdx + 1 : '+'}
-                      </span>
+                      {/* Slot order badge + optional TV key */}
+                      <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                        {showKeyBadges ? <span className="tv-key">{tIdx + 1}</span> : null}
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center border border-[#251b18] text-[10px] tabular-nums ${
+                            isSelected ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
+                          }`}
+                        >
+                          {isSelected ? squadIdx + 1 : '+'}
+                        </span>
+                      </div>
 
                       {/* 64×64 Tower Preview */}
                       <div
@@ -321,7 +415,7 @@ export function LobbyModal({
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {ALL_HERO_IDS.map((heroId) => {
+                    {ALL_HERO_IDS.map((heroId, hIdx) => {
                       const hDef = HERO_DEFS[heroId];
                       const isEquipped = meta.equippedHeroId === heroId;
                       const thumbUrl = typeof document !== 'undefined' ? getHeroThumb128(heroId, 0) : '';
@@ -338,13 +432,16 @@ export function LobbyModal({
                               : 'border-[#59463f] bg-[#e6d7b9] opacity-85 hover:opacity-100'
                           }`}
                         >
-                          <span
-                            className={`absolute top-1.5 right-1.5 border border-[#251b18] px-1.5 py-[1px] text-[9.5px] ${
-                              isEquipped ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
-                            }`}
-                          >
-                            {isEquipped ? 'Đang chọn' : 'Chọn'}
-                          </span>
+                          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                            {showKeyBadges ? <span className="tv-key">{hIdx + 1}</span> : null}
+                            <span
+                              className={`border border-[#251b18] px-1.5 py-[1px] text-[9.5px] ${
+                                isEquipped ? 'bg-[#376b36] text-[#fff9e8]' : 'bg-[#8f7958] text-[#fff9e8]'
+                              }`}
+                            >
+                              {isEquipped ? 'Đang chọn' : 'Chọn'}
+                            </span>
+                          </div>
                           <div
                             className="flex h-20 w-20 items-center justify-center border-2 border-[#251b18]"
                             style={{ backgroundColor: isEquipped ? '#2c221e' : '#4a3d36' }}
@@ -379,7 +476,7 @@ export function LobbyModal({
 
           {kind === 'upgrade' ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {UPGRADE_BRANCH_LIST.map((branch) => {
+              {UPGRADE_BRANCH_LIST.map((branch, uIdx) => {
                 const def = META_UPGRADE_DEFS[branch];
                 const lv = meta.upgradeLevels[branch] ?? 0;
                 const cost = getMetaUpgradeCost(branch, lv);
@@ -437,6 +534,7 @@ export function LobbyModal({
                         onClick={() => handleUpgrade(branch)}
                         className="pixel-btn-green inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                       >
+                        {showKeyBadges ? <span className="tv-key">{uIdx + 1}</span> : null}
                         <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
                         <span>Nâng cấp ({cost} Ngọc)</span>
                       </button>
@@ -465,6 +563,7 @@ export function LobbyModal({
                     onClick={() => handleDraw(1)}
                     className="pixel-btn-gold inline-flex h-9 cursor-pointer items-center gap-1 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                   >
+                    {showKeyBadges ? <span className="tv-key">1</span> : null}
                     <PixelGem className="h-3 w-3" />
                     <span className="whitespace-nowrap">Rút x1 ({SINGLE_DRAW_COST})</span>
                   </button>
@@ -474,6 +573,7 @@ export function LobbyModal({
                     onClick={() => handleDraw(3)}
                     className="pixel-btn-green inline-flex h-9 cursor-pointer items-center gap-1 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                   >
+                    {showKeyBadges ? <span className="tv-key">2</span> : null}
                     <PixelGem className="h-3 w-3" />
                     <span className="whitespace-nowrap">Rút x3 ({TRIPLE_DRAW_COST})</span>
                   </button>
@@ -585,7 +685,7 @@ export function LobbyModal({
                 <PixelScroll className="h-4 w-4 shrink-0" />
                 <span>Hoàn thành nhiệm vụ ngắn để nhận thêm Ngọc rút thẻ và nâng cấp tháp!</span>
               </div>
-              {QUEST_DEFS.map((q) => {
+              {QUEST_DEFS.map((q, qIdx) => {
                 const curr = Math.min(q.target, questState.progress[q.event] ?? 0);
                 const claimed = questState.claimedIds.includes(q.id);
                 const claimable = isQuestClaimable(questState, q);
@@ -643,9 +743,10 @@ export function LobbyModal({
                           playHudClickSound(meta.settings.soundEnabled, 'shield');
                           onClaimQuest(q.id);
                         }}
-                        className="pixel-btn-green h-8 shrink-0 cursor-pointer px-2.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-45"
+                        className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        Nhận
+                        {showKeyBadges && qIdx < 9 ? <span className="tv-key">{qIdx + 1}</span> : null}
+                        <span>Nhận</span>
                       </button>
                     )}
                   </div>
@@ -659,6 +760,7 @@ export function LobbyModal({
               {/* Sound FX toggle */}
               <div className="pixel-inset flex items-center justify-between px-3 py-2.5">
                 <div className="flex items-center gap-2 text-xs text-[#251b18] sm:text-sm">
+                  {showKeyBadges ? <span className="tv-key">1</span> : null}
                   {meta.settings.soundEnabled ? (
                     <PixelVolumeOn className="h-4 w-4" color="#376b36" />
                   ) : (
@@ -681,11 +783,14 @@ export function LobbyModal({
                 </button>
               </div>
 
-              {/* Default combat speed */}
+              {/* Default combat speed (x1 / x2 / x3) */}
               <div className="pixel-inset flex items-center justify-between px-3 py-2.5">
-                <span className="text-xs text-[#251b18] sm:text-sm">Tốc độ trận mặc định</span>
+                <div className="flex items-center gap-2 text-xs text-[#251b18] sm:text-sm">
+                  {showKeyBadges ? <span className="tv-key">2</span> : null}
+                  <span>Tốc độ trận mặc định</span>
+                </div>
                 <div className="flex items-center gap-1.5">
-                  {([1, 2] as const).map((spd) => (
+                  {([1, 2, 3] as const).map((spd) => (
                     <button
                       key={spd}
                       type="button"
@@ -695,7 +800,7 @@ export function LobbyModal({
                       }}
                       className={`${
                         meta.settings.defaultSpeed === spd ? 'pixel-btn-gold' : 'pixel-btn-dark'
-                      } h-8 min-w-[44px] cursor-pointer px-2.5 text-xs tabular-nums`}
+                      } h-8 min-w-[40px] cursor-pointer px-2 text-xs tabular-nums`}
                     >
                       x{spd}
                     </button>
@@ -705,7 +810,10 @@ export function LobbyModal({
 
               {/* Hints toggle */}
               <div className="pixel-inset flex items-center justify-between px-3 py-2.5">
-                <span className="text-xs text-[#251b18] sm:text-sm">Mẹo hướng dẫn nhanh</span>
+                <div className="flex items-center gap-2 text-xs text-[#251b18] sm:text-sm">
+                  {showKeyBadges ? <span className="tv-key">3</span> : null}
+                  <span>Mẹo hướng dẫn nhanh</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -719,6 +827,29 @@ export function LobbyModal({
                   } h-8 min-w-[74px] cursor-pointer px-3 text-xs`}
                 >
                   {meta.settings.showHints ? 'Hiện' : 'Ẩn'}
+                </button>
+              </div>
+
+              {/* TV Mode numeric remote overlay toggle */}
+              <div className="pixel-inset flex items-center justify-between px-3 py-2.5">
+                <div className="flex items-center gap-2 text-xs text-[#251b18] sm:text-sm">
+                  {showKeyBadges ? <span className="tv-key">4</span> : null}
+                  <span>Chế độ TV (Nút số 0–9)</span>
+                </div>
+                <button
+                  type="button"
+                  data-settings-tv-toggle="true"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    onUpdateMeta(
+                      updatePlayerSettings(meta, { tvMode: !meta.settings.tvMode }),
+                    );
+                  }}
+                  className={`${
+                    meta.settings.tvMode ? 'pixel-btn-gold' : 'pixel-btn-dark'
+                  } h-8 min-w-[74px] cursor-pointer px-3 text-xs`}
+                >
+                  {meta.settings.tvMode ? 'Bật' : 'Tắt'}
                 </button>
               </div>
 

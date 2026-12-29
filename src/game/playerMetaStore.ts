@@ -25,8 +25,17 @@ export type MetaUpgradeBranch = TowerTypeId | 'economy';
 
 export interface PlayerSettings {
   soundEnabled: boolean;
-  defaultSpeed: 1 | 2;
+  defaultSpeed: 1 | 2 | 3;
   showHints: boolean;
+  tvMode: boolean;
+}
+
+export function detectSmartTvBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /SmartTV|SMART-TV|Web0S|webOS|Tizen|BRAVIA|AppleTV|Roku|AFT|HbbTV|NetCast|Android TV|GoogleTV|Viera|Xbox|PlayStation/i.test(
+    ua,
+  );
 }
 
 export interface PlayerMetaState {
@@ -123,6 +132,7 @@ export function createDefaultPlayerMeta(): PlayerMetaState {
       soundEnabled: true,
       defaultSpeed: 1,
       showHints: true,
+      tvMode: detectSmartTvBrowser(),
     },
   };
 }
@@ -215,8 +225,17 @@ export function loadPlayerMeta(): PlayerMetaState {
           : 0,
       settings: {
         soundEnabled: parsed.settings?.soundEnabled ?? true,
-        defaultSpeed: parsed.settings?.defaultSpeed === 2 ? 2 : 1,
+        defaultSpeed:
+          parsed.settings?.defaultSpeed === 3
+            ? 3
+            : parsed.settings?.defaultSpeed === 2
+              ? 2
+              : 1,
         showHints: parsed.settings?.showHints ?? true,
+        tvMode:
+          typeof parsed.settings?.tvMode === 'boolean'
+            ? parsed.settings.tvMode
+            : detectSmartTvBrowser(),
       },
     };
   } catch {

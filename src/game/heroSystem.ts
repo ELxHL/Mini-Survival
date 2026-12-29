@@ -615,6 +615,18 @@ export const HERO_SPRITE_SPECS: Record<HeroId, HeroSpriteSpec> = {
   frost_mage: buildHeroSpec(FROST_PALETTE, drawFrostFrame, 'C'),
 };
 
+export const MAX_HERO_LEVEL = 5;
+
+export function getHeroXpThreshold(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level)));
+  return Math.round(45 + (lv - 1) * 35 + Math.max(0, lv - 2) * 10);
+}
+
+export function getHeroLevelMult(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level)));
+  return 1 + (lv - 1) * 0.15;
+}
+
 export interface LiveHeroState {
   heroId: HeroId;
   x: number;
@@ -623,6 +635,9 @@ export interface LiveHeroState {
   targetY: number;
   hp: number;
   maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
   facing: 1 | -1;
   attackCooldown: number;
   skillCooldown: number;
@@ -652,6 +667,9 @@ export function createInitialHeroState(
     targetY: spawnY,
     hp: maxHp,
     maxHp,
+    level: 1,
+    xp: 0,
+    xpToNext: getHeroXpThreshold(1),
     facing: -1,
     attackCooldown: 0,
     skillCooldown: 2.0,
@@ -664,6 +682,30 @@ export function createInitialHeroState(
     skillPulseTimer: 0,
     moveOrderRingTimer: 0,
   };
+}
+
+/** Adds XP to the hero and handles multi-level-up cleanly; returns true if leveled up. */
+export function awardHeroXp(
+  hero: LiveHeroState,
+  amount: number,
+  perkMightMult = 1,
+): boolean {
+  if (amount <= 0 || hero.level >= MAX_HERO_LEVEL) return false;
+  hero.xp += amount;
+  let leveled = false;
+  while (hero.level < MAX_HERO_LEVEL && hero.xp >= hero.xpToNext) {
+    hero.xp -= hero.xpToNext;
+    hero.level += 1;
+    hero.xpToNext = getHeroXpThreshold(hero.level);
+    const def = HERO_DEFS[hero.heroId];
+    hero.maxHp = Math.round(def.maxHp * perkMightMult * getHeroLevelMult(hero.level));
+    hero.hp = hero.maxHp;
+    leveled = true;
+  }
+  if (hero.level >= MAX_HERO_LEVEL) {
+    hero.xp = 0;
+  }
+  return leveled;
 }
 
 export function isHeroId(val: unknown): val is HeroId {
@@ -703,6 +745,6 @@ export function stepHeroMovement(
   return true;
 }
 
-export function getHeroEffectiveDamage(heroId: HeroId, mightMult = 1): number {
-  return Math.round(HERO_DEFS[heroId].damage * Math.max(1, mightMult));
+export function getHeroEffectiveDamage(heroId: HeroId, mightMult = 1, level = 1): number {
+  return Math.round(HERO_DEFS[heroId].damage * Math.max(1, mightMult) * getHeroLevelMult(level));
 }

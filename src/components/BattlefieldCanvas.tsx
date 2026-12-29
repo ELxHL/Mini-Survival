@@ -9,6 +9,7 @@ import {
   getTowerPadBitmap64,
   warmupStageBitmaps64,
 } from '../game/canvasSpriteCache';
+import { TREASURE_CHEST_DEFS, type TreasureChest } from '../game/battleBonus';
 import { HERO_DEFS, resolveHeroAnimFrame, type LiveHeroState } from '../game/heroSystem';
 import type { EnemySkillTrait, StageMutatorId } from '../game/rogueliteSystem';
 import {
@@ -158,6 +159,7 @@ export interface BattleSimState {
   shakeTimer: number;
   hero?: LiveHeroState | null;
   lightningArcs?: LightningArc[];
+  chests?: TreasureChest[];
 }
 
 export interface RangeOverlayData {
@@ -198,6 +200,8 @@ interface BattlefieldCanvasProps {
   mutatorId?: StageMutatorId;
   mutatorTintRgba?: string;
   streakCount?: number;
+  showTvKeys?: boolean;
+  onCollectChest?: (chestId: number) => void;
   overlayNode?: React.ReactNode;
 }
 
@@ -526,6 +530,8 @@ export function BattlefieldCanvas({
   mutatorId,
   mutatorTintRgba,
   streakCount = 0,
+  showTvKeys = false,
+  onCollectChest,
   overlayNode,
 }: BattlefieldCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -555,9 +561,11 @@ export function BattlefieldCanvas({
     callBtnY,
     spawnAngleDeg,
     onMoveHero,
+    onCollectChest,
     mutatorId,
     mutatorTintRgba,
     streakCount,
+    showTvKeys,
   });
   stateRef.current = {
     layout,
@@ -576,9 +584,11 @@ export function BattlefieldCanvas({
     callBtnY,
     spawnAngleDeg,
     onMoveHero,
+    onCollectChest,
     mutatorId,
     mutatorTintRgba,
     streakCount,
+    showTvKeys,
   };
 
   // Pre-baked 500×280 terrain canvas + fallback image
@@ -639,9 +649,15 @@ export function BattlefieldCanvas({
       setDrawBox({ left, top, width, height });
     };
     updateSize();
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateSize);
+    window.addEventListener('orientationchange', updateSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+      window.removeEventListener('orientationchange', updateSize);
+    };
   }, []);
 
   // Dedicated zero-lag 60fps canvas render loop (decoupled from React setState!)
@@ -870,6 +886,24 @@ export function BattlefieldCanvas({
             ctx.fillRect(lx - 1, sy + 21, 2, 2);
           }
         }
+
+        // TV remote numeric keycap badge [1..6] on each tower pad
+        if (st.showTvKeys) {
+          const kx = sx - 36;
+          const ky = sy - 16;
+          ctx.fillStyle = INK;
+          ctx.fillRect(kx - 10, ky - 10, 20, 20);
+          ctx.fillStyle = isSelected ? '#ffdf6b' : '#251b18';
+          ctx.fillRect(kx - 8, ky - 8, 16, 16);
+          ctx.strokeStyle = isSelected ? INK : '#ffdf6b';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(kx - 8, ky - 8, 16, 16);
+          ctx.font = 'bold 12px "Tiny5", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isSelected ? INK : '#ffdf6b';
+          ctx.fillText(String(idx + 1), kx, ky + 0.5);
+        }
       });
 
       // 8. 50-frame 64×64 enemies sorted by Y (zero CSS filter lag!)
@@ -1034,13 +1068,78 @@ export function BattlefieldCanvas({
             ctx.drawImage(hBmp, hx - hSize / 2, hDrawY, hSize, hSize);
           }
 
-          // Hero HP bar snapped snugly above helmet
+          // Hero HP bar + XP progress bar + Lv badge snapped snugly above helmet
           const hPct = Math.max(0, Math.min(1, hero.hp / hero.maxHp));
-          const hBarY = hy - 68;
+          const xpPct =
+            hero.level >= 5 ? 1 : Math.max(0, Math.min(1, hero.xp / Math.max(1, hero.xpToNext)));
+          const hBarY = hy - 70;
           ctx.fillStyle = INK;
-          ctx.fillRect(hx - 21, hBarY, 42, 6);
+          ctx.fillRect(hx - 21, hBarY, 42, 9);
           ctx.fillStyle = hPct > 0.45 ? '#5ce68a' : '#ff6b6b';
-          ctx.fillRect(hx - 19, hBarY + 2, Math.max(2, Math.round(38 * hPct)), 2);
+          ctx.fillRect(hx - 19, hBarY + 2, Math.max(2, Math.round(38 * hPct)), 3);
+          ctx.fillStyle = '#3b2d26';
+          ctx.fillRect(hx - 19, hBarY + 6, 38, 2);
+          ctx.fillStyle = '#7ce8ff';
+          ctx.fillRect(hx - 19, hBarY + 6, Math.max(1, Math.round(38 * xpPct)), 2);
+
+          // Compact Lv.N chip left of HP bar
+          ctx.fillStyle = INK;
+          ctx.fillRect(hx - 41, hBarY - 2, 19, 13);
+          ctx.fillStyle = hero.level >= 5 ? '#f5cc58' : '#3b2d26';
+          ctx.fillRect(hx - 39, hBarY, 15, 9);
+          ctx.font = 'bold 9px "Tiny5", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = hero.level >= 5 ? INK : '#ffdf6b';
+          ctx.fillText(`L${hero.level}`, hx - 31.5, hBarY + 5);
+        }
+      }
+
+      // 8c. Battlefield Treasure Chest Drops (clickable or Hero auto-pickup!)
+      if (s.chests && s.chests.length > 0) {
+        for (const ch of s.chests) {
+          const def = TREASURE_CHEST_DEFS[ch.kind];
+          const bob = Math.round(Math.sin(s.elapsed * 5.2 + ch.id) * 3);
+          const cx = Math.round(ch.x);
+          const cy = Math.round(ch.y) + bob;
+          const pulse = 0.5 + 0.5 * Math.sin(s.elapsed * 6.5 + ch.id);
+          // Warm ground aura glow
+          ctx.save();
+          ctx.globalAlpha = 0.55 + pulse * 0.35;
+          ctx.fillStyle = def.glowColor;
+          ctx.beginPath();
+          ctx.ellipse(cx, Math.round(ch.y) + 8, 20 + pulse * 4, 10 + pulse * 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          // Crisp pixel chest body
+          ctx.fillStyle = INK;
+          ctx.fillRect(cx - 14, cy - 12, 28, 22);
+          ctx.fillStyle = '#8a5226';
+          ctx.fillRect(cx - 12, cy - 2, 24, 10);
+          ctx.fillStyle = def.color;
+          ctx.fillRect(cx - 12, cy - 10, 24, 8);
+          ctx.fillStyle = '#fff9d6';
+          ctx.fillRect(cx - 10, cy - 9, 20, 2);
+          // Metal strap & lock clasp
+          ctx.fillStyle = INK;
+          ctx.fillRect(cx - 3, cy - 5, 6, 8);
+          ctx.fillStyle = '#ffdf6b';
+          ctx.fillRect(cx - 2, cy - 4, 4, 5);
+          // TTL bar
+          const tPct = Math.max(0, Math.min(1, ch.ttl / Math.max(1, ch.maxTtl)));
+          ctx.fillStyle = INK;
+          ctx.fillRect(cx - 13, cy + 12, 26, 4);
+          ctx.fillStyle = tPct > 0.3 ? def.color : '#ff5e4d';
+          ctx.fillRect(cx - 12, cy + 13, Math.max(1, Math.round(24 * tPct)), 2);
+          // Floating tiny label
+          ctx.font = 'bold 10px "Tiny5", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = INK;
+          ctx.strokeText(def.label, cx, cy - 19);
+          ctx.fillStyle = def.color;
+          ctx.fillText(def.label, cx, cy - 19);
         }
       }
 
@@ -1378,11 +1477,20 @@ export function BattlefieldCanvas({
           onClick={(e) => {
             if (activeSpellTargeting) return;
             e.stopPropagation();
-            onDeselect();
-            if (!stateRef.current.onMoveHero) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const ax = Math.max(36, Math.min(TRIO_ARENA_W - 36, ((e.clientX - rect.left) / rect.width) * TRIO_ARENA_W));
             const ay = Math.max(60, Math.min(TRIO_ARENA_H - 42, ((e.clientY - rect.top) / rect.height) * TRIO_ARENA_H));
+            // Hit-test treasure chests first before moving hero
+            const chests = simRef.current.chests;
+            if (chests && chests.length > 0 && stateRef.current.onCollectChest) {
+              const hit = chests.find((c) => Math.hypot(c.x - ax, c.y - ay) <= 34);
+              if (hit) {
+                stateRef.current.onCollectChest(hit.id);
+                return;
+              }
+            }
+            onDeselect();
+            if (!stateRef.current.onMoveHero) return;
             stateRef.current.onMoveHero(ax, ay);
           }}
           className="pixelated block h-full w-full cursor-pointer"

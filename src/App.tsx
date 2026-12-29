@@ -16,9 +16,11 @@ import {
   getMetaUpgradeCost,
   loadPlayerMeta,
   savePlayerMeta,
+  updatePlayerSettings,
   type MetaUpgradeBranch,
   type PlayerMetaState,
 } from './game/playerMetaStore';
+import { parseTvDigitKey } from './game/battleBonus';
 import {
   advanceQuestProgress,
   claimQuestReward,
@@ -170,19 +172,64 @@ export default function App() {
     return getHeroThumb128(meta.equippedHeroId, frameTick % 2);
   }, [meta.equippedHeroId, frameTick]);
 
-  // Allow Enter / Space to start directly from the clean lobby (when no modal is open)
+  // TV Remote / Keyboard numeric shortcuts (1..7 actions, 8/9 stage switch, 0 toggle TV badges, Enter/Space start)
   useEffect(() => {
     if (view !== 'lobby' || activeLobbyModal) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const digit = parseTvDigitKey(e.key);
+      if (digit !== null) {
+        e.preventDefault();
+        const freshStars = loadStageStars();
+        const maxU = getHighestUnlockedStage(freshStars);
+        const currStage = Math.max(1, Math.min(maxU, selectedStage));
+        if (digit === 1) {
+          playHudClickSound(meta.settings.soundEnabled, 'shield');
+          setIsEndless(false);
+          setSelectedStage(currStage);
+          setView('stage-preview');
+        } else if (digit === 2) {
+          playHudClickSound(meta.settings.soundEnabled, 'shield');
+          setIsEndless(true);
+          setSelectedStage(currStage);
+          setView('stage-preview');
+        } else if (digit === 3) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setActiveLobbyModal('squad');
+        } else if (digit === 4) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setActiveLobbyModal('upgrade');
+        } else if (digit === 5) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setActiveLobbyModal('summon');
+        } else if (digit === 6) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setActiveLobbyModal('quests');
+        } else if (digit === 7) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setActiveLobbyModal('settings');
+        } else if (digit === 8 && maxU > 1) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setSelectedStage((s) => Math.max(1, s - 1));
+        } else if (digit === 9 && maxU > 1) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          setSelectedStage((s) => Math.min(maxU, s + 1));
+        } else if (digit === 0) {
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          handleUpdateMeta(updatePlayerSettings(meta, { tvMode: !meta.settings.tvMode }));
+        }
+        return;
+      }
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
+        setIsEndless(false);
         setSelectedStage(getNextPlayableStage(loadStageStars()));
         setView('stage-preview');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view, activeLobbyModal]);
+  }, [view, activeLobbyModal, selectedStage, meta]);
 
   if (view === 'stage-preview') {
     return (
@@ -215,9 +262,11 @@ export default function App() {
   const chapter = getStoryChapter(activeLobbyStage);
   const squadCount = meta.equippedSquad.length;
 
+  const showKeyBadges = meta.settings.tvMode;
+
   return (
     <main
-      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#2b3f57] select-none"
+      className="screen-lock bg-[#2b3f57] select-none"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -225,19 +274,18 @@ export default function App() {
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Full-bleed pixel-art winter fortress backdrop */}
+      {/* Full-bleed winter fortress backdrop (smooth scaling prevents Smart TV GPU tiling) */}
       <img
         src={GAME_ASSETS.bg.lobbyWinter}
         alt="Bối cảnh lâu đài mùa đông"
         referrerPolicy="no-referrer"
         decoding="async"
         fetchPriority="high"
-        className="pixelated pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
-        style={{ imageRendering: 'pixelated' }}
+        className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 h-full w-full object-cover object-center"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute top-0 right-0 bottom-0 left-0"
         style={{
           background:
             'radial-gradient(circle at center, rgba(22, 16, 14, 0.18) 0%, rgba(18, 13, 12, 0.72) 100%)',
@@ -257,6 +305,20 @@ export default function App() {
               {totalStars}/{TOTAL_STAGES * 3}
             </span>
           </div>
+          <button
+            type="button"
+            data-tv-mode-toggle="true"
+            aria-pressed={showKeyBadges}
+            onClick={() => {
+              playHudClickSound(meta.settings.soundEnabled, 'soft');
+              handleUpdateMeta(updatePlayerSettings(meta, { tvMode: !showKeyBadges }));
+            }}
+            className={`${
+              showKeyBadges ? 'pixel-btn-gold' : 'pixel-btn-dark'
+            } flex h-[28px] cursor-pointer items-center gap-1 px-2 text-[10px] sm:h-[32px] sm:text-xs`}
+          >
+            <span>{showKeyBadges ? 'TV: BẬT' : 'TV'}</span>
+          </button>
         </div>
 
         <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-1.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:gap-1.5 sm:px-2 sm:text-sm">
@@ -387,8 +449,9 @@ export default function App() {
                   setSelectedStage(activeLobbyStage);
                   setView('stage-preview');
                 }}
-                className="pixel-btn-green inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm tracking-wide sm:h-14 sm:text-base [@media(max-height:480px)]:h-11"
+                className="pixel-btn-green relative inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm tracking-wide sm:h-14 sm:text-base [@media(max-height:480px)]:h-11"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-1 left-1">1</span> : null}
                 <PixelPlay className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" color="#fff9e8" />
                 <span className="whitespace-nowrap">
                   {activeLobbyStage < highestUnlocked
@@ -406,8 +469,9 @@ export default function App() {
                   setSelectedStage(Math.max(1, activeLobbyStage));
                   setView('stage-preview');
                 }}
-                className="pixel-btn-danger inline-flex h-12 w-full cursor-pointer flex-col items-center justify-center gap-0 px-2 leading-tight sm:h-14 [@media(max-height:480px)]:h-11"
+                className="pixel-btn-danger relative inline-flex h-12 w-full cursor-pointer flex-col items-center justify-center gap-0 px-2 leading-tight sm:h-14 [@media(max-height:480px)]:h-11"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-1 left-1">2</span> : null}
                 <span className="whitespace-nowrap text-xs sm:text-sm">Vô tận</span>
                 <span className="whitespace-nowrap text-[9px] text-[#ffdf6b] sm:text-[10px]">
                   {endlessBestWave > 0 ? `Kỷ lục: Đ${endlessBestWave}` : 'Quái 1–50'}
@@ -423,8 +487,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('squad');
                 }}
-                className="pixel-btn-gold inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+                className="pixel-btn-gold relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">3</span> : null}
                 <PixelGroup className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#3b6ea5" />
                 <span className="whitespace-nowrap">Lập nhóm</span>
               </button>
@@ -438,6 +503,7 @@ export default function App() {
                 }}
                 className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">4</span> : null}
                 <PixelArrowUp className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#376b36" />
                 <span className="whitespace-nowrap">Nâng cấp</span>
                 {hasAffordableUpgrade ? (
@@ -455,8 +521,9 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('summon');
                 }}
-                className="pixel-btn inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">5</span> : null}
                 <PixelCard className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#9942bd" />
                 <span className="whitespace-nowrap">Rút thẻ</span>
               </button>
@@ -470,6 +537,7 @@ export default function App() {
                 }}
                 className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">6</span> : null}
                 <PixelScroll className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
                 <span className="whitespace-nowrap">Nhiệm vụ</span>
                 {claimableQuestsCount > 0 ? (
@@ -487,12 +555,18 @@ export default function App() {
                   playHudClickSound(meta.settings.soundEnabled, 'soft');
                   setActiveLobbyModal('settings');
                 }}
-                className="pixel-btn-dark inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
+                className="pixel-btn-dark relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
               >
+                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">7</span> : null}
                 <PixelGear className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#fff9e8" />
                 <span className="whitespace-nowrap">Cài đặt</span>
               </button>
             </div>
+            {showKeyBadges ? (
+              <div className="pixel-panel-dark px-2.5 py-1 text-center text-[10px] text-[#ffdf6b] sm:text-[11px]">
+                Phím số TV: [1–7] Chọn mục · [8/9] Đổi màn · [0] Ẩn/Hiện số
+              </div>
+            ) : null}
           </div>
         </section>
       </div>

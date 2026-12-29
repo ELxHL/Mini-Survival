@@ -127,7 +127,7 @@ export function ChapterMapScreen({
 
   return (
     <main
-      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#3c5938] select-none"
+      className="screen-lock bg-[#3c5938] select-none"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',

@@ -9,8 +9,11 @@ import {
   HERO_SPRITE_H,
   HERO_SPRITE_SPECS,
   HERO_SPRITE_W,
+  MAX_HERO_LEVEL,
+  awardHeroXp,
   createInitialHeroState,
   getHeroEffectiveDamage,
+  getHeroLevelMult,
   isHeroId,
   resolveHeroAnimFrame,
   stepHeroMovement,
@@ -100,4 +103,25 @@ test('isHeroId and getHeroEffectiveDamage behave cleanly', () => {
   assert.equal(isHeroId('frost_mage'), true);
   assert.equal(isHeroId('unknown'), false);
   assert.ok(getHeroEffectiveDamage('knight', 1.35) > HERO_DEFS.knight.damage);
+  assert.ok(getHeroEffectiveDamage('knight', 1, 3) > getHeroEffectiveDamage('knight', 1, 1));
 });
+
+test('awardHeroXp levels hero up, restores full HP, and caps at MAX_HERO_LEVEL', () => {
+  const hero = createInitialHeroState('knight', 400, 300);
+  const startMaxHp = hero.maxHp;
+  hero.hp = 50;
+
+  const leveled = awardHeroXp(hero, hero.xpToNext);
+  assert.equal(leveled, true);
+  assert.equal(hero.level, 2);
+  assert.equal(hero.maxHp, Math.round(HERO_DEFS.knight.maxHp * getHeroLevelMult(2)));
+  assert.ok(hero.maxHp > startMaxHp);
+  assert.equal(hero.hp, hero.maxHp);
+
+  // Overshoot XP should cap cleanly at MAX_HERO_LEVEL
+  awardHeroXp(hero, 5000);
+  assert.equal(hero.level, MAX_HERO_LEVEL);
+  assert.equal(hero.xp, 0);
+  assert.equal(awardHeroXp(hero, 100), false);
+});
+

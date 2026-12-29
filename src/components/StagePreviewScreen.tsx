@@ -42,9 +42,17 @@ import {
 } from '../game/combatExtras';
 import type { QuestEventKind } from '../game/questStore';
 import {
+  TREASURE_CHEST_DEFS,
+  createTreasureChest,
+  nextBattleSpeed,
+  parseTvDigitKey,
+} from '../game/battleBonus';
+import {
   HERO_DEFS,
+  awardHeroXp,
   createInitialHeroState,
   getHeroEffectiveDamage,
+  getHeroLevelMult,
   stepHeroMovement,
 } from '../game/heroSystem';
 import { getHeroThumb128 } from '../game/canvasSpriteCache';
@@ -181,7 +189,7 @@ export function StagePreviewScreen({
   const [hp, setHp] = useState<number>(wavePlan.maxHp);
   const [towers, setTowers] = useState<Record<number, BuiltTower>>({});
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [speedMult, setSpeedMult] = useState<1 | 2>(() => meta.settings.defaultSpeed);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 3>(() => meta.settings.defaultSpeed);
   const [currentWave, setCurrentWave] = useState<number>(0);
   const [waveCooldown, setWaveCooldown] = useState<number>(0);
   const [enemiesAlive, setEnemiesAlive] = useState<number>(0);
@@ -206,12 +214,19 @@ export function StagePreviewScreen({
   const [perkChoices, setPerkChoices] = useState<PerkId[] | null>(null);
   const [endlessBest, setEndlessBest] = useState<number>(() => loadEndlessBestWave());
   const [streakCount, setStreakCount] = useState<number>(0);
+  const [maxStreak, setMaxStreak] = useState<number>(0);
+  const [furyDisplay, setFuryDisplay] = useState<number>(0);
+  const [heroLevelDisplay, setHeroLevelDisplay] = useState<number>(1);
   const [heroSkillCdDisplay, setHeroSkillCdDisplay] = useState<number>(0);
   const [heroIsDeadDisplay, setHeroIsDeadDisplay] = useState<boolean>(false);
   const streakCountRef = useRef<number>(0);
+  const maxStreakRef = useRef<number>(0);
   const streakTimerRef = useRef<number>(0);
+  const furyTimerRef = useRef<number>(0);
+  const lastFuryDisplayRef = useRef<number>(0);
+  const chestSpawnTimerRef = useRef<number>(20);
   const lastStreakDisplayRef = useRef<number>(0);
-  const lastHeroCdDisplayRef = useRef<string>('0:0');
+  const lastHeroCdDisplayRef = useRef<string>('0:0:1');
   const draftShownWaveRef = useRef<number>(0);
   const activePerksRef = useRef<PerkId[]>(activePerks);
   activePerksRef.current = activePerks;
@@ -242,7 +257,7 @@ export function StagePreviewScreen({
   metricsRef.current = roadMetrics;
   const pausedRef = useRef(isPaused);
   pausedRef.current = isPaused;
-  const speedMultRef = useRef<1 | 2>(speedMult);
+  const speedMultRef = useRef<1 | 2 | 3>(speedMult);
   speedMultRef.current = speedMult;
   const outcomeRef = useRef<MatchOutcome>(outcome);
   outcomeRef.current = outcome;
@@ -284,6 +299,7 @@ export function StagePreviewScreen({
     shakeTimer: 0,
     hero: null,
     lightningArcs: [],
+    chests: [],
   });
 
   const resetStageState = useCallback(
@@ -330,6 +346,7 @@ export function StagePreviewScreen({
       s.bannerTimer = 0;
       s.shakeTimer = 0;
       s.lightningArcs = [];
+      s.chests = [];
       const heroSpawn = samplePolylineAt(metricsRef.current, 0.78);
       s.hero = createInitialHeroState(m.equippedHeroId, heroSpawn.x, heroSpawn.y, 1);
       setActivePerks([]);
@@ -337,10 +354,17 @@ export function StagePreviewScreen({
       setPerkChoices(null);
       draftShownWaveRef.current = 0;
       streakCountRef.current = 0;
+      maxStreakRef.current = 0;
       streakTimerRef.current = 0;
+      furyTimerRef.current = 0;
+      lastFuryDisplayRef.current = 0;
+      chestSpawnTimerRef.current = 20;
       lastStreakDisplayRef.current = 0;
-      lastHeroCdDisplayRef.current = '0:0';
+      lastHeroCdDisplayRef.current = '0:0:1';
       setStreakCount(0);
+      setMaxStreak(0);
+      setFuryDisplay(0);
+      setHeroLevelDisplay(1);
       setHeroSkillCdDisplay(0);
       setHeroIsDeadDisplay(false);
     },
@@ -579,7 +603,58 @@ export function StagePreviewScreen({
               goldEarned += en.rewardGold;
               killsGained += 1;
               streakCountRef.current += 1;
+              if (streakCountRef.current > maxStreakRef.current) {
+                maxStreakRef.current = streakCountRef.current;
+                setMaxStreak(maxStreakRef.current);
+              }
               streakTimerRef.current = 3.8;
+              // Award Hero XP on kill + Level-Up burst!
+              if (hero) {
+                const leveled = awardHeroXp(
+                  hero,
+                  en.isBoss ? 35 : 8,
+                  perkMods.heroMightMult,
+                );
+                if (leveled) {
+                  setHeroLevelDisplay(hero.level);
+                  s.blasts.push({
+                    id: s.nextId++,
+                    kind: 'heroSkill',
+                    x: hero.x,
+                    y: hero.y,
+                    radius: 86,
+                    age: 0,
+                    duration: 0.65,
+                    color: '#ffdf6b',
+                  });
+                  s.pops.push({
+                    id: s.nextId++,
+                    x: hero.x,
+                    y: hero.y - 52,
+                    text: `LÊN CẤP Lv.${hero.level}!`,
+                    color: '#ffdf6b',
+                    age: 0,
+                    duration: 1.2,
+                  });
+                }
+              }
+              // Spawn Treasure Chest on Boss kill or every 10-kill streak!
+              if (!s.chests) s.chests = [];
+              if (
+                s.chests.length < 3 &&
+                (en.isBoss || (streakCountRef.current > 0 && streakCountRef.current % 10 === 0))
+              ) {
+                const kindOverride = en.isBoss ? 'gems' : undefined;
+                s.chests.push(
+                  createTreasureChest(
+                    s.nextId++,
+                    p.x,
+                    p.y,
+                    wavePlanRef.current.stage,
+                    kindOverride,
+                  ),
+                );
+              }
               continue;
             }
 
@@ -713,7 +788,7 @@ export function StagePreviewScreen({
                 hero.isDead = false;
                 hero.dieAnimAge = 0;
                 hero.animState = 'idle';
-                hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult);
+                hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult * getHeroLevelMult(hero.level));
                 hero.hp = hero.maxHp;
                 s.pops.push({
                   id: s.nextId++,
@@ -726,7 +801,7 @@ export function StagePreviewScreen({
                 });
               }
             } else {
-              hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult);
+              hero.maxHp = Math.round(heroDef.maxHp * perkMods.heroMightMult * getHeroLevelMult(hero.level));
               hero.hp = Math.min(hero.maxHp, hero.hp + 3.5 * dt);
               const moving = stepHeroMovement(hero, dt, TRIO_ARENA_W, TRIO_ARENA_H);
               hero.attackCooldown = Math.max(0, hero.attackCooldown - dt);
@@ -751,7 +826,7 @@ export function StagePreviewScreen({
                   hero.skillCooldown = heroDef.skillCooldown * perkMods.spellCooldownMult;
                   hero.attackAnimTimer = 0.36;
                   hero.skillPulseTimer = 0.55;
-                  const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult) * 1.9);
+                  const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult, hero.level) * 1.9);
                   s.blasts.push({
                     id: s.nextId++,
                     kind: 'heroSkill',
@@ -787,7 +862,7 @@ export function StagePreviewScreen({
                 } else if (hero.attackCooldown <= 0) {
                   hero.attackCooldown = heroDef.attackInterval;
                   hero.attackAnimTimer = 0.24;
-                  const hDmg = getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult);
+                  const hDmg = getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult, hero.level);
                   applyDamage(nearest, hDmg);
                   if (heroDef.slowFactor > 0) {
                     nearest.slowFactor = Math.max(nearest.slowFactor, heroDef.slowFactor * 0.75);
@@ -808,11 +883,12 @@ export function StagePreviewScreen({
             }
 
             const heroCdInt = Math.ceil(hero.skillCooldown);
-            const heroHudKey = `${hero.isDead ? 1 : 0}:${heroCdInt}`;
+            const heroHudKey = `${hero.isDead ? 1 : 0}:${heroCdInt}:${hero.level}`;
             if (heroHudKey !== lastHeroCdDisplayRef.current) {
               lastHeroCdDisplayRef.current = heroHudKey;
               setHeroSkillCdDisplay(heroCdInt);
               setHeroIsDeadDisplay(hero.isDead);
+              setHeroLevelDisplay(hero.level);
             }
           }
 
@@ -826,6 +902,91 @@ export function StagePreviewScreen({
           if (streakCountRef.current !== lastStreakDisplayRef.current) {
             lastStreakDisplayRef.current = streakCountRef.current;
             setStreakCount(streakCountRef.current);
+          }
+
+          // Tick Fury buff & Treasure Chest timers + Hero auto-pickup
+          if (furyTimerRef.current > 0) {
+            furyTimerRef.current = Math.max(0, furyTimerRef.current - dt);
+          }
+          const furyInt = Math.ceil(furyTimerRef.current);
+          if (furyInt !== lastFuryDisplayRef.current) {
+            lastFuryDisplayRef.current = furyInt;
+            setFuryDisplay(furyInt);
+          }
+
+          if (s.enemies.length > 0) {
+            chestSpawnTimerRef.current -= dt;
+            if (chestSpawnTimerRef.current <= 0) {
+              chestSpawnTimerRef.current = 22 + Math.random() * 6;
+              if (!s.chests) s.chests = [];
+              if (s.chests.length < 3) {
+                const pt = samplePolylineAt(metrics, 0.22 + Math.random() * 0.56);
+                s.chests.push(
+                  createTreasureChest(
+                    s.nextId++,
+                    pt.x + (Math.random() - 0.5) * 60,
+                    pt.y + (Math.random() - 0.5) * 40,
+                    wavePlanRef.current.stage,
+                  ),
+                );
+              }
+            }
+          }
+
+          if (s.chests && s.chests.length > 0) {
+            const keptChests = [];
+            for (const ch of s.chests) {
+              ch.ttl -= dt;
+              if (ch.ttl <= 0) continue;
+              if (hero && !hero.isDead && Math.hypot(hero.x - ch.x, hero.y - ch.y) <= 48) {
+                const cDef = TREASURE_CHEST_DEFS[ch.kind];
+                if (ch.kind === 'gold') {
+                  goldEarned += ch.rewardAmount;
+                } else if (ch.kind === 'gems') {
+                  applyMetaRef.current({
+                    ...metaRef.current,
+                    gems: metaRef.current.gems + ch.rewardAmount,
+                  });
+                } else if (ch.kind === 'fury') {
+                  furyTimerRef.current = Math.max(furyTimerRef.current, ch.rewardAmount);
+                } else if (ch.kind === 'heal') {
+                  const healedHp = Math.min(wavePlanRef.current.maxHp, hpRef.current + ch.rewardAmount);
+                  hpRef.current = healedHp;
+                  setHp(healedHp);
+                  hero.hp = hero.maxHp;
+                }
+                s.blasts.push({
+                  id: s.nextId++,
+                  kind: 'comboBurst',
+                  x: ch.x,
+                  y: ch.y,
+                  radius: 52,
+                  age: 0,
+                  duration: 0.45,
+                  color: cDef.color,
+                });
+                s.pops.push({
+                  id: s.nextId++,
+                  x: ch.x,
+                  y: ch.y - 26,
+                  text:
+                    ch.kind === 'gold'
+                      ? `+${ch.rewardAmount} VÀNG`
+                      : ch.kind === 'gems'
+                        ? `+${ch.rewardAmount} NGỌC`
+                        : ch.kind === 'fury'
+                          ? 'CUỒNG NỘ +30%!'
+                          : `+${ch.rewardAmount} MÁU CỜ`,
+                  color: cDef.color,
+                  age: 0,
+                  duration: 1.0,
+                });
+                playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+                continue;
+              }
+              keptChests.push(ch);
+            }
+            s.chests = keptChests;
           }
 
           // Update top Boss HP bar cleanly only when value changes
@@ -910,8 +1071,9 @@ export function StagePreviewScreen({
                       : streakCountRef.current >= 5
                         ? 1.15
                         : 1;
+                const furyBoost = furyTimerRef.current > 0 ? 1.3 : 1;
                 const archMult = tower.typeId === 'archer' ? perkMods.archerFireRateMult : 1;
-                return Number((baseStats.fireRate * archMult * streakBoost).toFixed(2));
+                return Number((baseStats.fireRate * archMult * streakBoost * furyBoost).toFixed(2));
               })(),
               splashRadius:
                 tower.typeId === 'cannon' && baseStats.splashRadius
@@ -1538,7 +1700,9 @@ export function StagePreviewScreen({
     hero.attackAnimTimer = 0.52;
     hero.skillPulseTimer = 0.65;
 
-    const hDmg = Math.round(getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult) * 2.4);
+    const hDmg = Math.round(
+      getHeroEffectiveDamage(hero.heroId, perkMods.heroMightMult, hero.level) * 2.4,
+    );
     const radius = (heroDef.splashRadius || 78) + 28;
     s.blasts.push({
       id: s.nextId++,
@@ -1642,17 +1806,219 @@ export function StagePreviewScreen({
     setPreviewTypeId(null);
   };
 
+  const handleCollectChest = useCallback((chestId: number) => {
+    const s = simRef.current;
+    if (!s.chests || s.chests.length === 0) return;
+    const idx = s.chests.findIndex((c) => c.id === chestId);
+    if (idx === -1) return;
+    const ch = s.chests[idx];
+    s.chests.splice(idx, 1);
+    const cDef = TREASURE_CHEST_DEFS[ch.kind];
+    if (ch.kind === 'gold') {
+      setGold((g) => g + ch.rewardAmount);
+    } else if (ch.kind === 'gems') {
+      applyMetaRef.current({
+        ...metaRef.current,
+        gems: metaRef.current.gems + ch.rewardAmount,
+      });
+    } else if (ch.kind === 'fury') {
+      furyTimerRef.current = Math.max(furyTimerRef.current, ch.rewardAmount);
+      setFuryDisplay(Math.ceil(furyTimerRef.current));
+    } else if (ch.kind === 'heal') {
+      const nextHp = Math.min(wavePlanRef.current.maxHp, hpRef.current + ch.rewardAmount);
+      hpRef.current = nextHp;
+      setHp(nextHp);
+      if (s.hero && !s.hero.isDead) s.hero.hp = s.hero.maxHp;
+    }
+    s.blasts.push({
+      id: s.nextId++,
+      kind: 'comboBurst',
+      x: ch.x,
+      y: ch.y,
+      radius: 52,
+      age: 0,
+      duration: 0.45,
+      color: cDef.color,
+    });
+    s.pops.push({
+      id: s.nextId++,
+      x: ch.x,
+      y: ch.y - 26,
+      text:
+        ch.kind === 'gold'
+          ? `+${ch.rewardAmount} VÀNG`
+          : ch.kind === 'gems'
+            ? `+${ch.rewardAmount} NGỌC`
+            : ch.kind === 'fury'
+              ? 'CUỒNG NỘ +30%!'
+              : `+${ch.rewardAmount} MÁU CỜ`,
+      color: cDef.color,
+      age: 0,
+      duration: 1.0,
+    });
+    playHudClickSound(metaRef.current.settings.soundEnabled, 'shield');
+  }, []);
+
   const handleRestart = () => {
     playHudClickSound(meta.settings.soundEnabled, 'soft');
     resetStageState(wavePlan);
   };
+
+  const showTvKeys = meta.settings.tvMode;
+
+  useEffect(() => {
+    const onTvKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      const digit = parseTvDigitKey(e.key);
+
+      // Perk Draft open: 1 / 2 / 3 picks perk
+      if (perkChoices && outcomeRef.current === 'playing') {
+        if (digit !== null && digit >= 1 && digit <= perkChoices.length) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'shield');
+          setActivePerks((prev) => [...prev, perkChoices[digit - 1]]);
+          setPerkChoices(null);
+        }
+        return;
+      }
+
+      // Victory / Defeat modal: 1 restart/next, 2 restart, 0 lobby
+      if (outcomeRef.current !== 'playing') {
+        if (digit === 1) {
+          e.preventDefault();
+          if (outcomeRef.current === 'victory' && stage < TOTAL_STAGES) {
+            playHudClickSound(meta.settings.soundEnabled, 'shield');
+            onChangeStage(stage + 1);
+          } else {
+            handleRestart();
+          }
+        } else if (digit === 2 && outcomeRef.current === 'victory') {
+          e.preventDefault();
+          handleRestart();
+        } else if (digit === 0 || k === 'escape') {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          onBackToMap();
+        }
+        return;
+      }
+
+      // Pause modal open: 1 resume, 2 restart, 3 sound, 0 lobby
+      if (isPaused) {
+        if (digit === 1 || k === 'p' || k === 'escape') {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'shield');
+          setIsPaused(false);
+        } else if (digit === 2) {
+          e.preventDefault();
+          handleRestart();
+        } else if (digit === 3) {
+          e.preventDefault();
+          const nextSound = !meta.settings.soundEnabled;
+          if (nextSound) playHudClickSound(true, 'soft');
+          applyMetaUpdate(updatePlayerSettings(meta, { soundEnabled: nextSound }));
+        } else if (digit === 0) {
+          e.preventDefault();
+          playHudClickSound(meta.settings.soundEnabled, 'soft');
+          onBackToMap();
+        }
+        return;
+      }
+
+      // Collect nearest chest with 'c' / 'b'
+      if (k === 'c' || k === 'b') {
+        const ch = simRef.current.chests?.[0];
+        if (ch) handleCollectChest(ch.id);
+        return;
+      }
+      if (k === 'p') {
+        setIsPaused(true);
+        return;
+      }
+      if (k === 's' || k === 't') {
+        playHudClickSound(meta.settings.soundEnabled, 'soft');
+        setSpeedMult((v) => nextBattleSpeed(v));
+        return;
+      }
+      if (k === 'enter' || k === ' ') {
+        e.preventDefault();
+        handleCallNextWave();
+        return;
+      }
+
+      if (digit === null) return;
+
+      // Empty slot selected (build popover open): 1..3 build, 0 close
+      if (selectedSlotIdx !== null && !towers[selectedSlotIdx]) {
+        if (digit === 0) {
+          e.preventDefault();
+          setSelectedSlotIdx(null);
+          setPreviewTypeId(null);
+        } else if (digit >= 1 && digit <= meta.equippedSquad.length) {
+          e.preventDefault();
+          handleBuild(meta.equippedSquad[digit - 1]);
+        }
+        return;
+      }
+
+      // Built tower selected (upgrade bar open): 1 upgrade/branch1, 2 branch2, 3 target, 4 sell, 0 close
+      if (selectedSlotIdx !== null && towers[selectedSlotIdx]) {
+        const bt = towers[selectedSlotIdx];
+        const branchOpts = bt.level === 2 ? TOWER_BRANCH_OPTIONS[bt.typeId] : null;
+        if (digit === 0) {
+          e.preventDefault();
+          setSelectedSlotIdx(null);
+        } else if (digit === 1) {
+          e.preventDefault();
+          handleUpgrade(branchOpts ? branchOpts[0] : undefined);
+        } else if (digit === 2 && branchOpts) {
+          e.preventDefault();
+          handleUpgrade(branchOpts[1]);
+        } else if (digit === 3) {
+          e.preventDefault();
+          handleCycleTargetMode();
+        } else if (digit === 4) {
+          e.preventDefault();
+          handleSell();
+        }
+        return;
+      }
+
+      // Normal battle: 1..6 select tower pad, 7/8/9 spells, 0 Hero Ultimate
+      if (digit >= 1 && digit <= layout.towerSlots.length) {
+        e.preventDefault();
+        playHudClickSound(meta.settings.soundEnabled, 'shield');
+        setActiveSpellTargeting(null);
+        setSelectedSlotIdx(digit - 1);
+        setPreviewTypeId(null);
+      } else if (digit === 7) {
+        e.preventDefault();
+        handleSpellButton('arrowRain');
+      } else if (digit === 8) {
+        e.preventDefault();
+        handleSpellButton('meteor');
+      } else if (digit === 9) {
+        e.preventDefault();
+        handleSpellButton('freeze');
+      } else if (digit === 0) {
+        e.preventDefault();
+        handleTriggerHeroSkill();
+      }
+    };
+    window.addEventListener('keydown', onTvKeyDown);
+    return () => window.removeEventListener('keydown', onTvKeyDown);
+  });
 
   const callBtnX = Math.max(58, Math.min(TRIO_ARENA_W - 58, Math.round(spawn.x)));
   const callBtnY = Math.max(72, Math.min(TRIO_ARENA_H - 96, Math.round(spawn.y - 44)));
 
   return (
     <main
-      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden select-none"
+      className="screen-lock select-none"
       style={{
         backgroundColor: activeBackdrop,
         paddingTop: 'env(safe-area-inset-top)',
@@ -1703,14 +2069,18 @@ export function StagePreviewScreen({
           <button
             type="button"
             data-speed-toggle
-            aria-pressed={speedMult === 2}
-            aria-label={speedMult === 2 ? 'Tốc độ x2 (nhấn để về x1)' : 'Bật tốc độ x2'}
+            aria-pressed={speedMult > 1}
+            aria-label={`Tốc độ x${speedMult} (nhấn để đổi)`}
             onClick={() => {
               playHudClickSound(meta.settings.soundEnabled, 'soft');
-              setSpeedMult((v) => (v === 1 ? 2 : 1));
+              setSpeedMult((v) => nextBattleSpeed(v));
             }}
             className={`${
-              speedMult === 2 ? 'pixel-btn-gold' : 'pixel-btn-dark'
+              speedMult === 3
+                ? 'pixel-btn-danger'
+                : speedMult === 2
+                  ? 'pixel-btn-gold'
+                  : 'pixel-btn-dark'
             } flex h-[28px] min-w-[34px] cursor-pointer items-center justify-center px-1.5 text-xs tabular-nums sm:h-[32px] sm:min-w-[38px] sm:text-sm`}
           >
             x{speedMult}
@@ -1833,6 +2203,8 @@ export function StagePreviewScreen({
         mutatorId={mutator.id}
         mutatorTintRgba={mutator.tintRgba}
         streakCount={streakCount}
+        showTvKeys={showTvKeys}
+        onCollectChest={handleCollectChest}
         onMoveHero={(x, y) => {
           const h = simRef.current.hero;
           if (!h || h.isDead || outcomeRef.current !== 'playing') return;
@@ -1884,7 +2256,7 @@ export function StagePreviewScreen({
                   style={stylePos}
                   className="pixel-panel pointer-events-auto absolute z-[1200] flex max-w-[92%] items-center gap-1 p-1 shadow-[0_6px_0_rgba(24,18,14,0.45)] sm:gap-1.5 sm:p-1.5 [@media(max-height:480px)]:gap-0.5 [@media(max-height:480px)]:p-1"
                 >
-                  {squadIds.map((tid) => {
+                  {squadIds.map((tid, bIdx) => {
                     const def = TOWER_DEFS[tid];
                     const eqRarity = meta.equippedRarity[tid] ?? 'uncommon';
                     const rarityDef = TOWER_RARITIES[eqRarity];
@@ -1909,8 +2281,9 @@ export function StagePreviewScreen({
                         }}
                         className={`${
                           isPreviewing ? 'pixel-btn-gold' : 'pixel-btn'
-                        } flex w-[54px] shrink-0 cursor-pointer flex-col items-center gap-0.5 px-1 py-1 text-center disabled:cursor-not-allowed disabled:opacity-45 sm:w-[62px] [@media(max-height:480px)]:w-[44px] [@media(max-height:480px)]:px-0.5 [@media(max-height:480px)]:py-0.5`}
+                        } relative flex w-[54px] shrink-0 cursor-pointer flex-col items-center gap-0.5 px-1 py-1 text-center disabled:cursor-not-allowed disabled:opacity-45 sm:w-[62px] [@media(max-height:480px)]:w-[44px] [@media(max-height:480px)]:px-0.5 [@media(max-height:480px)]:py-0.5`}
                       >
+                        {showTvKeys ? <span className="tv-key absolute top-0.5 left-0.5">{bIdx + 1}</span> : null}
                         <span className="h-8 w-8 shrink-0 sm:h-10 sm:w-10 [@media(max-height:480px)]:h-7 [@media(max-height:480px)]:w-7">
                           <TowerUnit typeId={tid} level={1} rarity={eqRarity} compact />
                         </span>
@@ -1932,8 +2305,9 @@ export function StagePreviewScreen({
                       setPreviewTypeId(null);
                     }}
                     aria-label="Đóng bảng dựng tháp"
-                    className="pixel-btn-dark ml-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center self-start sm:h-7 sm:w-7 [@media(max-height:480px)]:h-5 [@media(max-height:480px)]:w-5"
+                    className="pixel-btn-dark ml-0.5 flex h-6 shrink-0 cursor-pointer items-center justify-center gap-0.5 self-start px-1 sm:h-7 [@media(max-height:480px)]:h-5"
                   >
+                    {showTvKeys ? <span className="tv-key">0</span> : null}
                     <PixelClose className="h-3 w-3 [@media(max-height:480px)]:h-2.5 [@media(max-height:480px)]:w-2.5" color="#fff9e8" />
                   </button>
                 </div>
@@ -1986,8 +2360,8 @@ export function StagePreviewScreen({
                   >
                     {ready ? def.shortName : `${cd}s`}
                   </span>
-                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-80">
-                    {def.hotkey}
+                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+                    {showTvKeys ? (spellId === 'arrowRain' ? '7' : spellId === 'meteor' ? '8' : '9') : def.hotkey}
                   </span>
                 </button>
               );
@@ -2015,15 +2389,25 @@ export function StagePreviewScreen({
                     className="pixelated h-5 w-5 object-contain sm:h-6 sm:w-6"
                   />
                   <span className="truncate text-[8.5px] leading-none text-[#fff9e8] sm:text-[9px]">
-                    {heroIsDeadDisplay ? 'Hồi...' : ready ? 'Chiêu R' : `${heroSkillCdDisplay}s`}
+                    {heroIsDeadDisplay ? 'Hồi...' : ready ? `Lv.${heroLevelDisplay}` : `${heroSkillCdDisplay}s`}
                   </span>
                   <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
-                    R
+                    {showTvKeys ? '0' : 'R'}
                   </span>
                 </button>
               );
             })()}
           </div>
+
+          {furyDisplay > 0 ? (
+            <div
+              data-fury-badge="true"
+              className="pixel-panel-dark pointer-events-none inline-flex items-center gap-1 border-[#ff7d4d] px-2 py-1 text-[10px] text-[#ff9d47] sm:text-[11px]"
+            >
+              <span>CUỒNG NỘ {furyDisplay}s</span>
+              <span className="text-[9px] text-[#fff4bd]">+30% tốc</span>
+            </div>
+          ) : null}
 
           {streakCount >= 3 ? (
             <div
@@ -2132,12 +2516,13 @@ export function StagePreviewScreen({
                     className="pixel-btn inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-[10.5px] sm:h-9 sm:text-xs"
                   >
                     <PixelTarget className="h-3 w-3" color="#3b6ea5" />
+                    {showTvKeys ? <span className="tv-key">3</span> : null}
                     <span className="whitespace-nowrap">{TARGET_MODE_LABELS[targetMode]}</span>
                   </button>
 
                   {branchOpts && upgradeCost !== null ? (
                     <div className="flex items-center gap-1">
-                      {branchOpts.map((branchId) => {
+                      {branchOpts.map((branchId, bIdx) => {
                         const bDef = TOWER_BRANCH_DEFS[branchId];
                         return (
                           <button
@@ -2150,6 +2535,7 @@ export function StagePreviewScreen({
                             className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-9 sm:text-[11px]"
                             style={{ borderTopWidth: '3px', borderTopColor: bDef.badgeColor }}
                           >
+                            {showTvKeys ? <span className="tv-key">{bIdx + 1}</span> : null}
                             <PixelArrowUp className="h-3 w-3" color="#fff9e8" />
                             <span className="whitespace-nowrap">
                               {bDef.shortName} ({upgradeCost})
@@ -2165,6 +2551,7 @@ export function StagePreviewScreen({
                       onClick={() => handleUpgrade()}
                       className="pixel-btn-green inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs disabled:cursor-not-allowed disabled:opacity-65 disabled:brightness-90 sm:h-9 sm:px-3 sm:text-sm"
                     >
+                      {showTvKeys ? <span className="tv-key">1</span> : null}
                       <PixelArrowUp className="h-3.5 w-3.5" color="#fff9e8" />
                       <span className="whitespace-nowrap">Nâng ({upgradeCost})</span>
                     </button>
@@ -2179,6 +2566,7 @@ export function StagePreviewScreen({
                     onClick={handleSell}
                     className="pixel-btn-danger inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 px-2 text-xs sm:h-9 sm:px-2.5 sm:text-sm"
                   >
+                    {showTvKeys ? <span className="tv-key">4</span> : null}
                     <PixelTrash className="h-3.5 w-3.5" color="#fff9e8" />
                     <span className="whitespace-nowrap">+{refund}</span>
                   </button>
@@ -2187,8 +2575,9 @@ export function StagePreviewScreen({
                     type="button"
                     onClick={() => setSelectedSlotIdx(null)}
                     aria-label="Đóng thông tin tháp"
-                    className="pixel-btn-dark flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center"
+                    className="pixel-btn-dark flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1 px-2"
                   >
+                    {showTvKeys ? <span className="tv-key">0</span> : null}
                     <PixelClose className="h-3.5 w-3.5" color="#fff9e8" />
                   </button>
                 </div>
@@ -2207,7 +2596,7 @@ export function StagePreviewScreen({
           onClick={() => setIsPaused(false)}
         >
           <div
-            className="pixel-panel flex max-h-[92dvh] w-[min(92vw,360px)] flex-col gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-2.5 sm:px-5 sm:py-4"
+            className="pixel-panel modal-max-h flex w-[min(92vw,360px)] flex-col gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-2.5 sm:px-5 sm:py-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
@@ -2226,6 +2615,7 @@ export function StagePreviewScreen({
                 }}
                 className="pixel-btn-green inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs sm:h-10 sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">1</span> : null}
                 <PixelPlay className="h-4 w-4" color="#fff9e8" />
                 <span>Tiếp tục</span>
               </button>
@@ -2235,6 +2625,7 @@ export function StagePreviewScreen({
                 onClick={handleRestart}
                 className="pixel-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">2</span> : null}
                 <PixelRefresh className="h-4 w-4" color="#251b18" />
                 <span>Chơi lại</span>
               </button>
@@ -2248,6 +2639,7 @@ export function StagePreviewScreen({
                 }}
                 className="pixel-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">3</span> : null}
                 {meta.settings.soundEnabled ? (
                   <PixelVolumeOn className="h-4 w-4" color="#376b36" />
                 ) : (
@@ -2264,6 +2656,7 @@ export function StagePreviewScreen({
                 }}
                 className="pixel-btn-dark inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">0</span> : null}
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
                 <span>Về sảnh</span>
               </button>
@@ -2279,7 +2672,7 @@ export function StagePreviewScreen({
           className="fixed inset-0 z-[1350] flex items-center justify-center p-3"
           style={{ backgroundColor: 'rgba(18, 12, 10, 0.78)' }}
         >
-          <div className="pixel-panel flex max-h-[92dvh] w-[min(96vw,640px)] flex-col items-center gap-2.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="pixel-panel modal-max-h flex w-[min(96vw,640px)] flex-col items-center gap-2.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-center">
               <h2 className="text-base text-[#251b18] sm:text-xl">CHỌN 1 BÙA LỢI</h2>
               <p className="text-[11px] text-[#59463f]">
@@ -2287,7 +2680,7 @@ export function StagePreviewScreen({
               </p>
             </div>
             <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
-              {perkChoices.map((perkId) => {
+              {perkChoices.map((perkId, pIdx) => {
                 const pDef = PERK_DEFS[perkId];
                 return (
                   <button
@@ -2304,8 +2697,9 @@ export function StagePreviewScreen({
                       borderTopColor: pDef.accentColor,
                       backgroundColor: '#f5ebd1',
                     }}
-                    className="pixel-btn flex cursor-pointer flex-col items-center gap-1.5 px-3 py-3 text-center transition-transform hover:-translate-y-0.5 active:translate-y-[1px]"
+                    className="pixel-btn relative flex cursor-pointer flex-col items-center gap-1.5 px-3 py-3 text-center transition-transform hover:-translate-y-0.5 active:translate-y-[1px]"
                   >
+                    {showTvKeys ? <span className="tv-key absolute top-1.5 left-1.5">{pIdx + 1}</span> : null}
                     <span
                       className="border border-[#251b18] px-2 py-0.5 text-[10px]"
                       style={{ backgroundColor: pDef.bgColor, color: pDef.accentColor }}
@@ -2329,7 +2723,7 @@ export function StagePreviewScreen({
           className="fixed inset-0 z-[1300] flex items-center justify-center p-2.5 sm:p-4"
           style={{ backgroundColor: 'rgba(22, 16, 14, 0.74)' }}
         >
-          <div className="pixel-panel flex max-h-[92dvh] w-[min(94vw,440px)] flex-col items-center gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-3 sm:px-6 sm:py-5">
+          <div className="pixel-panel modal-max-h flex w-[min(94vw,440px)] flex-col items-center gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-3 sm:px-6 sm:py-5">
             {outcome === 'victory' ? (
               <>
                 <div className="flex items-center gap-1.5">
@@ -2379,7 +2773,7 @@ export function StagePreviewScreen({
               </>
             )}
 
-            <div className="pixel-inset grid w-full grid-cols-4 gap-1.5 px-2 py-1.5 text-center sm:px-2.5 sm:py-2">
+            <div className="pixel-inset grid w-full grid-cols-3 gap-1.5 px-2 py-1.5 text-center sm:grid-cols-6 sm:px-2.5 sm:py-2">
               <div>
                 <div className="text-[10px] text-[#786157]">Máu cờ</div>
                 <div className="text-xs text-[#251b18] tabular-nums sm:text-sm">
@@ -2400,6 +2794,14 @@ export function StagePreviewScreen({
                   {isEndless ? `Đợt ${currentWave}` : `${currentWave}/${totalWaves}`}
                 </div>
               </div>
+              <div>
+                <div className="text-[10px] text-[#786157]">Liên kích</div>
+                <div className="text-xs text-[#b45309] tabular-nums sm:text-sm">×{maxStreak}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#786157]">Hero</div>
+                <div className="text-xs text-[#2563eb] tabular-nums sm:text-sm">Lv.{heroLevelDisplay}</div>
+              </div>
             </div>
 
             <div className="flex w-full items-center justify-center gap-2">
@@ -2408,6 +2810,7 @@ export function StagePreviewScreen({
                 onClick={handleRestart}
                 className="pixel-btn inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 px-2 text-xs sm:h-10 sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">{outcome === 'victory' ? '2' : '1'}</span> : null}
                 <PixelRefresh className="h-4 w-4" color="#251b18" />
                 <span className="whitespace-nowrap">Chơi lại</span>
               </button>
@@ -2420,6 +2823,7 @@ export function StagePreviewScreen({
                 }}
                 className="pixel-btn-dark inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 px-2 text-xs sm:h-10 sm:text-sm"
               >
+                {showTvKeys ? <span className="tv-key">0</span> : null}
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
                 <span className="whitespace-nowrap">Về sảnh</span>
               </button>
@@ -2433,6 +2837,7 @@ export function StagePreviewScreen({
                   }}
                   className="pixel-btn-green inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 px-2 text-xs sm:h-10 sm:text-sm"
                 >
+                  {showTvKeys ? <span className="tv-key">1</span> : null}
                   <PixelPlay className="h-4 w-4" color="#fff9e8" />
                   <span className="whitespace-nowrap">Màn tiếp</span>
                 </button>
