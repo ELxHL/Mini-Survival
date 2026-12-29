@@ -393,8 +393,7 @@ export function LobbyModal({
                             <img
                               src={thumbUrl}
                               alt={hDef.name}
-                              className="pixelated h-[72px] w-[72px]"
-                              style={{ imageRendering: 'pixelated' }}
+                              className="h-[72px] w-[72px] object-contain"
                             />
                           ) : null}
                         </div>
@@ -643,8 +642,7 @@ export function LobbyModal({
                               <img
                                 src={thumbUrl}
                                 alt={hDef.name}
-                                className="pixelated h-[72px] w-[72px]"
-                                style={{ imageRendering: 'pixelated' }}
+                                className="h-[72px] w-[72px] object-contain"
                               />
                             ) : null}
                           </div>

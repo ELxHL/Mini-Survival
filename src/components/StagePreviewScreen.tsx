@@ -2556,7 +2556,7 @@ export function StagePreviewScreen({
                   <img
                     src={getHeroThumb128(meta.equippedHeroId, 0)}
                     alt={hDef.name}
-                    className="pixelated h-5 w-5 object-contain sm:h-6 sm:w-6"
+                    className="h-5 w-5 object-contain sm:h-6 sm:w-6"
                   />
                   <span className="truncate text-[8.5px] leading-none text-[#fff9e8] sm:text-[9px]">
                     {heroIsDeadDisplay ? 'Hồi...' : ready ? `Lv.${heroLevelDisplay}` : `${heroSkillCdDisplay}s`}

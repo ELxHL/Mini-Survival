@@ -203,7 +203,7 @@ export function ChapterMapScreen({
           style={{ scrollbarWidth: 'none' }}
         >
           <div className="relative h-full min-w-[2600px] sm:min-w-[3100px] lg:min-w-[3600px]">
-            {/* 3 seamless biome zones rendered crisp & pixelated */}
+            {/* 3 seamless biome zones rendered smoothly */}
             <div className="absolute inset-0 h-full w-full overflow-hidden">
               <div className="absolute inset-y-0 left-0 w-[37%] overflow-hidden">
                 <img
@@ -212,8 +212,7 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="pixelated h-full w-full object-cover object-center"
-                  style={{ imageRendering: 'pixelated' }}
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
               <div
@@ -230,8 +229,7 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="pixelated h-full w-full object-cover object-center"
-                  style={{ imageRendering: 'pixelated' }}
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
               <div
@@ -247,8 +245,7 @@ export function ChapterMapScreen({
                   draggable={false}
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="pixelated h-full w-full object-cover object-center"
-                  style={{ imageRendering: 'pixelated' }}
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
             </div>

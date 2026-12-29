@@ -585,19 +585,19 @@ input:focus-visible {
 }
 
 .lobby-sprite-tower {
-  width: 82px;
-  height: 82px;
+  width: 102px;
+  height: 102px;
   display: block;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  image-rendering: auto;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.5));
 }
 
 .lobby-sprite-hero {
-  width: 78px;
-  height: 78px;
+  width: 98px;
+  height: 98px;
   display: block;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  image-rendering: auto;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.5));
 }
 
 .lobby-rarity-tag {
@@ -824,12 +824,12 @@ input:focus-visible {
     border-radius: 9px;
   }
   .lobby-sprite-tower {
-    width: 66px;
-    height: 66px;
+    width: 78px;
+    height: 78px;
   }
   .lobby-sprite-hero {
-    width: 64px;
-    height: 64px;
+    width: 76px;
+    height: 76px;
   }
   .lobby-col-right {
     margin-top: 12px;
@@ -1255,8 +1255,7 @@ input:focus-visible {
 }
 
 .pixelated {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  image-rendering: auto;
 }
 
 /* Transparency checkerboard for sprite preview */

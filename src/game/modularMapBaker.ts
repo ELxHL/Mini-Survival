@@ -7,497 +7,390 @@ import {
 } from './modularMapGen';
 
 /**
- * Ultra-Fast Crisp High-Res Integer-Grid Pixel-Art Terrain Baker (500×280 -> 2×2 arena units).
- *
- * Performance & Visual Upgrades:
- * - Writes straight into a single Uint32 ImageData buffer (50× faster than 140,000 fillRect calls!).
- * - Doubles terrain crispness from 250×140 to **500×280** so roads, cobblestone pavers, shorelines,
- *   hill contours, and grass tufts align cleanly with 64×64 HD pixel sprites.
- * - Caches the raw `HTMLCanvasElement` directly so the 60fps battle `<canvas>` blits the entire
- *   background in a single GPU `drawImage` (< 0.2ms per frame, zero DataURL re-decoding!).
+ * Modern Casual 2D Stylized / Cartoon Vector Battlefield Terrain Baker (1000×560).
+ * Replaces blocky pixel-grid terrain with lush, smooth anti-aliased stylized hills,
+ * warm sunlight gradients, rounded winding cobblestone/dirt roads, shimmering rivers,
+ * delicate flower clusters, and glossy turf tufts inspired by modern Gold Tower Defense!
  */
 
-const PIX_W = 500;
-const PIX_H = 280;
-const SCALE_X = MOD_MAP_W / PIX_W; // 2
-const SCALE_Y = MOD_MAP_H / PIX_H; // 2
+const TEX_W = MOD_MAP_W; // 1000
+const TEX_H = MOD_MAP_H; // 560
 
 const bakedStageCanvasCache = new Map<string, HTMLCanvasElement>();
 const bakedStageUrlCache = new Map<string, string>();
 const inFlightBakes = new Map<string, Promise<string>>();
 
-interface PixelBiomeColors {
-  ink: string;
-  base: string;
+interface VectorBiomeTheme {
+  baseTop: string;
+  baseBot: string;
   hillLight: string;
   hillShade: string;
-  tuftDark: string;
-  tuftLight: string;
+  tuft: string;
   flowerA: string;
   flowerB: string;
   roadRim: string;
-  dirtShoulder: string;
-  dirtMid: string;
-  dirtCore: string;
-  dirtPebble: string;
-  stoneMortar: string;
-  stoneBrickA: string;
-  stoneBrickB: string;
-  stoneHighlight: string;
+  roadOuter: string;
+  roadCore: string;
+  pebble: string;
+  stoneA: string;
+  stoneB: string;
   bankRim: string;
-  streamDeep: string;
-  streamMid: string;
-  streamHighlight: string;
-  padRing: string;
-  padFill: string;
+  streamOuter: string;
+  streamCore: string;
+  streamShine: string;
 }
 
-const BIOME_PIXEL_PALETTES: Record<ModularBiomeId, PixelBiomeColors> = {
+const BIOME_VECTOR_THEMES: Record<ModularBiomeId, VectorBiomeTheme> = {
   meadow: {
-    ink: '#251b18',
-    base: '#5d9139',
-    hillLight: '#6fa646',
-    hillShade: '#4a782d',
-    tuftDark: '#3b6323',
-    tuftLight: '#89c254',
-    flowerA: '#fff4bd',
-    flowerB: '#f28ca6',
-    roadRim: '#2e2018',
-    dirtShoulder: '#8c673a',
-    dirtMid: '#c29459',
-    dirtCore: '#d9b072',
-    dirtPebble: '#a17a47',
-    stoneMortar: '#47403c',
-    stoneBrickA: '#948c80',
-    stoneBrickB: '#827a70',
-    stoneHighlight: '#bab0a0',
-    bankRim: '#c9b37e',
-    streamDeep: '#2b6b9e',
-    streamMid: '#4396cc',
-    streamHighlight: '#9ce4ff',
-    padRing: '#446e28',
-    padFill: '#78ad4c',
+    baseTop: '#7cc74c',
+    baseBot: '#569c35',
+    hillLight: '#9be063',
+    hillShade: '#4a8a2e',
+    tuft: '#3c7524',
+    flowerA: '#fff275',
+    flowerB: '#ff96c5',
+    roadRim: '#6e4c28',
+    roadOuter: '#cca168',
+    roadCore: '#efd29c',
+    pebble: '#bd9259',
+    stoneA: '#e0d9c8',
+    stoneB: '#c9c0ad',
+    bankRim: '#3b7338',
+    streamOuter: '#287eb8',
+    streamCore: '#58c9f5',
+    streamShine: '#e0faff',
   },
   blossom: {
-    ink: '#251b18',
-    base: '#66964b',
-    hillLight: '#7ab05a',
-    hillShade: '#517d3a',
-    tuftDark: '#41662e',
-    tuftLight: '#97c96f',
-    flowerA: '#ffd4e2',
-    flowerB: '#f28ca8',
-    roadRim: '#332220',
-    dirtShoulder: '#9e7556',
-    dirtMid: '#cfa37e',
-    dirtCore: '#e3bb96',
-    dirtPebble: '#ad8464',
-    stoneMortar: '#4c4445',
-    stoneBrickA: '#a39991',
-    stoneBrickB: '#8f857e',
-    stoneHighlight: '#c7bdb4',
-    bankRim: '#d9c4a3',
-    streamDeep: '#2f72a3',
-    streamMid: '#4ea3d4',
-    streamHighlight: '#b3eeff',
-    padRing: '#4c7538',
-    padFill: '#82b560',
+    baseTop: '#8fd16f',
+    baseBot: '#61a848',
+    hillLight: '#b3eb8d',
+    hillShade: '#4f8f3a',
+    tuft: '#3b7329',
+    flowerA: '#ffd1e8',
+    flowerB: '#ff8cc4',
+    roadRim: '#6b4844',
+    roadOuter: '#d4a68d',
+    roadCore: '#f5dac4',
+    pebble: '#c4937a',
+    stoneA: '#f2e4e8',
+    stoneB: '#d9c5cb',
+    bankRim: '#487344',
+    streamOuter: '#2e8ec7',
+    streamCore: '#70d4ff',
+    streamShine: '#fff0f8',
   },
   autumn: {
-    ink: '#251b18',
-    base: '#9c7834',
-    hillLight: '#b88f42',
-    hillShade: '#7d5d26',
-    tuftDark: '#63461b',
-    tuftLight: '#cfa853',
-    flowerA: '#e8682c',
-    flowerB: '#f5cc58',
-    roadRim: '#2e1d14',
-    dirtShoulder: '#7a522a',
-    dirtMid: '#b5844c',
-    dirtCore: '#cc9d62',
-    dirtPebble: '#8c6134',
-    stoneMortar: '#453b35',
-    stoneBrickA: '#8f8274',
-    stoneBrickB: '#7d7064',
-    stoneHighlight: '#b3a492',
-    bankRim: '#bfa06b',
-    streamDeep: '#2c658f',
-    streamMid: '#428ab8',
-    streamHighlight: '#96d7f7',
-    padRing: '#735422',
-    padFill: '#b58e45',
+    baseTop: '#c7a44a',
+    baseBot: '#946e2b',
+    hillLight: '#e0be60',
+    hillShade: '#7d5922',
+    tuft: '#614217',
+    flowerA: '#ff8a38',
+    flowerB: '#fff080',
+    roadRim: '#5c3c22',
+    roadOuter: '#ba8959',
+    roadCore: '#e3be8f',
+    pebble: '#a37246',
+    stoneA: '#dbd0be',
+    stoneB: '#bfb29d',
+    bankRim: '#614a22',
+    streamOuter: '#2d72a6',
+    streamCore: '#60b8e0',
+    streamShine: '#e0f7ff',
   },
   desert: {
-    ink: '#251b18',
-    base: '#cc9652',
-    hillLight: '#dead68',
-    hillShade: '#b07b3c',
-    tuftDark: '#91612c',
-    tuftLight: '#ecc27d',
-    flowerA: '#6c9c4a',
-    flowerB: '#f7d996',
-    roadRim: '#332013',
-    dirtShoulder: '#8a5d32',
-    dirtMid: '#bd8a52',
-    dirtCore: '#d4a36a',
-    dirtPebble: '#9e6e3e',
-    stoneMortar: '#4d3a2c',
-    stoneBrickA: '#b59c7d',
-    stoneBrickB: '#a1896b',
-    stoneHighlight: '#d9c2a0',
-    bankRim: '#e3c384',
-    streamDeep: '#277099',
-    streamMid: '#3d9ac4',
-    streamHighlight: '#a1e8ff',
-    padRing: '#996a33',
-    padFill: '#d9a460',
+    baseTop: '#f0cc7a',
+    baseBot: '#cf9e4c',
+    hillLight: '#ffe099',
+    hillShade: '#ba873c',
+    tuft: '#9e6f2d',
+    flowerA: '#ffd24d',
+    flowerB: '#ff9e66',
+    roadRim: '#785024',
+    roadOuter: '#d9a45f',
+    roadCore: '#f7d9a3',
+    pebble: '#c48f4d',
+    stoneA: '#e8d7bd',
+    stoneB: '#cfb99b',
+    bankRim: '#8c6932',
+    streamOuter: '#2494b8',
+    streamCore: '#5ed9eb',
+    streamShine: '#e6fcff',
   },
   snow: {
-    ink: '#1f2833',
-    base: '#b8d1e3',
-    hillLight: '#d4e6f2',
-    hillShade: '#96b3c9',
-    tuftDark: '#7a98b0',
-    tuftLight: '#ebf5fc',
-    flowerA: '#ffffff',
-    flowerB: '#89b6d9',
-    roadRim: '#222d38',
-    dirtShoulder: '#6a7c8c',
-    dirtMid: '#98a9b8',
-    dirtCore: '#b0c0cf',
-    dirtPebble: '#798b9c',
-    stoneMortar: '#3b4959',
-    stoneBrickA: '#8e9dab',
-    stoneBrickB: '#7a8999',
-    stoneHighlight: '#c4d2de',
-    bankRim: '#d9edf7',
-    streamDeep: '#2a5f8f',
-    streamMid: '#4389bf',
-    streamHighlight: '#b8edff',
-    padRing: '#7c99b0',
-    padFill: '#cce0ed',
+    baseTop: '#eaf5fc',
+    baseBot: '#bcd4e8',
+    hillLight: '#ffffff',
+    hillShade: '#9dbbd4',
+    tuft: '#7d9db8',
+    flowerA: '#9ce6ff',
+    flowerB: '#ffffff',
+    roadRim: '#58697d',
+    roadOuter: '#a6b6c7',
+    roadCore: '#d9e3ed',
+    pebble: '#91a3b8',
+    stoneA: '#d9e6f2',
+    stoneB: '#b9cadb',
+    bankRim: '#6885a1',
+    streamOuter: '#2b78bd',
+    streamCore: '#64c6f5',
+    streamShine: '#ffffff',
   },
   swamp: {
-    ink: '#1c241b',
-    base: '#3f6339',
-    hillLight: '#507847',
-    hillShade: '#304d2c',
-    tuftDark: '#233b21',
-    tuftLight: '#699156',
-    flowerA: '#9ed16b',
-    flowerB: '#c95c54',
-    roadRim: '#1a2118',
-    dirtShoulder: '#4d573e',
-    dirtMid: '#788061',
-    dirtCore: '#8e9674',
-    dirtPebble: '#5e664b',
-    stoneMortar: '#2c332b',
-    stoneBrickA: '#697065',
-    stoneBrickB: '#596155',
-    stoneHighlight: '#8d9486',
-    bankRim: '#627350',
-    streamDeep: '#244d47',
-    streamMid: '#377066',
-    streamHighlight: '#7cc2a8',
-    padRing: '#2c4727',
-    padFill: '#4e7545',
+    baseTop: '#6c8f52',
+    baseBot: '#466138',
+    hillLight: '#85ab68',
+    hillShade: '#39522d',
+    tuft: '#2c4222',
+    flowerA: '#b8f06e',
+    flowerB: '#e0a6ff',
+    roadRim: '#3b3324',
+    roadOuter: '#8c7e62',
+    roadCore: '#b5a788',
+    pebble: '#786b52',
+    stoneA: '#b5b0a1',
+    stoneB: '#948f82',
+    bankRim: '#2e4228',
+    streamOuter: '#2e6b6b',
+    streamCore: '#54a69e',
+    streamShine: '#c2fff8',
   },
   volcanic: {
-    ink: '#211310',
-    base: '#59332a',
-    hillLight: '#6e4236',
-    hillShade: '#42231c',
-    tuftDark: '#2e1712',
-    tuftLight: '#875444',
-    flowerA: '#e85e2a',
-    flowerB: '#ffb347',
-    roadRim: '#1c100d',
-    dirtShoulder: '#4a322a',
-    dirtMid: '#705146',
-    dirtCore: '#856256',
-    dirtPebble: '#5c4138',
-    stoneMortar: '#291c18',
-    stoneBrickA: '#66534b',
-    stoneBrickB: '#54433c',
-    stoneHighlight: '#8c746a',
-    bankRim: '#8a391b',
-    streamDeep: '#8c1d13',
-    streamMid: '#db4b1d',
-    streamHighlight: '#ffcf4d',
-    padRing: '#3b211b',
-    padFill: '#6b4034',
+    baseTop: '#634f57',
+    baseBot: '#3b2c33',
+    hillLight: '#7a626b',
+    hillShade: '#2e2027',
+    tuft: '#24181e',
+    flowerA: '#ff7b29',
+    flowerB: '#ffd44d',
+    roadRim: '#241418',
+    roadOuter: '#8a5d52',
+    roadCore: '#b88576',
+    pebble: '#734a40',
+    stoneA: '#8c7d82',
+    stoneB: '#6b5e63',
+    bankRim: '#2b161b',
+    streamOuter: '#c92e14',
+    streamCore: '#ff7a24',
+    streamShine: '#fff08a',
   },
 };
 
-function hexToRgb(hex: string): [number, number, number] {
-  const v = parseInt(hex.slice(1), 16);
-  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+function makeSeededRand(seed: number): () => number {
+  let s = (seed * 1664525 + 1013904223) >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 }
 
-function hashInt(x: number, y: number, seed: number): number {
-  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function distSqToPoly(x: number, y: number, poly: readonly Point2D[]): number {
-  let best = Infinity;
-  for (let i = 0; i < poly.length - 1; i++) {
-    const a = poly[i];
-    const b = poly[i + 1];
-    const vx = b.x - a.x;
-    const vy = b.y - a.y;
-    const lenSq = vx * vx + vy * vy;
-    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / lenSq));
-    const dx = x - (a.x + t * vx);
-    const dy = y - (a.y + t * vy);
-    const dSq = dx * dx + dy * dy;
-    if (dSq < best) best = dSq;
+function traceSmoothPolyline(ctx: CanvasRenderingContext2D, pts: readonly Point2D[]) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+    const my = (pts[i].y + pts[i + 1].y) * 0.5;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
   }
-  return best;
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
 }
 
-function renderCrispPixelStageCanvas(map: ModularMapData): HTMLCanvasElement {
-  const pal = BIOME_PIXEL_PALETTES[map.biome.id] ?? BIOME_PIXEL_PALETTES.meadow;
+function renderStylizedVectorStageCanvas(map: ModularMapData): HTMLCanvasElement {
+  const theme = BIOME_VECTOR_THEMES[map.biome.id] ?? BIOME_VECTOR_THEMES.meadow;
   const canvas = document.createElement('canvas');
-  canvas.width = PIX_W;
-  canvas.height = PIX_H;
+  canvas.width = TEX_W;
+  canvas.height = TEX_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  ctx.imageSmoothingEnabled = false;
-  const img = ctx.createImageData(PIX_W, PIX_H);
-  const data = img.data;
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  const setPx = (px: number, py: number, rgb: [number, number, number]) => {
-    if (px < 0 || px >= PIX_W || py < 0 || py >= PIX_H) return;
-    const idx = (py * PIX_W + px) * 4;
-    data[idx] = rgb[0];
-    data[idx + 1] = rgb[1];
-    data[idx + 2] = rgb[2];
-    data[idx + 3] = 255;
-  };
+  const rand = makeSeededRand(map.stage * 917 + 13);
 
-  const cInk = hexToRgb(pal.ink);
-  const cBase = hexToRgb(pal.base);
-  const cHillL = hexToRgb(pal.hillLight);
-  const cHillS = hexToRgb(pal.hillShade);
-  const cTuftD = hexToRgb(pal.tuftDark);
-  const cTuftL = hexToRgb(pal.tuftLight);
-  const cFlowA = hexToRgb(pal.flowerA);
-  const cFlowB = hexToRgb(pal.flowerB);
-  const cRoadRim = hexToRgb(pal.roadRim);
-  const cDirtSh = hexToRgb(pal.dirtShoulder);
-  const cDirtMid = hexToRgb(pal.dirtMid);
-  const cDirtCore = hexToRgb(pal.dirtCore);
-  const cDirtPeb = hexToRgb(pal.dirtPebble);
-  const cStMortar = hexToRgb(pal.stoneMortar);
-  const cStA = hexToRgb(pal.stoneBrickA);
-  const cStB = hexToRgb(pal.stoneBrickB);
-  const cStHi = hexToRgb(pal.stoneHighlight);
-  const cBankRim = hexToRgb(pal.bankRim);
-  const cStrDeep = hexToRgb(pal.streamDeep);
-  const cStrMid = hexToRgb(pal.streamMid);
-  const cStrHi = hexToRgb(pal.streamHighlight);
-  const cPadRing = hexToRgb(pal.padRing);
-  const cPadFill = hexToRgb(pal.padFill);
+  // 1. Lush sunlit base gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, TEX_H);
+  bg.addColorStop(0, theme.baseTop);
+  bg.addColorStop(1, theme.baseBot);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, TEX_W, TEX_H);
 
-  const roadHalf = map.roadWidth * 0.5;
-  const roadInkSq = (roadHalf + 3.6) * (roadHalf + 3.6);
-  const roadRimSq = (roadHalf + 0.5) * (roadHalf + 0.5);
-  const roadInnerSq = (roadHalf - 4.5) * (roadHalf - 4.5);
-  const roadCoreSq = 11.5 * 11.5;
-
-  const streamHalf = map.streamWidth * 0.5;
-  const streamInkSq = (streamHalf + 3.5) * (streamHalf + 3.5);
-  const streamBankSq = (streamHalf + 0.5) * (streamHalf + 0.5);
-  const streamMidSq = (streamHalf - 5.5) * (streamHalf - 5.5);
-
-  const isStoneRoad = map.biome.roadTex.includes('stone');
-  const stageSeed = map.stage * 97 + 13;
-
-  const hills = Array.from({ length: 7 }, (_, i) => ({
-    cx: 44 + hashInt(i, 1, stageSeed) * (PIX_W - 88),
-    cy: 32 + hashInt(i, 2, stageSeed) * (PIX_H - 64),
-    rx: 52 + hashInt(i, 3, stageSeed) * 56,
-    ry: 28 + hashInt(i, 4, stageSeed) * 32,
-    isLight: i % 2 === 0,
-  }));
-
-  const lowerLane = map.lowerLane;
-  const upperLane = map.upperLane;
-  const streamPoints = map.streamPoints;
-  const hasStream = Boolean(streamPoints && streamPoints.length > 1);
-
-  // Single ultra-fast pass over 500×280 ImageData buffer
-  for (let py = 0; py < PIX_H; py++) {
-    const wy = py * SCALE_Y + 1;
-    for (let px = 0; px < PIX_W; px++) {
-      const wx = px * SCALE_X + 1;
-
-      // 1. Check road first (highest layer)
-      const dLane = Math.min(
-        distSqToPoly(wx, wy, lowerLane),
-        upperLane ? distSqToPoly(wx, wy, upperLane) : Infinity,
-      );
-      if (dLane <= roadInkSq) {
-        if (dLane > roadRimSq) {
-          setPx(px, py, cRoadRim);
-        } else if (dLane > roadInnerSq) {
-          setPx(px, py, cDirtSh);
-        } else if (isStoneRoad) {
-          const row = Math.floor(py / 7);
-          const colOff = (row % 2) * 5;
-          const localY = py % 7;
-          const localX = (px + colOff) % 10;
-          if (localY === 0 || localX === 0) {
-            setPx(px, py, cStMortar);
-          } else if (localY === 1 && dLane < roadCoreSq * 2.2) {
-            setPx(px, py, cStHi);
-          } else {
-            const alt = ((Math.floor((px + colOff) / 10) + row) & 1) === 0;
-            setPx(px, py, alt ? cStA : cStB);
-          }
-        } else {
-          if (dLane < roadCoreSq) {
-            setPx(px, py, cDirtCore);
-          } else if (dLane > roadInnerSq * 0.68 && hashInt(px >> 1, py >> 1, stageSeed + 71) < 0.065) {
-            setPx(px, py, cDirtPeb);
-          } else {
-            setPx(px, py, cDirtMid);
-          }
-        }
-        continue;
-      }
-
-      // 2. Check stream / lava
-      if (hasStream && streamPoints) {
-        const dStr = distSqToPoly(wx, wy, streamPoints);
-        if (dStr <= streamInkSq) {
-          if (dStr > streamBankSq) {
-            setPx(px, py, cInk);
-          } else if (dStr > streamHalf * streamHalf) {
-            setPx(px, py, cBankRim);
-          } else if (dStr > streamMidSq) {
-            setPx(px, py, cStrDeep);
-          } else {
-            const stripe = (Math.floor(px / 2) + Math.floor(py / 2) * 2 + Math.floor(py / 8)) % 14 === 0 && ((px >> 1) % 5 < 3);
-            setPx(px, py, stripe ? cStrHi : cStrMid);
-          }
-          continue;
-        }
-      }
-
-      // 3. Tower pad clearing rings
-      let hitPad = false;
-      for (let s = 0; s < map.towerSlots.length; s++) {
-        const slot = map.towerSlots[s];
-        const nx = (wx - slot.x) / 56;
-        const ny = (wy - (slot.y + 4)) / 36;
-        const ell = nx * nx + ny * ny;
-        if (ell <= 1) {
-          setPx(px, py, ell >= 0.84 ? cPadRing : cPadFill);
-          hitPad = true;
-          break;
-        }
-      }
-      if (hitPad) continue;
-
-      // 4. Stepped hill contours + calm turf base
-      let rgb = cBase;
-      for (let h = 0; h < hills.length; h++) {
-        const hill = hills[h];
-        const dx = (px - hill.cx) / hill.rx;
-        const dy = (py - hill.cy) / hill.ry;
-        if (dx * dx + dy * dy < 1) {
-          rgb = hill.isLight ? cHillL : cHillS;
-          break;
-        }
-      }
-      setPx(px, py, rgb);
-    }
+  // 2. Soft stylized contour hills & dappled sunlight patches
+  for (let i = 0; i < 9; i++) {
+    const hx = rand() * TEX_W;
+    const hy = rand() * TEX_H;
+    const rx = 95 + rand() * 165;
+    const ry = 55 + rand() * 95;
+    const isLight = i % 2 === 0;
+    const hg = ctx.createRadialGradient(hx - rx * 0.15, hy - ry * 0.15, 10, hx, hy, rx);
+    hg.addColorStop(0, isLight ? `${theme.hillLight}66` : `${theme.hillShade}55`);
+    hg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy, rx, ry, rand() * 0.4 - 0.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // 5. Crisp pixel grass tufts & rare biome flowers on open turf
-  for (let gy = 8; gy < PIX_H - 8; gy += 12) {
-    for (let gx = 8; gx < PIX_W - 8; gx += 14) {
-      const ox = Math.floor(hashInt(gx, gy, stageSeed + 3) * 8);
-      const oy = Math.floor(hashInt(gx, gy, stageSeed + 7) * 6);
-      const px = gx + ox;
-      const py = gy + oy;
-      if (hashInt(px, py, stageSeed + 19) > 0.42) continue;
-      const wx = px * SCALE_X + 1;
-      const wy = py * SCALE_Y + 1;
+  // 3. Soft shimmering river / lava stream (if present)
+  if (map.streamPoints && map.streamPoints.length >= 2) {
+    const sw = Math.max(36, map.streamWidth ?? 52);
+    traceSmoothPolyline(ctx, map.streamPoints);
+    ctx.strokeStyle = theme.bankRim;
+    ctx.lineWidth = sw + 12;
+    ctx.stroke();
 
-      let nearSlot = false;
-      for (const slot of map.towerSlots) {
-        if (Math.hypot(wx - slot.x, wy - slot.y) < 60) {
-          nearSlot = true;
-          break;
-        }
-      }
-      if (nearSlot) continue;
-      const dLane = Math.min(
-        distSqToPoly(wx, wy, lowerLane),
-        upperLane ? distSqToPoly(wx, wy, upperLane) : Infinity,
-      );
-      if (dLane < roadInkSq + 620) continue;
-      if (hasStream && streamPoints && distSqToPoly(wx, wy, streamPoints) < streamInkSq + 520) continue;
+    traceSmoothPolyline(ctx, map.streamPoints);
+    ctx.strokeStyle = theme.streamOuter;
+    ctx.lineWidth = sw + 2;
+    ctx.stroke();
 
-      const r = hashInt(px, py, stageSeed + 29);
-      if (r < 0.56) {
-        // Crisp 5px grass blade tuft
-        setPx(px, py + 2, cTuftD);
-        setPx(px + 1, py + 2, cTuftD);
-        setPx(px + 2, py + 2, cTuftD);
-        setPx(px + 3, py + 2, cTuftD);
-        setPx(px + 4, py + 2, cTuftD);
-        setPx(px, py + 1, cTuftL);
-        setPx(px + 2, py + 1, cTuftL);
-        setPx(px + 2, py, cTuftL);
-        setPx(px + 4, py + 1, cTuftL);
-      } else if (r < 0.84) {
-        // Cozy pixel clover patch
-        setPx(px, py, cTuftL);
-        setPx(px + 1, py, cTuftL);
-        setPx(px + 3, py, cTuftL);
-        setPx(px + 1, py + 1, cTuftD);
-        setPx(px + 2, py + 1, cTuftD);
-        setPx(px + 3, py + 1, cTuftD);
-      } else {
-        // Tiny crisp 2×2 biome flower
-        const fc = r < 0.92 ? cFlowA : cFlowB;
-        setPx(px + 1, py + 2, cTuftD);
-        setPx(px + 2, py + 2, cTuftD);
-        setPx(px + 1, py, fc);
-        setPx(px + 2, py, fc);
-        setPx(px + 1, py + 1, fc);
-        setPx(px + 2, py + 1, fc);
+    traceSmoothPolyline(ctx, map.streamPoints);
+    ctx.strokeStyle = theme.streamCore;
+    ctx.lineWidth = Math.max(18, sw - 12);
+    ctx.stroke();
+
+    traceSmoothPolyline(ctx, map.streamPoints);
+    ctx.strokeStyle = `${theme.streamShine}88`;
+    ctx.lineWidth = 9;
+    ctx.setLineDash([28, 36]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 4. Crisp winding stylized vector road with soft bevels & warm borders
+  const paths: ReadonlyArray<readonly Point2D[]> = [
+    ...(map.lowerLane && map.lowerLane.length > 1 ? [map.lowerLane] : []),
+    ...(map.upperLane && map.upperLane.length > 1 ? [map.upperLane] : []),
+  ];
+  const roadW = map.roadWidth ?? 78;
+
+  for (const pts of paths) {
+    if (pts.length < 2) continue;
+    // Soft outer contact shadow
+    traceSmoothPolyline(ctx, pts);
+    ctx.strokeStyle = 'rgba(20, 14, 10, 0.25)';
+    ctx.lineWidth = roadW + 18;
+    ctx.stroke();
+
+    // Warm dark ink border curb
+    traceSmoothPolyline(ctx, pts);
+    ctx.strokeStyle = theme.roadRim;
+    ctx.lineWidth = roadW + 10;
+    ctx.stroke();
+
+    // Dirt / stone shoulder
+    traceSmoothPolyline(ctx, pts);
+    ctx.strokeStyle = theme.roadOuter;
+    ctx.lineWidth = roadW + 2;
+    ctx.stroke();
+
+    // Bright sunlit center lane
+    traceSmoothPolyline(ctx, pts);
+    ctx.strokeStyle = theme.roadCore;
+    ctx.lineWidth = Math.max(24, roadW - 18);
+    ctx.stroke();
+
+    // Charming rounded flagstones / pebbles along the lane
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const steps = Math.max(1, Math.floor(dist / 36));
+      for (let s = 0; s < steps; s++) {
+        const t = (s + rand() * 0.4) / steps;
+        const px = a.x + (b.x - a.x) * t + (rand() - 0.5) * (roadW * 0.48);
+        const py = a.y + (b.y - a.y) * t + (rand() - 0.5) * (roadW * 0.42);
+        const rx = 6 + rand() * 9;
+        const ry = 4 + rand() * 5;
+        ctx.fillStyle = rand() < 0.5 ? `${theme.stoneA}88` : `${theme.pebble}66`;
+        ctx.beginPath();
+        ctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
 
-  ctx.putImageData(img, 0, 0);
+  // 5. Charming cartoon grass blades & wildflowers scattered away from road center
+  for (let i = 0; i < 65; i++) {
+    const gx = 28 + rand() * (TEX_W - 56);
+    const gy = 28 + rand() * (TEX_H - 56);
+    let tooClose = false;
+    for (const pts of paths) {
+      for (let k = 0; k < pts.length; k++) {
+        if (Math.hypot(gx - pts[k].x, gy - pts[k].y) < roadW * 0.85) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) break;
+    }
+    if (tooClose) continue;
+
+    if (rand() < 0.68) {
+      // Soft rounded grass tuft
+      ctx.strokeStyle = theme.tuft;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx - 5, gy - 9, gx - 8, gy - 11);
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx + 1, gy - 10, gx + 1, gy - 14);
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx + 6, gy - 8, gx + 9, gy - 10);
+      ctx.stroke();
+    } else {
+      // Cute 4-petal stylized meadow flower
+      const fc = rand() < 0.55 ? theme.flowerA : theme.flowerB;
+      ctx.fillStyle = fc;
+      for (const [dx, dy] of [[-4, 0], [4, 0], [0, -4], [0, 4]] as const) {
+        ctx.beginPath();
+        ctx.arc(gx + dx, gy + dy, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffbe2e';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 6. Subtle warm vignette framing
+  const vig = ctx.createRadialGradient(
+    TEX_W * 0.5,
+    TEX_H * 0.48,
+    TEX_W * 0.3,
+    TEX_W * 0.5,
+    TEX_H * 0.5,
+    TEX_W * 0.66,
+  );
+  vig.addColorStop(0, 'rgba(255, 248, 220, 0.08)');
+  vig.addColorStop(1, 'rgba(20, 26, 18, 0.24)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, TEX_W, TEX_H);
+
   return canvas;
 }
 
 /** Direct HTMLCanvasElement lookup/bake for zero-copy 60fps battle rendering */
 export function getOrBakeStageCanvas(map: ModularMapData, bakeKey?: string): HTMLCanvasElement {
-  const key = `${map.stage}:${bakeKey ?? 'default'}`;
+  const key = `${map.stage}:vec:${bakeKey ?? 'default'}`;
   const existing = bakedStageCanvasCache.get(key);
   if (existing) return existing;
-  const canvas = renderCrispPixelStageCanvas(map);
+  const canvas = renderStylizedVectorStageCanvas(map);
   bakedStageCanvasCache.set(key, canvas);
   return canvas;
 }
 
 export function getCachedBakedStageUrl(stage: number, bakeKey?: string): string | null {
-  return bakedStageUrlCache.get(`${stage}:${bakeKey ?? 'default'}`) ?? null;
+  return bakedStageUrlCache.get(`${stage}:vec:${bakeKey ?? 'default'}`) ?? null;
 }
 
 export function bakeModularStageImage(map: ModularMapData, bakeKey?: string): Promise<string> {
-  const key = `${map.stage}:${bakeKey ?? 'default'}`;
+  const key = `${map.stage}:vec:${bakeKey ?? 'default'}`;
   const cached = bakedStageUrlCache.get(key);
   if (cached) return Promise.resolve(cached);
 

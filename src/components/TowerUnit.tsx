@@ -75,11 +75,10 @@ export function TowerUnit({
           alt=""
           draggable={false}
           decoding="sync"
-          className="pixelated pointer-events-none relative block h-full w-full object-contain object-bottom"
+          className="pointer-events-none relative block h-full w-full object-contain object-bottom"
           style={{
             transform: facing === -1 ? 'scaleX(-1)' : undefined,
             transformOrigin: 'center bottom',
-            imageRendering: 'pixelated',
           }}
         />
       ) : null}

@@ -696,7 +696,8 @@ export function BattlefieldCanvas({
       const mod = st.layout.modular;
       const padBmp = getTowerPadBitmap64();
 
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
       ctx.save();
       if (s.shakeTimer > 0) {
         const amp = Math.min(8, s.shakeTimer * 18);
@@ -1514,8 +1515,7 @@ export function BattlefieldCanvas({
             if (!stateRef.current.heroMoveMode || !stateRef.current.onMoveHero) return;
             stateRef.current.onMoveHero(ax, ay);
           }}
-          className={`pixelated block h-full w-full ${heroMoveMode ? 'cursor-crosshair' : 'cursor-pointer'}`}
-          style={{ imageRendering: 'pixelated' }}
+          className={`block h-full w-full ${heroMoveMode ? 'cursor-crosshair' : 'cursor-pointer'}`}
         />
 
         {/* Minimal accessible hit-target overlay ONLY for tower pads (4..6 buttons) & skull call button */}

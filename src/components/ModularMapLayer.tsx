@@ -110,7 +110,6 @@ export function ModularPropSprite({
           width={prop.w}
           height={prop.h}
           preserveAspectRatio="xMidYMax meet"
-          style={{ imageRendering: 'pixelated' }}
         />
       </g>
     </g>
@@ -205,7 +204,6 @@ export function ModularMapBase({ map, elapsed, bakeKey }: ModularMapBaseProps) {
           width={MOD_MAP_W}
           height={MOD_MAP_H}
           preserveAspectRatio="none"
-          style={{ imageRendering: 'pixelated' }}
         />
       ) : null}
 

@@ -466,7 +466,7 @@ export default function App() {
               <div className="lobby-crest-inner">
                 <div className="lobby-title-row">
                   <PixelCrown className="lobby-svg-crown lobby-svg-crown-l" color="#eab242" />
-                  <h1 className="lobby-title">THỦ THÀNH PIXEL</h1>
+                  <h1 className="lobby-title">THỦ THÀNH 2D</h1>
                   <PixelCrown className="lobby-svg-crown lobby-svg-crown-r" color="#eab242" />
                 </div>
 
@@ -509,7 +509,7 @@ export default function App() {
                           src={src}
                           alt={def.name}
                           draggable={false}
-                          className="pixelated lobby-sprite-tower"
+                          className="lobby-sprite-tower"
                           style={{
                             width: squadCount >= 5 ? 58 : undefined,
                             height: squadCount >= 5 ? 58 : undefined,
@@ -544,7 +544,7 @@ export default function App() {
                       src={heroThumbUrl}
                       alt={HERO_DEFS[meta.equippedHeroId].name}
                       draggable={false}
-                      className="pixelated lobby-sprite-hero"
+                      className="lobby-sprite-hero"
                     />
                   ) : null}
                   <div className="lobby-xp-track">

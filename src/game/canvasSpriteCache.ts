@@ -1,76 +1,44 @@
 import type { AssetPropId } from './assetManifest';
-import {
-  rasterizeHdGridToCanvas128,
-  upscaleTo64x64,
-  type Hd64GridResult,
-} from './pixelHd64';
-import {
-  HERO_FOOT_ROW,
-  HERO_SPRITE_SPECS,
-  type HeroAnimState,
-  type HeroId,
-} from './heroSystem';
-import {
-  PIXEL_PROP_SPECS,
-  PIXEL_TOWER_PAD_GRID,
-} from './pixelProps';
-import {
-  PIXEL_ENEMY_SPECS,
-  type PixelEnemyKey,
-  type SpriteAnimState,
-} from './pixelSprites';
-import {
-  renderTowerBase128,
-  renderTowerChar128,
-  renderTowerComposite128,
-} from './towerArt128';
+import type { HeroAnimState, HeroId } from './heroSystem';
+import type { PixelEnemyKey, SpriteAnimState } from './pixelSprites';
 import type { TowerRarityId, TowerTypeId } from './towerData';
+import { renderVectorEnemy256 } from './vectorEnemies256';
+import { renderVectorHero256 } from './vectorHeroes256';
+import { renderVectorProp256, renderVectorTowerPad256 } from './vectorProps256';
+import {
+  renderVectorTowerBase256,
+  renderVectorTowerChar256,
+  renderVectorTowerComposite256,
+} from './vectorTowers256';
 
 /**
- * Lazy zero-lag 64×64 HTMLCanvasElement bitmap cache for blazing-fast 60fps canvas rendering.
- * Eliminates nested SVG-in-SVG rasterization stalls on mobile Safari iOS while upgrading
- * every enemy, tower, prop, and tower pad to crisp native 64×64 pixel art.
+ * High-Resolution Modern Casual 2D Stylized / Cartoon Vector Sprite Cache (256×256).
+ * Replaces legacy pixel-art caches with silky-smooth anti-aliased Bézier vector art,
+ * rich multi-stop gradients, warm rounded ink outlines, and specular glow effects
+ * — zero pixel art, blazing 60fps caching for Mobile Safari, PC, and Samsung Smart TVs.
  */
 
 const bitmapCache = new Map<string, HTMLCanvasElement>();
 const pngThumbCache = new Map<string, string>();
-const gridCache = new Map<string, Hd64GridResult>();
-
-function getOrBuildCanvas(
-  key: string,
-  buildGrid: () => Hd64GridResult,
-  tintHex?: string,
-): HTMLCanvasElement {
-  const fullKey = tintHex ? `${key}:tint:${tintHex}` : key;
-  const cached = bitmapCache.get(fullKey);
-  if (cached) return cached;
-
-  let grid = gridCache.get(key);
-  if (!grid) {
-    grid = buildGrid();
-    gridCache.set(key, grid);
-  }
-  const canvas = rasterizeHdGridToCanvas128(grid, tintHex);
-  bitmapCache.set(fullKey, canvas);
-  return canvas;
-}
-
-const PAD_PALETTE: Record<string, string> = {
-  k: '#251b18',
-  b: '#3f281b',
-  B: '#6b4528',
-  w: '#96683c',
-  W: '#c4945a',
-  O: '#f0b848',
-};
 
 export interface EnemyBitmapInfo64 {
   canvas: HTMLCanvasElement;
-  /** Fraction (0..1) from top of the 64x64 box to the enemy's real head top pixel */
+  /** Fraction (0..1) from top of the 256x256 box to the enemy's real head top */
   headTopFrac: number;
 }
 
-const enemyTopFracCache = new Map<string, number>();
+const ENEMY_HEAD_TOP_FRAC: Record<PixelEnemyKey, number> = {
+  coral: 0.36,
+  amber: 0.24,
+  boar: 0.30,
+  shaman: 0.18,
+  lizard: 0.24,
+  teal: 0.24,
+  troll: 0.22,
+  knight: 0.16,
+  violet: 0.18,
+  wyvern: 0.14,
+};
 
 export function getEnemyBitmapInfo64(
   enemyKey: PixelEnemyKey,
@@ -78,31 +46,17 @@ export function getEnemyBitmapInfo64(
   frameIdx: number,
   flashWhite = false,
 ): EnemyBitmapInfo64 {
-  const spec = PIXEL_ENEMY_SPECS[enemyKey];
-  const frames = spec.anims[state];
-  const idx = Math.max(0, Math.min(frames.length - 1, frameIdx));
-  const key = `en:${enemyKey}:${state}:${idx}`;
-  const canvas = getOrBuildCanvas(
-    key,
-    () =>
-      upscaleTo64x64(frames[idx], spec.palette, {
-        anchorMode: 'bottom',
-        srcFootRow: spec.height - 2,
-        targetFootRow: 61,
-        fitMaxW: 60,
-        fitMaxH: 60,
-        refineOutline: true,
-        directionalShade: true,
-      }),
-    flashWhite ? '#fff8e0' : undefined,
-  );
-  let headTopFrac = enemyTopFracCache.get(key);
-  if (headTopFrac === undefined) {
-    const grid = gridCache.get(key);
-    headTopFrac = grid?.opaqueTopRow !== undefined ? grid.opaqueTopRow / 64 : 0.25;
-    enemyTopFracCache.set(key, headTopFrac);
+  const idx = Math.max(0, Math.round(frameIdx) % (state === 'die' ? 5 : 15));
+  const key = `vecEn:${enemyKey}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  let canvas = bitmapCache.get(key);
+  if (!canvas) {
+    canvas = renderVectorEnemy256(enemyKey, state, idx, flashWhite);
+    bitmapCache.set(key, canvas);
   }
-  return { canvas, headTopFrac };
+  return {
+    canvas,
+    headTopFrac: ENEMY_HEAD_TOP_FRAC[enemyKey] ?? 0.22,
+  };
 }
 
 export function getEnemyBitmap64(
@@ -120,10 +74,10 @@ export function getTowerBaseBitmap64(
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
   const idx = ((Math.round(baseFrameIdx) % 4) + 4) % 4;
-  const key = `twBase128:${rarity}:${typeId}:${idx}`;
+  const key = `vecTwBase256:${rarity}:${typeId}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderTowerBase128(typeId, rarity, idx);
+  const canvas = renderVectorTowerBase256(typeId, rarity, idx);
   bitmapCache.set(key, canvas);
   return canvas;
 }
@@ -135,10 +89,10 @@ export function getTowerCharBitmap64(
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `twChar128:${rarity}:${typeId}:${state}:${idx}`;
+  const key = `vecTwChar256:${rarity}:${typeId}:${state}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderTowerChar128(typeId, rarity, state, idx);
+  const canvas = renderVectorTowerChar256(typeId, rarity, state, idx);
   bitmapCache.set(key, canvas);
   return canvas;
 }
@@ -149,10 +103,10 @@ export function getTowerCompositeBitmap64(
   rarity: TowerRarityId = 'uncommon',
 ): HTMLCanvasElement {
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `twFull128:${rarity}:${typeId}:${idx}`;
+  const key = `vecTwFull256:${rarity}:${typeId}:${idx}`;
   const cached = bitmapCache.get(key);
   if (cached) return cached;
-  const canvas = renderTowerComposite128(typeId, rarity, idx);
+  const canvas = renderVectorTowerComposite256(typeId, rarity, idx);
   bitmapCache.set(key, canvas);
   return canvas;
 }
@@ -163,7 +117,7 @@ export function getTowerCompositeThumb64(
   rarity: TowerRarityId = 'uncommon',
 ): string {
   const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
-  const key = `twFull128:${rarity}:${typeId}:${idx}`;
+  const key = `vecTwFull256:${rarity}:${typeId}:${idx}`;
   const cached = pngThumbCache.get(key);
   if (cached) return cached;
   const url = getTowerCompositeBitmap64(typeId, idx, rarity).toDataURL('image/png');
@@ -174,38 +128,29 @@ export function getTowerCompositeThumb64(
 export function getPropBitmap64(
   propId: AssetPropId,
   frameIdx = 0,
-  isGroundDetail = false,
+  _isGroundDetail = false,
 ): HTMLCanvasElement {
-  const spec = PIXEL_PROP_SPECS[propId];
-  const idx = Math.max(0, Math.min(spec.frames.length - 1, frameIdx));
-  return getOrBuildCanvas(`prop:${propId}:${idx}`, () =>
-    upscaleTo64x64(spec.frames[idx], spec.palette, {
-      anchorMode: isGroundDetail ? 'center' : 'bottom',
-      srcFootRow: isGroundDetail ? undefined : spec.height - 2,
-      targetFootRow: 61,
-      fitMaxW: 60,
-      fitMaxH: 60,
-      refineOutline: true,
-      directionalShade: true,
-    }),
-  );
+  const idx = ((Math.round(frameIdx) % 4) + 4) % 4;
+  const key = `vecProp256:${propId}:${idx}`;
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderVectorProp256(propId, idx);
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 export function getTowerPadBitmap64(): HTMLCanvasElement {
-  return getOrBuildCanvas('ui:towerPad', () =>
-    upscaleTo64x64(PIXEL_TOWER_PAD_GRID, PAD_PALETTE, {
-      anchorMode: 'center',
-      fitMaxW: 62,
-      fitMaxH: 48,
-      refineOutline: true,
-      directionalShade: true,
-    }),
-  );
+  const key = 'vecUi:towerPad256';
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderVectorTowerPad256();
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 /**
- * Pre-warms 64×64 bitmaps for a stage's active props, towers, and initial enemy frames
- * so the first combat wave spawns with zero stutter or frame drops.
+ * Pre-warms smooth 256×256 vector bitmaps for a stage's active props, towers,
+ * and initial enemy frames so combat starts buttery-smooth with zero stutter.
  */
 export function warmupStageBitmaps64(
   propIds: readonly AssetPropId[],
@@ -214,27 +159,19 @@ export function warmupStageBitmaps64(
   if (typeof document === 'undefined') return;
   getTowerPadBitmap64();
   for (const pid of propIds) {
-    const spec = PIXEL_PROP_SPECS[pid];
-    if (!spec) continue;
-    for (let f = 0; f < spec.frames.length; f++) getPropBitmap64(pid, f);
+    getPropBitmap64(pid, 0);
   }
   for (const tid of ['archer', 'cannon', 'mage'] as const) {
     for (const r of ['common', 'uncommon'] as const) {
       for (let b = 0; b < 4; b++) getTowerBaseBitmap64(tid, b, r);
-      for (let f = 0; f < 15; f++) {
-        getTowerCharBitmap64(tid, 'idle', f, r);
-        getTowerCharBitmap64(tid, 'attack', f, r);
-      }
+      getTowerCharBitmap64(tid, 'idle', 0, r);
+      getTowerCharBitmap64(tid, 'attack', 9, r);
     }
   }
   for (const ek of enemyKeys) {
-    for (let f = 0; f < 15; f++) {
-      getEnemyBitmap64(ek, 'walk', f);
-    }
+    getEnemyBitmap64(ek, 'walk', 0);
     getEnemyBitmap64(ek, 'walk', 0, true);
-    for (let f = 0; f < 5; f++) {
-      getEnemyBitmap64(ek, 'die', f);
-    }
+    getEnemyBitmap64(ek, 'die', 0);
   }
 }
 
@@ -244,27 +181,18 @@ export function getHeroBitmap128(
   frameIdx: number,
   flashWhite = false,
 ): HTMLCanvasElement {
-  const spec = HERO_SPRITE_SPECS[heroId];
-  const frames = spec[state];
-  const idx = Math.max(0, Math.min(frames.length - 1, frameIdx));
-  return getOrBuildCanvas(
-    `hero:${heroId}:${state}:${idx}`,
-    () =>
-      upscaleTo64x64(frames[idx], spec.palette, {
-        anchorMode: 'bottom',
-        srcFootRow: HERO_FOOT_ROW,
-        targetFootRow: 61,
-        fitMaxW: 58,
-        fitMaxH: 60,
-        refineOutline: true,
-        directionalShade: true,
-      }),
-    flashWhite ? '#fff8e0' : undefined,
-  );
+  const maxFrames = state === 'idle' ? 10 : state === 'walk' ? 15 : state === 'attack' ? 30 : 5;
+  const idx = ((Math.round(frameIdx) % maxFrames) + maxFrames) % maxFrames;
+  const key = `vecHero256:${heroId}:${state}:${idx}:${flashWhite ? 'f' : 'n'}`;
+  const cached = bitmapCache.get(key);
+  if (cached) return cached;
+  const canvas = renderVectorHero256(heroId, state, idx, flashWhite);
+  bitmapCache.set(key, canvas);
+  return canvas;
 }
 
 export function getHeroThumb128(heroId: HeroId, frameIdx = 0): string {
-  const key = `heroThumb:${heroId}:${frameIdx}`;
+  const key = `vecHeroThumb256:${heroId}:${frameIdx}`;
   const cached = pngThumbCache.get(key);
   if (cached) return cached;
   const url = getHeroBitmap128(heroId, 'idle', frameIdx).toDataURL('image/png');

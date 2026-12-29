@@ -368,7 +368,6 @@ export function SimpleSvgTower({
             width="100"
             height="120"
             preserveAspectRatio="xMidYMax meet"
-            style={{ imageRendering: 'pixelated' }}
           />
           {/* Independently rotating 50-frame defender character + weapon layer */}
           <g transform={`scale(${facing}, 1)`}>
@@ -379,7 +378,6 @@ export function SimpleSvgTower({
               width="100"
               height="120"
               preserveAspectRatio="xMidYMax meet"
-              style={{ imageRendering: 'pixelated' }}
             />
           </g>
         </g>
@@ -391,8 +389,6 @@ export function SimpleSvgTower({
   }
 
   if (customTowerHref) {
-    const towerIsPixelPng = customTowerHref.startsWith('data:image/png');
-    const heroIsPixelPng = Boolean(customHeroHref && customHeroHref.startsWith('data:image/png'));
     const recoilShift = facing * recoilOffset * 0.45;
     const muzzleColor =
       typeId === 'mage'
@@ -415,7 +411,6 @@ export function SimpleSvgTower({
             width="96"
             height="108"
             preserveAspectRatio="xMidYMax meet"
-            style={towerIsPixelPng ? { imageRendering: 'pixelated' } : undefined}
           />
           {muzzleFlash > 0.18 ? (
             <g shapeRendering="crispEdges" transform={`translate(0, ${typeId === 'mage' ? -46 : -36})`}>
@@ -447,7 +442,6 @@ export function SimpleSvgTower({
                 width="52"
                 height="52"
                 preserveAspectRatio="xMidYMax meet"
-                style={heroIsPixelPng ? { imageRendering: 'pixelated' } : undefined}
               />
             </g>
           </g>
