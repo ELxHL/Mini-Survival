@@ -7,38 +7,42 @@
   --font-mono: "Tiny5", monospace;
 }
 
-@layer base {
-  html,
-  body,
-  #root {
-    width: 100%;
-    height: 100%;
-    height: 100vh;
-    height: 100dvh;
-    max-width: 100%;
-    max-height: 100%;
-    max-height: 100vh;
-    max-height: 100dvh;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    overscroll-behavior: none;
-    touch-action: manipulation;
-    background-color: #251b18;
-    color: #251b18;
-    font-family: var(--font-pixel);
-    -webkit-text-size-adjust: 100%;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible {
-    outline: 3px solid #f0b848;
-    outline-offset: 1px;
-  }
+/* Unlayered base lock so older Samsung 7 Series TV browsers (Tizen Chromium < 99) never ignore it */
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  height: 100vh;
+  max-width: 100%;
+  max-height: 100%;
+  max-height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  background-color: #251b18;
+  color: #251b18;
+  font-family: "Tiny5", "Be Vietnam Pro", monospace;
+  -webkit-text-size-adjust: 100%;
+  box-sizing: border-box;
 }
 
-/* Rock-solid full-viewport lock for Smart TV (webOS/Tizen/Android TV), PC, and Mobile */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 3px solid #ffd24d;
+  outline-offset: 2px;
+}
+
+/* Rock-solid full-viewport lock for Smart TV (Samsung Tizen/webOS/Android TV), PC, and Mobile */
 .screen-lock {
   position: fixed;
   top: 0;
@@ -48,26 +52,684 @@
   width: 100%;
   height: 100%;
   height: 100vh;
-  height: 100dvh;
   max-width: 100%;
   max-height: 100%;
   max-height: 100vh;
-  max-height: 100dvh;
   overflow: hidden;
+  display: -webkit-flex;
   display: flex;
+  -webkit-flex-direction: column;
   flex-direction: column;
+}
+
+.tv-overlay-full {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
 }
 
 .modal-max-h {
   max-height: 92%;
   max-height: 92vh;
-  max-height: 92dvh;
+}
+
+/* Unlayered Lobby Architecture — guarantees exact 1-screen framing even without @layer/grid/gap/dvh */
+.lobby-bg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #263952;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.lobby-vignette {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 48%, rgba(255, 214, 130, 0.1) 0%, rgba(24, 16, 14, 0.42) 55%, rgba(14, 10, 10, 0.8) 100%);
+}
+
+.lobby-snow-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lobby-flake {
+  position: absolute;
+  top: -12px;
+  background-color: rgba(255, 250, 238, 0.82);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.65);
+  animation: lobby-snowfall linear infinite;
+}
+
+@keyframes lobby-snowfall {
+  0% {
+    -webkit-transform: translateY(-10px) translateX(0);
+    transform: translateY(-10px) translateX(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.8;
+  }
+  100% {
+    -webkit-transform: translateY(108vh) translateX(26px);
+    transform: translateY(108vh) translateX(26px);
+    opacity: 0;
+  }
+}
+
+.lobby-header {
+  position: relative;
+  z-index: 20;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  height: 46px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 3px solid #1a110e;
+  background: linear-gradient(180deg, #3c2c24 0%, #241915 100%);
+  box-shadow:
+    inset 0 1px 0 #6e5340,
+    inset 0 -2px 0 #140d0a,
+    0 3px 8px rgba(0, 0, 0, 0.48);
+}
+
+.lobby-header-group {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.lobby-header-group > * + * {
+  margin-left: 6px;
+}
+
+.lobby-stage {
+  position: relative;
+  z-index: 20;
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  padding: 8px 14px 12px;
+  overflow: hidden;
+}
+
+.lobby-content {
+  width: 100%;
+  max-width: 650px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.lobby-col-left {
+  width: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.lobby-col-right {
+  width: 100%;
+  margin-top: 12px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+
+/* Ornate Medieval Title Crest */
+.lobby-crest {
+  position: relative;
+  width: 100%;
+  padding: 12px 18px 10px;
+  text-align: center;
+  border: 3px solid #1b120e;
+  background: linear-gradient(180deg, #fff6df 0%, #f0deb6 55%, #d9bd88 100%);
+  box-shadow:
+    inset 0 2px 0 #fffdf4,
+    inset 2px 0 0 #fff9e5,
+    inset 0 -4px 0 #b38e53,
+    inset -2px 0 0 #c9a76c,
+    0 5px 0 #1b120e,
+    0 10px 22px rgba(0, 0, 0, 0.52);
+}
+
+.lobby-crest-inner {
+  position: relative;
+  border: 1px solid rgba(133, 94, 42, 0.45);
+  padding: 6px 10px 5px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(196, 152, 82, 0.08) 100%);
+}
+
+.lobby-rivet {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background-color: #eab242;
+  border: 1.5px solid #2b1d14;
+  box-shadow: inset 0 1px 0 #fff3b5;
+}
+
+.lobby-rivet-tl { top: 4px; left: 4px; }
+.lobby-rivet-tr { top: 4px; right: 4px; }
+.lobby-rivet-bl { bottom: 4px; left: 4px; }
+.lobby-rivet-br { bottom: 4px; right: 4px; }
+
+.lobby-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.05;
+  letter-spacing: 0.05em;
+  color: #3d2414;
+  text-shadow:
+    0 2px 0 #fff8df,
+    0 4px 0 rgba(92, 56, 22, 0.22);
+}
+
+.lobby-badges-row {
+  margin-top: 7px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+
+.lobby-badges-row > * {
+  margin: 2px 4px;
+}
+
+/* Lit Medieval Stone/Oak Pedestal Showcase */
+.lobby-pedestal {
+  position: relative;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 12px 10px;
+  border: 3px solid #1a110e;
+  background: linear-gradient(180deg, #4b382f 0%, #2e221d 65%, #201613 100%);
+  box-shadow:
+    inset 0 2px 0 #7a5c4c,
+    inset 0 -4px 0 #170f0c,
+    0 5px 0 #140d0a,
+    0 12px 24px rgba(0, 0, 0, 0.52);
+}
+
+.lobby-slots-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: stretch;
+  align-items: stretch;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+}
+
+.lobby-slots-row > * + * {
+  margin-left: 8px;
+}
+
+.lobby-tower-alcove {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+  padding: 6px 4px 5px;
+  border: 2px solid #1d1410;
+  background: radial-gradient(ellipse at 50% 62%, rgba(255, 224, 150, 0.14) 0%, rgba(24, 17, 14, 0.65) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.16), inset 0 -2px 0 #140d0a;
+}
+
+.lobby-hero-alcove {
+  -webkit-flex: 1.2 1 0;
+  flex: 1.2 1 0;
+  min-width: 0;
+  cursor: pointer;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+  padding: 5px 6px 5px;
+  border: 2px solid #c9922c;
+  background: radial-gradient(ellipse at 50% 56%, rgba(255, 212, 92, 0.28) 0%, rgba(44, 30, 18, 0.85) 100%);
+  box-shadow:
+    inset 0 1px 0 #ffe99e,
+    inset 0 -2px 0 #593b12,
+    0 2px 0 #140d0a;
+  transition: transform 80ms ease-out;
+}
+
+.lobby-hero-alcove:hover {
+  filter: brightness(1.08);
+  -webkit-transform: translateY(-2px);
+  transform: translateY(-2px);
+}
+
+.lobby-hero-alcove:active {
+  -webkit-transform: translateY(1px);
+  transform: translateY(1px);
+}
+
+/* Primary & Secondary Forged CTA Row */
+.lobby-cta-row {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  -webkit-align-items: stretch;
+  align-items: stretch;
+}
+
+.lobby-cta-play {
+  -webkit-flex: 1.6 1 0;
+  flex: 1.6 1 0;
+  min-width: 0;
+  height: 58px;
+  margin-right: 10px;
+}
+
+.lobby-cta-endless {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 58px;
+}
+
+/* 6-Button Jewel Hub Row (legacy-TV-safe flex wrap, zero CSS grid dependency) */
+.lobby-hub-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-top: 10px;
+  margin-left: -4px;
+  margin-right: -4px;
+}
+
+.lobby-hub-cell {
+  width: 16.666%;
+  padding: 0 4px;
+  margin-bottom: 0;
+}
+
+.lobby-hub-tile {
+  position: relative;
+  width: 100%;
+  height: 60px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.lobby-icon-well {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 2px;
+  border: 1.5px solid rgba(25, 16, 12, 0.55);
+  background-color: rgba(255, 250, 232, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+.lobby-tv-hint {
+  margin-top: 8px;
+  padding: 4px 10px;
+  text-align: center;
+  font-size: 11px;
+  color: #ffdf6b;
+}
+
+/* Explicit unlayered Lobby element sizes & colors so older Samsung 7 Series TVs NEVER blow up SVGs or break alignment */
+.lobby-res-chip {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  height: 30px;
+  padding: 0 9px;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.lobby-res-chip-gold { color: #ffdf6b; }
+.lobby-res-chip-gem { color: #9ce4ff; }
+.lobby-res-chip-star { color: #fff3b0; }
+.lobby-res-chip-stage { color: #fff3e6; padding: 0 8px; font-size: 12px; }
+
+.lobby-icon-btn {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 8px;
+  min-width: 30px;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lobby-icon-btn-sq {
+  width: 30px;
+  padding: 0;
+}
+
+.lobby-stage-arrow {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lobby-stage-arrow:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.lobby-svg-14 { width: 14px; height: 14px; display: block; -webkit-flex-shrink: 0; flex-shrink: 0; }
+.lobby-svg-16 { width: 16px; height: 16px; display: block; -webkit-flex-shrink: 0; flex-shrink: 0; }
+.lobby-svg-18 { width: 18px; height: 18px; display: block; -webkit-flex-shrink: 0; flex-shrink: 0; }
+.lobby-svg-crown { width: 24px; height: 20px; display: block; -webkit-flex-shrink: 0; flex-shrink: 0; }
+.lobby-svg-crown-l { margin-right: 10px; }
+.lobby-svg-crown-r { margin-left: 10px; }
+.lobby-svg-mr { margin-right: 5px; }
+
+.lobby-title-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+
+.lobby-badge-chapter {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  border: 1px solid #6e5332;
+  background-color: #e6d0a1;
+  color: #3d2817;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.lobby-badge-dark {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  border: 2px solid #251b18;
+  background-color: #362924;
+  color: #ffdf6b;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.lobby-diff-pill {
+  margin-left: 6px;
+  border: 1px solid #251b18;
+  background-color: #241915;
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.15;
+}
+
+.lobby-sprite-tower {
+  width: 72px;
+  height: 72px;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.lobby-sprite-hero {
+  width: 74px;
+  height: 74px;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.lobby-rarity-bar {
+  display: block;
+  width: 38px;
+  height: 3px;
+  margin-top: 4px;
+}
+
+.lobby-slot-name {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.15;
+  color: #fff7e2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.lobby-hero-name {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.15;
+  color: #ffdf6b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.lobby-lv-badge {
+  display: inline-block;
+  border: 1px solid #1b120e;
+  background-color: #eab242;
+  color: #251b18;
+  padding: 1px 6px;
+  font-size: 9px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lobby-xp-track {
+  width: 56px;
+  height: 5px;
+  margin-top: 3px;
+  border: 1px solid #1b120e;
+  background-color: #2a1e18;
+  overflow: hidden;
+}
+
+.lobby-xp-fill {
+  height: 100%;
+  background-color: #5ad2ff;
+}
+
+.lobby-cta-play-inner {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  padding: 0 10px;
+  cursor: pointer;
+  position: relative;
+}
+
+.lobby-cta-icon-box {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+  border: 1.5px solid #1a3d17;
+  background-color: #235c1f;
+}
+
+.lobby-cta-text-col {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  line-height: 1.15;
+}
+
+.lobby-cta-title {
+  font-size: 15px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.lobby-cta-sub {
+  margin-top: 1px;
+  font-size: 10px;
+  color: #d9ffd1;
+  white-space: nowrap;
+}
+
+.lobby-cta-endless-inner {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  padding: 0 8px;
+  cursor: pointer;
+  position: relative;
+  line-height: 1.15;
+}
+
+.lobby-cta-endless-title {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.lobby-cta-endless-sub {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #ffdf6b;
+  white-space: nowrap;
+}
+
+.lobby-hub-label {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 /* Tactile numeric keycap badge for TV remotes & keyboards */
 .tv-key {
+  display: -webkit-inline-flex;
   display: inline-flex;
+  -webkit-align-items: center;
   align-items: center;
+  -webkit-justify-content: center;
   justify-content: center;
   min-width: 16px;
   height: 16px;
@@ -79,38 +741,122 @@
   border: 1.5px solid #ffdf6b;
   box-shadow: 0 1px 0 #17100e;
   font-variant-numeric: tabular-nums;
+  -webkit-flex-shrink: 0;
   flex-shrink: 0;
 }
 
-@media (min-width: 1280px) and (min-height: 680px) {
-  .tv-scale-lobby {
-    max-width: 620px;
+@media (max-width: 639px) {
+  .lobby-hub-cell {
+    width: 33.333%;
+    margin-bottom: 8px;
+  }
+  .lobby-title {
+    font-size: 23px;
+  }
+  .lobby-cta-play,
+  .lobby-cta-endless {
+    height: 48px;
+  }
+  .lobby-hub-tile {
+    height: 50px;
+  }
+  .lobby-res-chip-star {
+    display: none;
+  }
+  .lobby-diff-pill {
+    display: none;
   }
 }
 
-/* Crisp medieval 16-bit pixel-art UI panels & buttons (tight bevels, iOS Safari-safe) */
+@media (max-height: 480px) {
+  .lobby-content {
+    max-width: 800px;
+    -webkit-flex-direction: row;
+    flex-direction: row;
+    -webkit-align-items: center;
+    align-items: center;
+  }
+  .lobby-col-left {
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .lobby-col-right {
+    width: 326px;
+    -webkit-flex-shrink: 0;
+    flex-shrink: 0;
+    margin-top: 0;
+    margin-left: 14px;
+  }
+  .lobby-title {
+    font-size: 21px;
+  }
+  .lobby-svg-crown {
+    width: 20px;
+    height: 16px;
+  }
+  .lobby-crest {
+    padding: 8px 10px 7px;
+  }
+  .lobby-pedestal {
+    margin-top: 8px;
+    padding: 8px 8px 7px;
+  }
+  .lobby-sprite-tower,
+  .lobby-sprite-hero {
+    width: 52px;
+    height: 52px;
+  }
+  .lobby-cta-play,
+  .lobby-cta-endless {
+    height: 48px;
+  }
+  .lobby-cta-icon-box {
+    width: 24px;
+    height: 24px;
+    margin-right: 6px;
+  }
+  .lobby-cta-title {
+    font-size: 13px;
+  }
+  .lobby-cta-sub {
+    font-size: 9px;
+  }
+  .lobby-hub-cell {
+    width: 33.333%;
+    margin-bottom: 6px;
+  }
+  .lobby-hub-tile {
+    height: 48px;
+  }
+  .lobby-header {
+    height: 40px;
+    padding: 0 8px;
+  }
+}
+
+/* Crisp medieval 16-bit pixel-art UI panels & forged 3D buttons (legacy TV & iOS safe) */
 .pixel-panel {
   border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #f0e4c8;
+  border: 2.5px solid #221713;
+  background: linear-gradient(180deg, #faf0d7 0%, #edddba 100%);
   box-shadow:
-    inset 0 2px 0 #fff9e8,
-    inset 2px 0 0 #fff9e8,
-    inset 0 -2px 0 #bfa57a,
-    inset -2px 0 0 #bfa57a,
-    0 3px 0 #251b18;
+    inset 0 2px 0 #fffdf4,
+    inset 2px 0 0 #fff6dc,
+    inset 0 -3px 0 #c2a574,
+    inset -2px 0 0 #ccb181,
+    0 4px 0 #1b120e;
 }
 
 .pixel-panel-dark {
   border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #362924;
+  border: 2px solid #1b120e;
+  background: linear-gradient(180deg, #43332b 0%, #2d211c 100%);
   box-shadow:
-    inset 0 2px 0 #5c483f,
-    inset 2px 0 0 #5c483f,
-    inset 0 -2px 0 #1f1614,
-    inset -2px 0 0 #1f1614,
-    0 3px 0 #17100e;
+    inset 0 1px 0 #6f5547,
+    inset 1px 0 0 #5b453a,
+    inset 0 -2px 0 #1a120f,
+    0 2px 0 #140d0a;
 }
 
 .pixel-inset {
@@ -123,101 +869,257 @@
     inset 0 -1px 0 #ede0c4;
 }
 
-.pixel-btn {
+/* Shared button press physics */
+.pixel-btn,
+.pixel-btn-gold,
+.pixel-btn-dark,
+.pixel-btn-green,
+.pixel-btn-danger,
+.btn-royal-emerald,
+.btn-royal-ruby,
+.btn-royal-gold,
+.btn-royal-sapphire,
+.btn-royal-amethyst,
+.btn-royal-parchment,
+.btn-royal-iron {
   border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #f0e4c8;
-  color: #251b18;
-  box-shadow:
-    inset 0 2px 0 #fff9e8,
-    inset 2px 0 0 #fff9e8,
-    inset 0 -2px 0 #bfa57a,
-    inset -2px 0 0 #bfa57a,
-    0 2px 0 #251b18;
-  transition: transform 60ms steps(2);
+  transition: transform 70ms ease-out, filter 70ms ease-out;
 }
 
-.pixel-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
+.pixel-btn:hover:not(:disabled),
+.pixel-btn-gold:hover:not(:disabled),
+.pixel-btn-dark:hover:not(:disabled),
+.pixel-btn-green:hover:not(:disabled),
+.pixel-btn-danger:hover:not(:disabled),
+.btn-royal-emerald:hover:not(:disabled),
+.btn-royal-ruby:hover:not(:disabled),
+.btn-royal-gold:hover:not(:disabled),
+.btn-royal-sapphire:hover:not(:disabled),
+.btn-royal-amethyst:hover:not(:disabled),
+.btn-royal-parchment:hover:not(:disabled),
+.btn-royal-iron:hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+.pixel-btn {
+  border: 2px solid #221713;
+  background: linear-gradient(180deg, #faf0d7 0%, #e7d2a8 100%);
+  color: #251b18;
+  box-shadow:
+    inset 0 2px 0 #fffdf4,
+    inset 2px 0 0 #fff4d6,
+    inset 0 -3px 0 #b89867,
+    inset -2px 0 0 #c9aa79,
+    0 3px 0 #1b120e;
 }
 
 .pixel-btn:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow:
-    inset 0 2px 0 #bfa57a,
-    0 1px 0 #251b18;
+  box-shadow: inset 0 2px 0 #b89867, 0 1px 0 #1b120e;
 }
 
 .pixel-btn-gold {
-  border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #eab242;
+  border: 2px solid #221713;
+  background: linear-gradient(180deg, #ffd15c 0%, #e5a32b 100%);
   color: #251b18;
   box-shadow:
-    inset 0 2px 0 #fff2b5,
-    inset 2px 0 0 #fff2b5,
-    inset 0 -2px 0 #a66f19,
-    inset -2px 0 0 #a66f19,
-    0 2px 0 #251b18;
+    inset 0 2px 0 #fff5bf,
+    inset 2px 0 0 #ffea9c,
+    inset 0 -3px 0 #9e630f,
+    inset -2px 0 0 #ba7818,
+    0 3px 0 #1b120e;
 }
 
 .pixel-btn-gold:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 #a66f19, 0 1px 0 #251b18;
+  box-shadow: inset 0 2px 0 #9e630f, 0 1px 0 #1b120e;
 }
 
 .pixel-btn-dark {
-  border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #42332c;
+  border: 2px solid #1b120e;
+  background: linear-gradient(180deg, #544138 0%, #332620 100%);
   color: #fff3c4;
   box-shadow:
-    inset 0 2px 0 #695348,
-    inset 2px 0 0 #695348,
-    inset 0 -2px 0 #211714,
-    inset -2px 0 0 #211714,
-    0 2px 0 #17100e;
+    inset 0 2px 0 #7a6053,
+    inset 2px 0 0 #664f44,
+    inset 0 -3px 0 #1e1512,
+    inset -2px 0 0 #261b17,
+    0 3px 0 #140d0a;
 }
 
 .pixel-btn-dark:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 #211714, 0 1px 0 #17100e;
+  box-shadow: inset 0 2px 0 #1e1512, 0 1px 0 #140d0a;
 }
 
 .pixel-btn-green {
-  border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #4e914a;
+  border: 2px solid #1a2618;
+  background: linear-gradient(180deg, #62bd58 0%, #3a8538 100%);
   color: #fff9e8;
   box-shadow:
-    inset 0 2px 0 #84c979,
-    inset 2px 0 0 #84c979,
-    inset 0 -2px 0 #2c592a,
-    inset -2px 0 0 #2c592a,
-    0 2px 0 #251b18;
+    inset 0 2px 0 #a3e896,
+    inset 2px 0 0 #82d175,
+    inset 0 -3px 0 #215220,
+    inset -2px 0 0 #2c662a,
+    0 3px 0 #140d0a;
 }
 
 .pixel-btn-green:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 #2c592a, 0 1px 0 #251b18;
+  box-shadow: inset 0 2px 0 #215220, 0 1px 0 #140d0a;
 }
 
 .pixel-btn-danger {
-  border-radius: 0;
-  border: 2px solid #251b18;
-  background-color: #c73f3a;
+  border: 2px solid #2b1212;
+  background: linear-gradient(180deg, #e05a52 0%, #ab2c27 100%);
   color: #fff7e8;
   box-shadow:
-    inset 0 2px 0 #f28880,
-    inset 2px 0 0 #f28880,
-    inset 0 -2px 0 #781f1c,
-    inset -2px 0 0 #781f1c,
-    0 2px 0 #251b18;
+    inset 0 2px 0 #ffaba3,
+    inset 2px 0 0 #f2847c,
+    inset 0 -3px 0 #691714,
+    inset -2px 0 0 #82201c,
+    0 3px 0 #140d0a;
 }
 
 .pixel-btn-danger:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
   transform: translateY(2px);
-  box-shadow: inset 0 2px 0 #781f1c, 0 1px 0 #251b18;
+  box-shadow: inset 0 2px 0 #691714, 0 1px 0 #140d0a;
+}
+
+/* Signature Forged Royal Buttons for the Lobby */
+.btn-royal-emerald {
+  border: 3px solid #162115;
+  background: linear-gradient(180deg, #6ad15d 0%, #419c3b 52%, #2c7829 100%);
+  color: #fffdf5;
+  text-shadow: 0 2px 0 #1b3d19;
+  box-shadow:
+    inset 0 2px 0 #baf5ae,
+    inset 2px 0 0 #8ce07c,
+    inset 0 -5px 0 #1c4f1a,
+    inset -2px 0 0 #256123,
+    0 5px 0 #140e0c,
+    0 8px 16px rgba(0, 0, 0, 0.45);
+}
+
+.btn-royal-emerald:active:not(:disabled) {
+  -webkit-transform: translateY(3px);
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 0 #1c4f1a, 0 2px 0 #140e0c;
+}
+
+.btn-royal-ruby {
+  border: 3px solid #261010;
+  background: linear-gradient(180deg, #eb6359 0%, #c43731 52%, #961e1a 100%);
+  color: #fff8eb;
+  text-shadow: 0 2px 0 #4d100e;
+  box-shadow:
+    inset 0 2px 0 #ffb8b0,
+    inset 2px 0 0 #f58c84,
+    inset 0 -5px 0 #5e110f,
+    inset -2px 0 0 #781714,
+    0 5px 0 #140e0c,
+    0 8px 16px rgba(0, 0, 0, 0.45);
+}
+
+.btn-royal-ruby:active:not(:disabled) {
+  -webkit-transform: translateY(3px);
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 0 #5e110f, 0 2px 0 #140e0c;
+}
+
+.btn-royal-gold {
+  border: 2.5px solid #24180d;
+  background: linear-gradient(180deg, #ffe075 0%, #efb02f 56%, #cf8814 100%);
+  color: #2c1a0a;
+  text-shadow: 0 1px 0 #fff6cf;
+  box-shadow:
+    inset 0 2px 0 #fff9cc,
+    inset 0 -4px 0 #8a5209,
+    0 4px 0 #140e0c,
+    0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.btn-royal-gold:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 #8a5209, 0 2px 0 #140e0c;
+}
+
+.btn-royal-sapphire {
+  border: 2.5px solid #132033;
+  background: linear-gradient(180deg, #6ab2f5 0%, #3779c9 56%, #24579c 100%);
+  color: #fffdf5;
+  text-shadow: 0 1.5px 0 #122f59;
+  box-shadow:
+    inset 0 2px 0 #bfe2ff,
+    inset 0 -4px 0 #153866,
+    0 4px 0 #140e0c,
+    0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.btn-royal-sapphire:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 #153866, 0 2px 0 #140e0c;
+}
+
+.btn-royal-amethyst {
+  border: 2.5px solid #241330;
+  background: linear-gradient(180deg, #c278eb 0%, #8b40ba 56%, #65258f 100%);
+  color: #fffdf5;
+  text-shadow: 0 1.5px 0 #371052;
+  box-shadow:
+    inset 0 2px 0 #ebc7ff,
+    inset 0 -4px 0 #3e145c,
+    0 4px 0 #140e0c,
+    0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.btn-royal-amethyst:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 #3e145c, 0 2px 0 #140e0c;
+}
+
+.btn-royal-parchment {
+  border: 2.5px solid #241911;
+  background: linear-gradient(180deg, #fff5db 0%, #ebd19e 56%, #cfa969 100%);
+  color: #2c1a0e;
+  text-shadow: 0 1px 0 #fffdf4;
+  box-shadow:
+    inset 0 2px 0 #fffdf5,
+    inset 0 -4px 0 #8a6834,
+    0 4px 0 #140e0c,
+    0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.btn-royal-parchment:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 #8a6834, 0 2px 0 #140e0c;
+}
+
+.btn-royal-iron {
+  border: 2.5px solid #171210;
+  background: linear-gradient(180deg, #726058 0%, #4b3d37 56%, #312723 100%);
+  color: #fff6e0;
+  text-shadow: 0 1.5px 0 #17100e;
+  box-shadow:
+    inset 0 2px 0 #a38e84,
+    inset 0 -4px 0 #1f1714,
+    0 4px 0 #140e0c,
+    0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.btn-royal-iron:active:not(:disabled) {
+  -webkit-transform: translateY(2px);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 #1f1714, 0 2px 0 #140e0c;
 }
 
 .pixel-chip {

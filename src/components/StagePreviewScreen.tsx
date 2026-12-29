@@ -2761,12 +2761,13 @@ export function StagePreviewScreen({
       {/* Landscape-safe Pause Modal */}
       {isPaused && outcome === 'playing' ? (
         <div
-          className="fixed inset-0 z-[1280] flex items-center justify-center p-2.5 sm:p-4"
-          style={{ backgroundColor: 'rgba(20, 14, 12, 0.72)' }}
+          className="tv-overlay-full z-[1280] p-2.5 sm:p-4"
+          style={{ backgroundColor: 'rgba(20, 14, 12, 0.74)', zIndex: 1280 }}
           onClick={() => setIsPaused(false)}
         >
           <div
-            className="pixel-panel modal-max-h flex w-[min(92vw,360px)] flex-col gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-2.5 sm:px-5 sm:py-4"
+            className="pixel-panel modal-max-h flex flex-col gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-2.5 sm:px-5 sm:py-4"
+            style={{ width: '92%', maxWidth: 360 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div>
@@ -2839,10 +2840,13 @@ export function StagePreviewScreen({
       {perkChoices && outcome === 'playing' ? (
         <div
           data-perk-draft="true"
-          className="fixed inset-0 z-[1350] flex items-center justify-center p-3"
-          style={{ backgroundColor: 'rgba(18, 12, 10, 0.78)' }}
+          className="tv-overlay-full z-[1350] p-3"
+          style={{ backgroundColor: 'rgba(18, 12, 10, 0.8)', zIndex: 1350 }}
         >
-          <div className="pixel-panel modal-max-h flex w-[min(96vw,640px)] flex-col items-center gap-2.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+          <div
+            className="pixel-panel modal-max-h flex flex-col items-center gap-2.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4"
+            style={{ width: '96%', maxWidth: 640 }}
+          >
             <div className="text-center">
               <h2 className="text-base text-[#251b18] sm:text-xl">CHỌN 1 BÙA LỢI</h2>
               <p className="text-[11px] text-[#59463f]">
@@ -2890,10 +2894,13 @@ export function StagePreviewScreen({
       {/* Landscape-safe Victory / Defeat Modal */}
       {outcome !== 'playing' ? (
         <div
-          className="fixed inset-0 z-[1300] flex items-center justify-center p-2.5 sm:p-4"
-          style={{ backgroundColor: 'rgba(22, 16, 14, 0.74)' }}
+          className="tv-overlay-full z-[1300] p-2.5 sm:p-4"
+          style={{ backgroundColor: 'rgba(22, 16, 14, 0.76)', zIndex: 1300 }}
         >
-          <div className="pixel-panel modal-max-h flex w-[min(94vw,440px)] flex-col items-center gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-3 sm:px-6 sm:py-5">
+          <div
+            className="pixel-panel modal-max-h flex flex-col items-center gap-2 overflow-y-auto px-4 py-3.5 text-center sm:gap-3 sm:px-6 sm:py-5"
+            style={{ width: '94%', maxWidth: 440 }}
+          >
             {outcome === 'victory' ? (
               <>
                 <div className="flex items-center gap-1.5">

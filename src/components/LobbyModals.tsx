@@ -267,12 +267,13 @@ export function LobbyModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1400] flex items-center justify-center p-2.5 sm:p-4"
-      style={{ backgroundColor: 'rgba(20, 14, 12, 0.76)' }}
+      className="tv-overlay-full z-[1400] p-2.5 sm:p-4"
+      style={{ backgroundColor: 'rgba(20, 14, 12, 0.78)', zIndex: 1400 }}
       onClick={onClose}
     >
       <div
-        className="pixel-panel modal-max-h flex w-[min(96vw,720px)] flex-col overflow-hidden"
+        className="pixel-panel modal-max-h flex flex-col overflow-hidden"
+        style={{ width: '96%', maxWidth: 720 }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

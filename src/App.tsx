@@ -52,6 +52,7 @@ import {
   PixelChevronLeft,
   PixelChevronRight,
   PixelCoin,
+  PixelCrown,
   PixelGear,
   PixelGem,
   PixelGroup,
@@ -312,47 +313,64 @@ export default function App() {
   const squadCount = meta.equippedSquad.length;
   const showKeyBadges = meta.settings.tvMode;
 
+  const snowFlakes = [
+    { left: '6%', size: 4, dur: '11s', delay: '0s' },
+    { left: '14%', size: 3, dur: '14s', delay: '-4s' },
+    { left: '23%', size: 5, dur: '12s', delay: '-2s' },
+    { left: '34%', size: 3, dur: '15s', delay: '-7s' },
+    { left: '46%', size: 4, dur: '10s', delay: '-1s' },
+    { left: '58%', size: 3, dur: '13s', delay: '-6s' },
+    { left: '69%', size: 5, dur: '11.5s', delay: '-3s' },
+    { left: '79%', size: 3, dur: '14.5s', delay: '-8s' },
+    { left: '89%', size: 4, dur: '12.5s', delay: '-5s' },
+    { left: '95%', size: 3, dur: '16s', delay: '-2.5s' },
+  ];
+
   return (
     <main
-      className="screen-lock bg-[#2b3f57] select-none"
+      className="screen-lock select-none"
       style={{
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingLeft: 'env(safe-area-inset-left)',
-        paddingRight: 'env(safe-area-inset-right)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
+        backgroundColor: '#263952',
       }}
     >
-      {/* Full-bleed winter fortress backdrop (smooth scaling prevents Smart TV GPU tiling) */}
-      <img
-        src={GAME_ASSETS.bg.lobbyWinter}
-        alt="Bối cảnh lâu đài mùa đông"
-        referrerPolicy="no-referrer"
-        decoding="async"
-        fetchPriority="high"
-        className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 h-full w-full object-cover object-center"
-      />
+      {/* Full-bleed winter fortress backdrop rendered via CSS background-size:cover for 100% legacy Samsung TV safety */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 right-0 bottom-0 left-0"
+        className="lobby-bg"
         style={{
-          background:
-            'radial-gradient(circle at center, rgba(22, 16, 14, 0.18) 0%, rgba(18, 13, 12, 0.72) 100%)',
+          backgroundImage: `url("${GAME_ASSETS.bg.lobbyWinter}")`,
         }}
       />
+      <div aria-hidden="true" className="lobby-vignette" />
+      <div aria-hidden="true" className="lobby-snow-layer">
+        {snowFlakes.map((f, idx) => (
+          <span
+            key={idx}
+            className="lobby-flake"
+            style={{
+              left: f.left,
+              width: f.size,
+              height: f.size,
+              animationDuration: f.dur,
+              animationDelay: f.delay,
+            }}
+          />
+        ))}
+      </div>
 
-      {/* Polished Top Resource Bar: Gold, Gems, Stars, Music, TV & Stage Selector */}
-      <header className="relative z-20 flex h-[42px] shrink-0 items-center justify-between gap-2 border-b-2 border-[#251b18] bg-[#1f1613]/85 px-2.5 sm:h-[50px] sm:px-5">
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs text-[#ffdf6b] sm:h-[32px] sm:px-2.5 sm:text-sm">
-            <PixelCoin className="h-4 w-4 shrink-0" />
+      {/* Ornate Forged Timber Top Resource Bar */}
+      <header className="lobby-header">
+        <div className="lobby-header-group">
+          <div className="pixel-panel-dark lobby-res-chip lobby-res-chip-gold">
+            <PixelCoin className="lobby-svg-16 lobby-svg-mr" />
             <span className="tabular-nums" data-lobby-gold={meta.gold}>{meta.gold}</span>
           </div>
-          <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs text-[#9ce4ff] sm:h-[32px] sm:px-2.5 sm:text-sm">
-            <PixelGem className="h-4 w-4 shrink-0" />
+          <div className="pixel-panel-dark lobby-res-chip lobby-res-chip-gem">
+            <PixelGem className="lobby-svg-16 lobby-svg-mr" />
             <span className="tabular-nums" data-lobby-gems={meta.gems}>{meta.gems}</span>
           </div>
-          <div className="pixel-panel-dark hidden h-[28px] items-center gap-1 px-2 text-xs text-[#fff3b0] sm:flex sm:h-[32px] sm:px-2.5 sm:text-sm">
-            <PixelStar className="h-4 w-4 shrink-0" />
+          <div className="pixel-panel-dark lobby-res-chip lobby-res-chip-star">
+            <PixelStar className="lobby-svg-16 lobby-svg-mr" />
             <span className="tabular-nums">
               {totalStars}/{TOTAL_STAGES * 3}
             </span>
@@ -370,12 +388,12 @@ export default function App() {
             }}
             className={`${
               meta.settings.musicEnabled ? 'pixel-btn-green' : 'pixel-btn-dark'
-            } flex h-[28px] w-[28px] cursor-pointer items-center justify-center sm:h-[32px] sm:w-[32px]`}
+            } lobby-icon-btn lobby-icon-btn-sq`}
           >
             {meta.settings.musicEnabled ? (
-              <PixelVolumeOn className="h-3.5 w-3.5" color="#fff9e8" />
+              <PixelVolumeOn className="lobby-svg-14" color="#fff9e8" />
             ) : (
-              <PixelVolumeOff className="h-3.5 w-3.5" color="#ff9e9e" />
+              <PixelVolumeOff className="lobby-svg-14" color="#ff9e9e" />
             )}
           </button>
           <button
@@ -387,14 +405,14 @@ export default function App() {
               handleUpdateMeta(updatePlayerSettings(meta, { tvMode: !showKeyBadges }));
             }}
             className={`${
-              showKeyBadges ? 'pixel-btn-gold' : 'pixel-btn-dark'
-            } flex h-[28px] cursor-pointer items-center gap-1 px-2 text-[10px] sm:h-[32px] sm:text-xs`}
+              showKeyBadges ? 'btn-royal-gold' : 'pixel-btn-dark'
+            } lobby-icon-btn`}
           >
             <span>{showKeyBadges ? 'TV: BẬT' : 'TV'}</span>
           </button>
         </div>
 
-        <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-1.5 text-[11px] text-[#fff3e6] sm:h-[32px] sm:gap-1.5 sm:px-2.5 sm:text-sm">
+        <div className="pixel-panel-dark lobby-res-chip lobby-res-chip-stage">
           {highestUnlocked > 1 ? (
             <button
               type="button"
@@ -404,18 +422,16 @@ export default function App() {
                 playHudClickSound(meta.settings.soundEnabled, 'soft');
                 setSelectedStage((s) => Math.max(1, s - 1));
               }}
-              className="flex h-5 w-5 cursor-pointer items-center justify-center hover:bg-[#4f3e36] disabled:cursor-not-allowed disabled:opacity-35"
+              className="lobby-stage-arrow"
+              style={{ marginRight: 4 }}
             >
-              <PixelChevronLeft className="h-3 w-3" color="#fff9e8" />
+              <PixelChevronLeft className="lobby-svg-14" color="#fff9e8" />
             </button>
           ) : null}
-          <span className="whitespace-nowrap px-1">
+          <span style={{ padding: '0 4px', whiteSpace: 'nowrap' }}>
             Màn {activeLobbyStage}/{TOTAL_STAGES}
           </span>
-          <span
-            className="hidden border border-[#251b18] px-1.5 py-[1px] text-[10px] sm:inline-block"
-            style={{ backgroundColor: '#2a201c', color: diffColor }}
-          >
+          <span className="lobby-diff-pill" style={{ color: diffColor }}>
             {stageDiff}
           </span>
           {highestUnlocked > 1 ? (
@@ -427,105 +443,113 @@ export default function App() {
                 playHudClickSound(meta.settings.soundEnabled, 'soft');
                 setSelectedStage((s) => Math.min(highestUnlocked, s + 1));
               }}
-              className="flex h-5 w-5 cursor-pointer items-center justify-center hover:bg-[#4f3e36] disabled:cursor-not-allowed disabled:opacity-35"
+              className="lobby-stage-arrow"
+              style={{ marginLeft: 4 }}
             >
-              <PixelChevronRight className="h-3 w-3" color="#fff9e8" />
+              <PixelChevronRight className="lobby-svg-14" color="#fff9e8" />
             </button>
           ) : null}
         </div>
       </header>
 
-      {/* Clean Centered Professional Lobby Stage */}
-      <div className="relative z-20 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-2 sm:px-6">
-        <section className="flex w-full max-w-[600px] flex-col items-center gap-3 sm:gap-4 [@media(max-height:480px)]:max-w-[760px] [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
-          {/* Brand Crest + Equipped Squad Live Pedestal */}
-          <div className="flex w-full flex-col items-center gap-2.5 sm:gap-3 [@media(max-height:480px)]:flex-1">
-            <div className="pixel-panel relative w-full px-4 py-2.5 text-center sm:px-6 sm:py-3.5">
-              <div className="flex items-center justify-center gap-2">
-                <h1 className="pixel-text-shadow-light text-2xl leading-none tracking-wide text-[#251b18] sm:text-4xl [@media(max-height:480px)]:text-2xl">
-                  THỦ THÀNH PIXEL
-                </h1>
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
-                <span className="text-[11px] text-[#59463f] sm:text-xs">
-                  {chapter.name}
-                </span>
-                <span
-                  className="pixel-panel-dark inline-flex items-center px-1.5 py-[1px] text-[10px] leading-tight"
-                  style={{ color: diffColor }}
-                >
-                  {stageDiff} · {stagePadCount} ô tháp
-                </span>
-                <span
-                  data-version-badge="beta 0.1"
-                  className="pixel-panel-dark inline-flex items-center px-1.5 py-[1px] text-[10px] leading-tight text-[#ffdf6b] sm:text-[11px]"
-                >
-                  beta 0.1
-                </span>
+      {/* Centered Royal Lobby Stage */}
+      <div className="lobby-stage">
+        <section className="lobby-content">
+          {/* Left/Top Column: Riveted Title Crest + Illuminated Showcase Pedestal */}
+          <div className="lobby-col-left">
+            <div className="lobby-crest">
+              <span className="lobby-rivet lobby-rivet-tl" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-tr" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-bl" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-br" aria-hidden="true" />
+
+              <div className="lobby-crest-inner">
+                <div className="lobby-title-row">
+                  <PixelCrown className="lobby-svg-crown lobby-svg-crown-l" color="#eab242" />
+                  <h1 className="lobby-title">THỦ THÀNH PIXEL</h1>
+                  <PixelCrown className="lobby-svg-crown lobby-svg-crown-r" color="#eab242" />
+                </div>
+
+                <div className="lobby-badges-row">
+                  <span className="lobby-badge-chapter">{chapter.name}</span>
+                  <span className="pixel-panel-dark lobby-badge-dark" style={{ color: diffColor }}>
+                    {stageDiff} · {stagePadCount} ô tháp
+                  </span>
+                  <span data-version-badge="beta 0.1" className="lobby-badge-dark">
+                    beta 0.1
+                  </span>
+                </div>
               </div>
             </div>
 
-            {/* Live Equipped Squad & Hero Showcase Pedestal */}
-            <div className="pixel-panel-dark flex w-full flex-col gap-1.5 px-3 py-2.5 sm:px-4 sm:py-3 [@media(max-height:480px)]:py-2">
-              <div className="flex items-end justify-around gap-1.5 sm:gap-2.5">
+            {/* Lit Stone & Oak Squad Showcase Pedestal with Individual Rarity Alcoves */}
+            <div className="lobby-pedestal">
+              <span className="lobby-rivet lobby-rivet-tl" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-tr" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-bl" aria-hidden="true" />
+              <span className="lobby-rivet lobby-rivet-br" aria-hidden="true" />
+
+              <div className="lobby-slots-row">
                 {meta.equippedSquad.map((tid) => {
                   const def = TOWER_DEFS[tid];
                   const eqRarity = meta.equippedRarity[tid] ?? 'uncommon';
                   const rarityDef = TOWER_RARITIES[eqRarity];
                   const src = squadFrameUrls[tid] ?? '';
-                  const imgSizeClass =
-                    squadCount >= 5
-                      ? 'h-12 w-12 sm:h-16 sm:w-16 [@media(max-height:480px)]:h-11 [@media(max-height:480px)]:w-11'
-                      : 'h-14 w-14 sm:h-20 sm:w-20 [@media(max-height:480px)]:h-12 [@media(max-height:480px)]:w-12';
                   return (
-                    <div key={tid} className="flex min-w-0 flex-col items-center gap-0.5">
+                    <div
+                      key={tid}
+                      className="lobby-tower-alcove"
+                      style={{
+                        borderColor: rarityDef.borderColor,
+                        boxShadow: `inset 0 1px 0 rgba(255,244,214,0.22), inset 0 -3px 0 ${rarityDef.borderColor}44`,
+                      }}
+                    >
                       {src ? (
                         <img
                           src={src}
                           alt={def.name}
                           draggable={false}
-                          className={`pixelated ${imgSizeClass}`}
-                          style={{ imageRendering: 'pixelated' }}
+                          className="pixelated lobby-sprite-tower"
+                          style={{
+                            width: squadCount >= 5 ? 58 : undefined,
+                            height: squadCount >= 5 ? 58 : undefined,
+                          }}
                         />
                       ) : null}
                       <span
-                        className="h-[3px] w-7 sm:w-9"
+                        className="lobby-rarity-bar"
                         style={{ backgroundColor: rarityDef.borderColor }}
                         aria-hidden="true"
                       />
-                      <span className="truncate text-[10px] text-[#fff7e2] sm:text-xs">
-                        {def.shortName}
-                      </span>
+                      <span className="lobby-slot-name">{def.shortName}</span>
                     </div>
                   );
                 })}
+
                 <button
                   type="button"
                   onClick={() => {
                     playHudClickSound(meta.settings.soundEnabled, 'soft');
                     setActiveLobbyModal('hero');
                   }}
-                  className="flex min-w-0 cursor-pointer flex-col items-center gap-0.5 border-l-2 border-[#59463f] pl-2.5 transition-transform hover:-translate-y-0.5 sm:pl-3.5"
+                  className="lobby-hero-alcove"
                 >
-                  <span className="border border-[#251b18] bg-[#3a2d27] px-1.5 py-[1px] text-[9px] text-[#ffdf6b] tabular-nums">
-                    Lv.{equippedHeroProg.level}
-                  </span>
+                  <span className="lobby-lv-badge">Lv.{equippedHeroProg.level}</span>
                   {heroThumbUrl ? (
                     <img
                       src={heroThumbUrl}
                       alt={HERO_DEFS[meta.equippedHeroId].name}
                       draggable={false}
-                      className="pixelated h-16 w-16 sm:h-[82px] sm:w-[82px] [@media(max-height:480px)]:h-13 [@media(max-height:480px)]:w-13"
-                      style={{ imageRendering: 'pixelated' }}
+                      className="pixelated lobby-sprite-hero"
                     />
                   ) : null}
-                  <div className="h-[5px] w-14 border border-[#251b18] bg-[#4a3a31]">
+                  <div className="lobby-xp-track">
                     <div
-                      className="h-full bg-[#5ad2ff]"
+                      className="lobby-xp-fill"
                       style={{ width: `${equippedHeroXpPct}%` }}
                     />
                   </div>
-                  <span className="truncate text-[10px] text-[#ffdf6b] sm:text-xs">
+                  <span className="lobby-hero-name">
                     {HERO_DEFS[meta.equippedHeroId].shortName}
                   </span>
                 </button>
@@ -533,9 +557,9 @@ export default function App() {
             </div>
           </div>
 
-          {/* Action Hub: Hero CTA (`Bắt đầu`) + `Vô tận` + 6 Clean Professional Buttons */}
-          <div className="flex w-full flex-col gap-2 sm:gap-2.5 [@media(max-height:480px)]:w-[290px] [@media(max-height:480px)]:shrink-0">
-            <div className="grid w-full grid-cols-[1.55fr_1fr] gap-2">
+          {/* Right/Bottom Column: Forged 3D Action Hub */}
+          <div className="lobby-col-right">
+            <div className="lobby-cta-row">
               <button
                 type="button"
                 data-start="true"
@@ -546,14 +570,23 @@ export default function App() {
                   setSelectedStage(activeLobbyStage);
                   setView('stage-preview');
                 }}
-                className="pixel-btn-green relative inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 px-3 text-sm tracking-wide sm:h-14 sm:text-base [@media(max-height:480px)]:h-11"
+                className="btn-royal-emerald lobby-cta-play lobby-cta-play-inner"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-1 left-1">1</span> : null}
-                <PixelPlay className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" color="#fff9e8" />
-                <span className="whitespace-nowrap">
-                  {activeLobbyStage < highestUnlocked
-                    ? `Chơi · Màn ${activeLobbyStage}`
-                    : `Bắt đầu · Màn ${activeLobbyStage}`}
+                {showKeyBadges ? (
+                  <span className="tv-key" style={{ position: 'absolute', top: 4, left: 4 }}>1</span>
+                ) : null}
+                <span className="lobby-cta-icon-box">
+                  <PixelPlay className="lobby-svg-16" color="#fffdf0" />
+                </span>
+                <span className="lobby-cta-text-col">
+                  <span className="lobby-cta-title">
+                    {activeLobbyStage < highestUnlocked
+                      ? `Chơi · Màn ${activeLobbyStage}`
+                      : `Bắt đầu · Màn ${activeLobbyStage}`}
+                  </span>
+                  <span className="lobby-cta-sub">
+                    {stageDiff} · {stagePadCount} ô tháp
+                  </span>
                 </span>
               </button>
 
@@ -567,121 +600,160 @@ export default function App() {
                   setSelectedStage(Math.max(1, activeLobbyStage));
                   setView('stage-preview');
                 }}
-                className="pixel-btn-danger relative inline-flex h-12 w-full cursor-pointer flex-col items-center justify-center gap-0 px-2 leading-tight sm:h-14 [@media(max-height:480px)]:h-11"
+                className="btn-royal-ruby lobby-cta-endless lobby-cta-endless-inner"
               >
-                {showKeyBadges ? <span className="tv-key absolute top-1 left-1">2</span> : null}
-                <span className="whitespace-nowrap text-xs sm:text-sm">Vô tận</span>
-                <span className="whitespace-nowrap text-[9px] text-[#ffdf6b] sm:text-[10px]">
+                {showKeyBadges ? (
+                  <span className="tv-key" style={{ position: 'absolute', top: 4, left: 4 }}>2</span>
+                ) : null}
+                <span className="lobby-cta-endless-title">Vô tận</span>
+                <span className="lobby-cta-endless-sub">
                   {endlessBestWave > 0 ? `Kỷ lục: Đ${endlessBestWave}` : 'Bùa lợi'}
                 </span>
               </button>
             </div>
 
-            <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2 [@media(max-height:480px)]:grid-cols-3">
-              <button
-                type="button"
-                data-lobby-btn="hero"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('hero');
-                }}
-                className="pixel-btn-gold relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">3</span> : null}
-                <PixelSword className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
-                <span className="whitespace-nowrap">Hero</span>
-                {hasAffordableHeroUpgrade ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 h-2.5 w-2.5 border border-[#251b18] bg-[#4ade80]"
-                  />
-                ) : null}
-              </button>
+            <div className="lobby-hub-row">
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="hero"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('hero');
+                  }}
+                  className="btn-royal-gold lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>3</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelSword className="lobby-svg-18" />
+                  </span>
+                  <span className="lobby-hub-label">Hero</span>
+                  {hasAffordableHeroUpgrade ? (
+                    <span
+                      aria-hidden="true"
+                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#4ade80', border: '1.5px solid #1b120e' }}
+                    />
+                  ) : null}
+                </button>
+              </div>
 
-              <button
-                type="button"
-                data-lobby-btn="squad"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('squad');
-                }}
-                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">4</span> : null}
-                <PixelGroup className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#3b6ea5" />
-                <span className="whitespace-nowrap">Lập nhóm</span>
-              </button>
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="squad"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('squad');
+                  }}
+                  className="btn-royal-sapphire lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>4</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelGroup className="lobby-svg-18" color="#fffdf5" />
+                  </span>
+                  <span className="lobby-hub-label">Lập nhóm</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                data-lobby-btn="upgrade"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('upgrade');
-                }}
-                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">5</span> : null}
-                <PixelArrowUp className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#376b36" />
-                <span className="whitespace-nowrap">Nâng cấp</span>
-                {hasAffordableUpgrade ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 h-2 w-2 border border-[#251b18] bg-[#eab242]"
-                  />
-                ) : null}
-              </button>
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="upgrade"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('upgrade');
+                  }}
+                  className="btn-royal-emerald lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>5</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelArrowUp className="lobby-svg-18" color="#fffdf5" />
+                  </span>
+                  <span className="lobby-hub-label">Nâng cấp</span>
+                  {hasAffordableUpgrade ? (
+                    <span
+                      aria-hidden="true"
+                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#ffdf6b', border: '1.5px solid #1b120e' }}
+                    />
+                  ) : null}
+                </button>
+              </div>
 
-              <button
-                type="button"
-                data-lobby-btn="summon"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('summon');
-                }}
-                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">6</span> : null}
-                <PixelCard className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#9942bd" />
-                <span className="whitespace-nowrap">Rút thẻ</span>
-              </button>
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="summon"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('summon');
+                  }}
+                  className="btn-royal-amethyst lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>6</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelCard className="lobby-svg-18" color="#fffdf5" />
+                  </span>
+                  <span className="lobby-hub-label">Rút thẻ</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                data-lobby-btn="quests"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('quests');
-                }}
-                className="pixel-btn relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">7</span> : null}
-                <PixelScroll className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
-                <span className="whitespace-nowrap">Nhiệm vụ</span>
-                {claimableQuestsCount > 0 ? (
-                  <span
-                    aria-label={`${claimableQuestsCount} nhiệm vụ chờ nhận`}
-                    className="absolute top-1 right-1 h-2.5 w-2.5 border border-[#251b18] bg-[#4ade80]"
-                  />
-                ) : null}
-              </button>
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="quests"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('quests');
+                  }}
+                  className="btn-royal-parchment lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>7</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelScroll className="lobby-svg-18" />
+                  </span>
+                  <span className="lobby-hub-label">Nhiệm vụ</span>
+                  {claimableQuestsCount > 0 ? (
+                    <span
+                      aria-label={`${claimableQuestsCount} nhiệm vụ chờ nhận`}
+                      style={{ position: 'absolute', top: 3, right: 3, width: 9, height: 9, backgroundColor: '#4ade80', border: '1.5px solid #1b120e' }}
+                    />
+                  ) : null}
+                </button>
+              </div>
 
-              <button
-                type="button"
-                data-lobby-btn="settings"
-                onClick={() => {
-                  playHudClickSound(meta.settings.soundEnabled, 'soft');
-                  setActiveLobbyModal('settings');
-                }}
-                className="pixel-btn-dark relative inline-flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 text-[10px] sm:h-14 sm:text-xs"
-              >
-                {showKeyBadges ? <span className="tv-key absolute top-0.5 left-0.5">8</span> : null}
-                <PixelGear className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" color="#fff9e8" />
-                <span className="whitespace-nowrap">Cài đặt</span>
-              </button>
+              <div className="lobby-hub-cell">
+                <button
+                  type="button"
+                  data-lobby-btn="settings"
+                  onClick={() => {
+                    playHudClickSound(meta.settings.soundEnabled, 'soft');
+                    setActiveLobbyModal('settings');
+                  }}
+                  className="btn-royal-iron lobby-hub-tile"
+                >
+                  {showKeyBadges ? (
+                    <span className="tv-key" style={{ position: 'absolute', top: 2, left: 2 }}>8</span>
+                  ) : null}
+                  <span className="lobby-icon-well">
+                    <PixelGear className="lobby-svg-18" color="#fff9e8" />
+                  </span>
+                  <span className="lobby-hub-label">Cài đặt</span>
+                </button>
+              </div>
             </div>
+
             {showKeyBadges ? (
-              <div className="pixel-panel-dark px-2.5 py-1 text-center text-[10px] text-[#ffdf6b] sm:text-[11px]">
+              <div className="pixel-panel-dark lobby-tv-hint">
                 Phím số TV: [1–8] Chọn mục · [9] Đổi màn · [0] Ẩn/Hiện số
               </div>
             ) : null}

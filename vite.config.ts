@@ -18,10 +18,14 @@ export default defineConfig(() => {
         transformIndexHtml: {
           order: 'post',
           handler(html: string): string {
-            return html.replace(
-              /<script\s+nomodule>[\s\S]*?<\/script>/i,
-              '<script nomodule defer src="./assets/index-classic.js"></script>',
-            );
+            const legacyLoader =
+              '<script>(function(){try{var s=window.CSS&&CSS.supports;var ok=s&&s("color","oklab(0.5 0 0)")&&s("inset","0px")&&s("height","100dvh");if(!ok){var l=document.createElement("link");l.rel="stylesheet";l.href="./assets/index-legacy.css";document.head.appendChild(l);}}catch(e){var f=document.createElement("link");f.rel="stylesheet";f.href="./assets/index-legacy.css";document.head.appendChild(f);}})();</script>';
+            return html
+              .replace(
+                /<script\s+nomodule>[\s\S]*?<\/script>/i,
+                '<script nomodule defer src="./assets/index-classic.js"></script>',
+              )
+              .replace('</head>', `${legacyLoader}</head>`);
           },
         },
       },
