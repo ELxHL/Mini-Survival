@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GAME_ASSETS } from './game/assetManifest';
 import {
   clearCampaignProgress,
@@ -13,6 +13,7 @@ import {
   onPaintedAssetsReady,
   preloadCorePaintedAssets,
 } from './game/canvasSpriteCache';
+import { renderSunFalconConceptSheet } from './game/legendarySunFalconTower';
 import {
   ALL_HERO_IDS,
   HERO_DEFS,
@@ -70,14 +71,21 @@ import {
 } from './components/PixelIcons';
 import { StagePreviewScreen } from './components/StagePreviewScreen';
 
-type AppView = 'lobby' | 'stage-preview';
+type AppView = 'lobby' | 'stage-preview' | 'concept-sheet';
 
 const UPGRADE_BRANCHES: readonly MetaUpgradeBranch[] = [...ALL_TOWER_IDS, 'economy'];
 
-function getInitialUrlParams(): { autostart: boolean; stageOverride: number | null } {
-  if (typeof window === 'undefined') return { autostart: false, stageOverride: null };
+function getInitialUrlParams(): {
+  autostart: boolean;
+  stageOverride: number | null;
+  conceptSheet: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { autostart: false, stageOverride: null, conceptSheet: false };
+  }
   const params = new URLSearchParams(window.location.search);
   const autostart = params.get('autostart') === '1';
+  const conceptSheet = params.get('concept') === 'sun-falcon';
   const rawStage = Number(params.get('stage'));
   const stars = loadStageStars();
   const highest = getHighestUnlockedStage(stars);
@@ -85,18 +93,21 @@ function getInitialUrlParams(): { autostart: boolean; stageOverride: number | nu
     Number.isInteger(rawStage) && rawStage >= 1 && rawStage <= TOTAL_STAGES
       ? Math.min(rawStage, highest)
       : null;
-  return { autostart, stageOverride };
+  return { autostart, stageOverride, conceptSheet };
 }
 
 /**
- * Clean, compact Pixel-Art Tower Defense App Shell.
+ * Clean, compact Tower Defense App Shell.
  * - Sequential campaign progression: win stage N to unlock N+1 (no free stage skipping).
- * - One primary hero CTA (`Bắt đầu`) + neat row of 4 optional buttons (`Lập nhóm`, `Nâng cấp`, `Rút thẻ`, `Cài đặt`).
- * - Live 64×64 animated pedestal displays the player's equipped squad (1–3 towers).
+ * - One primary hero CTA (`Bắt đầu`) + neat row of optional buttons (`Lập nhóm`, `Nâng cấp`, `Rút thẻ`, `Cài đặt`).
+ * - Live animated pedestal displays the player's equipped squad (1–3 towers).
  */
 export default function App() {
   const [urlInit] = useState(() => getInitialUrlParams());
-  const [view, setView] = useState<AppView>(() => (urlInit.autostart ? 'stage-preview' : 'lobby'));
+  const [view, setView] = useState<AppView>(() =>
+    urlInit.conceptSheet ? 'concept-sheet' : urlInit.autostart ? 'stage-preview' : 'lobby',
+  );
+  const conceptCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedStage, setSelectedStage] = useState<number>(
     () => urlInit.stageOverride ?? getNextPlayableStage(loadStageStars()),
   );
@@ -274,6 +285,24 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [view, activeLobbyModal, selectedStage, meta]);
+
+  useEffect(() => {
+    if (view !== 'concept-sheet' || !conceptCanvasRef.current) return;
+    renderSunFalconConceptSheet(conceptCanvasRef.current, 7, 'attack');
+  }, [view]);
+
+  if (view === 'concept-sheet') {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center overflow-hidden bg-[#E5E7EB]">
+        <canvas
+          ref={conceptCanvasRef}
+          width={800}
+          height={800}
+          className="h-[min(92vmin,720px)] w-[min(92vmin,720px)]"
+        />
+      </div>
+    );
+  }
 
   if (view === 'stage-preview') {
     return (

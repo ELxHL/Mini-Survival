@@ -10,6 +10,13 @@ import {
   renderVectorTowerChar256,
   renderVectorTowerComposite256,
 } from './vectorTowers256';
+import {
+  SUN_FALCON_NATIVE_SIZE,
+  renderSunFalconConceptSheet,
+  renderSunFalconTowerBase,
+  renderSunFalconTowerChar,
+  renderSunFalconTowerComposite,
+} from './legendarySunFalconTower';
 import type { PixelEnemyKey } from './pixelSprites';
 import type { HeroId } from './heroSystem';
 import type { TowerRarityId, TowerTypeId } from './towerData';
@@ -129,6 +136,31 @@ test('vector heroes, enemies, tower pad, and all props render cleanly at 256x256
     for (const item of PROP_CATALOG) {
       assert.ok((renderVectorProp256(item.id, 0) as unknown as MockCanvas).ops.length > 5);
     }
+  } finally {
+    restoreDocument();
+  }
+});
+
+test('hand-drawn Legendary Elven Sun-Falcon Archer Tower renders 512px studio sheet and 256px idle/attack layers', () => {
+  assert.equal(SUN_FALCON_NATIVE_SIZE, 512);
+  installMockCanvasDocument();
+  try {
+    const base = renderSunFalconTowerBase(256, 0, 'idle') as unknown as MockCanvas;
+    const charIdle = renderSunFalconTowerChar(256, 'idle', 0) as unknown as MockCanvas;
+    const charAtk = renderSunFalconTowerChar(256, 'attack', 7) as unknown as MockCanvas;
+    const comp = renderSunFalconTowerComposite(512, 'attack', 7) as unknown as MockCanvas;
+
+    assert.equal(base.width, 256);
+    assert.equal(charIdle.width, 256);
+    assert.equal(charAtk.width, 256);
+    assert.equal(comp.width, 512);
+    assert.ok(comp.ops.length > 150, 'Full Sun-Falcon tower must contain rich layered paths');
+
+    const sheet = document.createElement('canvas') as unknown as HTMLCanvasElement & MockCanvas;
+    sheet.width = 720;
+    sheet.height = 720;
+    renderSunFalconConceptSheet(sheet, 7, 'attack');
+    assert.ok(sheet.ops.includes('FR') && sheet.ops.includes('DI'));
   } finally {
     restoreDocument();
   }

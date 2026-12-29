@@ -16,6 +16,11 @@ import type { HeroAnimState, HeroId } from './heroSystem';
 import type { PixelEnemyKey, SpriteAnimState } from './pixelSprites';
 import type { TowerRarityId, TowerTypeId } from './towerData';
 import {
+  renderSunFalconTowerBase,
+  renderSunFalconTowerChar,
+  renderSunFalconTowerComposite,
+} from './legendarySunFalconTower';
+import {
   VECTOR_SIZE,
   applyHitFlash,
   drawGlow,
@@ -182,6 +187,9 @@ export function renderPaintedTowerBase256(
   rarity: TowerRarityId = 'uncommon',
   frameIdx = 0,
 ): HTMLCanvasElement | null {
+  if (typeId === 'archer' && rarity === 'legendary') {
+    return renderSunFalconTowerBase(VECTOR_SIZE, frameIdx, 'idle');
+  }
   const src =
     rarity === 'legendary'
       ? PAINTED_CUSTOM.towerGoldCitadel
@@ -262,6 +270,9 @@ export function renderPaintedTowerChar256(
   state: SpriteAnimState = 'idle',
   frameIdx = 0,
 ): HTMLCanvasElement | null {
+  if (typeId === 'archer' && rarity === 'legendary') {
+    return renderSunFalconTowerChar(VECTOR_SIZE, state, frameIdx);
+  }
   const f = ((Math.round(frameIdx) % 15) + 15) % 15;
   const isAtk = state === 'attack';
   const deckY = getTowerDeckY(typeId, rarity);
@@ -377,6 +388,9 @@ export function renderPaintedTowerComposite256(
   rarity: TowerRarityId = 'uncommon',
   frameIdx = 0,
 ): HTMLCanvasElement | null {
+  if (typeId === 'archer' && rarity === 'legendary') {
+    return renderSunFalconTowerComposite(VECTOR_SIZE, 'attack', 7 + (frameIdx % 3));
+  }
   const base = renderPaintedTowerBase256(typeId, rarity, frameIdx % 4);
   const char = renderPaintedTowerChar256(typeId, rarity, 'idle', frameIdx % 15);
   if (!base || !char) return null;
