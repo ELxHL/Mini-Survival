@@ -46,7 +46,7 @@ test('stage mutators and enemy skill traits map properly', () => {
   assert.equal(getStageMutator(3).id, 'frost_bite');
   assert.equal(getEnemySkillTrait('shaman'), 'healer');
   assert.equal(getEnemySkillTrait('teal'), 'shield');
-  assert.equal(getEnemySkillTrait('coral'), 'splitter');
+  assert.equal(getEnemySkillTrait('coral'), 'none');
   assert.equal(getEnemySkillTrait('violet', true), 'summoner');
   assert.ok(getEnemyShieldAmount(200, 'shield') > 50);
   assert.equal(getEnemyShieldAmount(200, 'none'), 0);

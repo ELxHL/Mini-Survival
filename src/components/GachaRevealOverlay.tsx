@@ -4,6 +4,7 @@ import {
   TRIPLE_DRAW_COST,
   type DrawnCardResult,
 } from '../game/playerMetaStore';
+import { LEGENDARY_TOWER_SKILLS } from '../game/legendarySkills';
 import { TOWER_RARITIES, type TowerRarityId } from '../game/towerData';
 import { playHudClickSound } from '../hud/soundFx';
 import { PixelGem } from './PixelIcons';
@@ -370,6 +371,11 @@ export function GachaRevealOverlay({
                       <div className="truncate text-[11.5px] font-black text-[#fff9e8] drop-shadow sm:text-sm">
                         {card.towerName}
                       </div>
+                      {card.rarity === 'legendary' ? (
+                        <div className="mt-0.5 truncate text-[9px] font-black text-[#ffe47a] sm:text-[10px]">
+                          ★ {LEGENDARY_TOWER_SKILLS[card.towerId].name}
+                        </div>
+                      ) : null}
                       <div
                         className={`mt-1 inline-block rounded-full border border-black/40 px-2 py-0.5 text-[9.5px] font-extrabold sm:text-[10.5px] ${
                           card.isNewUnlock

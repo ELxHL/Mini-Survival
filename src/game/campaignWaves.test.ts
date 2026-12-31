@@ -248,7 +248,7 @@ test('selectSingleProjectileHitTarget skips dead corpses and prioritizes intende
   assert.equal(selectSingleProjectileHitTarget([deadCorpse], 10, 200, 200), null);
 });
 
-test('Stage 1 Wave 1 opens with clean non-splitting Goblin scouts before Slime splitter waves', () => {
+test('Stage 1 Wave 1 opens with Goblin scouts and later waves add clean non-splitting Slimes', () => {
   const s1 = getStageWavePlan(1);
   assert.equal(s1.waves[0].groups[0].enemyKey, 'amber');
   const laterEnemies = s1.waves.slice(1).flatMap((w) => flattenWaveSpawns(w).map((e) => e.enemyKey));

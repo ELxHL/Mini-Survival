@@ -2987,6 +2987,30 @@ input[type="range"].studio-slider::-moz-range-thumb {
 .kr-map-flag {
   animation: kr-map-flag-bob 1.2s ease-in-out infinite;
 }
+@keyframes kr-cloud-drift {
+  0%, 100% { transform: translate(-50%, -50%) translateX(0px); }
+  50% { transform: translate(-50%, -50%) translateX(26px); }
+}
+@keyframes kr-windmill-rot {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.kr-map-cloud {
+  animation: kr-cloud-drift 22s ease-in-out infinite;
+}
+.kr-windmill-spin {
+  transform-box: view-box;
+  transform-origin: 0px 0px;
+  animation: kr-windmill-rot 14s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kr-map-pulse,
+  .kr-map-flag,
+  .kr-map-cloud,
+  .kr-windmill-spin {
+    animation: none;
+  }
+}
 @media (max-height: 520px) {
   .kr-zone-plaque {
     display: none;

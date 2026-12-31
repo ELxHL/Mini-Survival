@@ -35,7 +35,6 @@ import {
   SPELL_DEFS,
   SPELL_ORDER,
   TARGET_MODE_LABELS,
-  computeEffectiveEnemySpeed,
   formatWavePreviewCompact,
   getSpellDamage,
   getWavePreviewSummary,
@@ -61,6 +60,14 @@ import {
   stepHeroMovement,
 } from '../game/heroSystem';
 import { getHeroThumb128 } from '../game/canvasSpriteCache';
+import {
+  LEGENDARY_TOWER_SKILLS,
+  computeEffectiveMovementSpeed,
+  getLegendarySkillDef,
+  hasLegendarySkill,
+  resolveClusterTargets,
+  resolveDeathRayDamage,
+} from '../game/legendarySkills';
 import {
   PERK_DEFS,
   buildEndlessWave,
@@ -308,6 +315,7 @@ export function StagePreviewScreen({
     blasts: [],
     pops: [],
     cooldowns: {},
+    legendaryCooldowns: {},
     towerAnims: {},
     spawnQueue: [],
     spawnTimer: 0,
@@ -318,6 +326,7 @@ export function StagePreviewScreen({
     shakeTimer: 0,
     hero: null,
     lightningArcs: [],
+    beams: [],
     chests: [],
   });
 
@@ -360,6 +369,7 @@ export function StagePreviewScreen({
       s.blasts = [];
       s.pops = [];
       s.cooldowns = {};
+      s.legendaryCooldowns = {};
       s.towerAnims = {};
       s.spawnQueue = [];
       s.spawnTimer = 0;
@@ -369,6 +379,7 @@ export function StagePreviewScreen({
       s.bannerTimer = 0;
       s.shakeTimer = 0;
       s.lightningArcs = [];
+      s.beams = [];
       s.chests = [];
       const heroMetaLv = m.heroProgress[m.equippedHeroId]?.level ?? 1;
       const heroMetaMult = getHeroMetaStatMult(heroMetaLv);
@@ -598,6 +609,19 @@ export function StagePreviewScreen({
             if (en.stunTimer > 0) {
               en.stunTimer = Math.max(0, en.stunTimer - dt);
             }
+            if ((en.rootTimer ?? 0) > 0) {
+              en.rootTimer = Math.max(0, (en.rootTimer ?? 0) - dt);
+            }
+            if ((en.poisonTimer ?? 0) > 0) {
+              en.poisonTimer = Math.max(0, (en.poisonTimer ?? 0) - dt);
+              const dps = en.poisonDps ?? 0;
+              if (dps > 0) {
+                en.hp -= dps * dt;
+              }
+              if (en.poisonTimer <= 0) {
+                en.poisonDps = 0;
+              }
+            }
             if (en.hp <= 0) {
               const p = samplePolylineAt(metrics, en.progress);
               s.dyingEnemies.push({
@@ -644,40 +668,6 @@ export function StagePreviewScreen({
                 scale: en.isBoss ? 1.32 : 0.96,
                 vx: (en.id % 2 === 0 ? 1 : -1) * 0.25,
               });
-              // Splitter skill: Slime Đỏ splits into 2 fast miniature slimes on death
-              if (en.skillTrait === 'splitter' && !en.isMiniSplit && !en.isBoss) {
-                s.pops.push({
-                  id: s.nextId++,
-                  x: p.x,
-                  y: p.y - 44,
-                  text: 'TÁCH ×2!',
-                  color: '#ff9678',
-                  age: 0,
-                  duration: 0.72,
-                  scale: 0.92,
-                });
-                const miniHp = Math.max(12, Math.round(en.maxHp * 0.28));
-                for (let k = -1; k <= 1; k += 2) {
-                  spawnedExtras.push({
-                    id: s.nextId++,
-                    progress: Math.max(0.02, Math.min(0.92, en.progress + k * 0.026)),
-                    hp: miniHp,
-                    maxHp: miniHp,
-                    speed: en.speed * 1.24,
-                    hitFlash: 0.5,
-                    slowFactor: 0,
-                    slowTimer: 0,
-                    stunTimer: 0,
-                    enemyKey: 'coral',
-                    rewardGold: Math.max(3, Math.round(en.rewardGold * 0.35)),
-                    hpDamage: 1,
-                    skillTrait: 'none',
-                    isMiniSplit: true,
-                    state: 'walk',
-                    attackAge: 0,
-                  });
-                }
-              }
               goldEarned += en.rewardGold;
               killsGained += 1;
               heroMetaXpRef.current += en.isBoss ? 40 : 6;
@@ -847,7 +837,7 @@ export function StagePreviewScreen({
             const effSlow = Math.max(en.slowFactor, curMut.passiveSlow);
             const effSpeed = isBlockedByHero
               ? en.speed * 0.08
-              : computeEffectiveEnemySpeed(en.speed, effSlow, en.stunTimer);
+              : computeEffectiveMovementSpeed(en.speed, effSlow, en.stunTimer, en.rootTimer ?? 0);
             en.progress += effSpeed * dt;
             if (en.progress >= 0.985) {
               en.progress = 0.985;
@@ -1203,6 +1193,11 @@ export function StagePreviewScreen({
             };
             const firePeriod = 1 / stats.fireRate;
             s.cooldowns[slotIdx] = (s.cooldowns[slotIdx] ?? 0) - dt;
+            const legSkill = getLegendarySkillDef(tower.typeId, tower.rarity);
+            if (!s.legendaryCooldowns) s.legendaryCooldowns = {};
+            if (legSkill) {
+              s.legendaryCooldowns[slotIdx] = Math.max(0, (s.legendaryCooldowns[slotIdx] ?? 0) - dt);
+            }
 
             const inRange: Array<{ id: number; progress: number; hp: number; x: number; y: number }> = [];
             for (const en of s.enemies) {
@@ -1285,7 +1280,129 @@ export function StagePreviewScreen({
                       : 'archer_shot',
                 );
 
-                for (const t of targets) {
+                const isLeg = hasLegendarySkill(tower.rarity);
+                const legReady = Boolean(legSkill && (s.legendaryCooldowns?.[slotIdx] ?? 0) <= 0);
+                let triggeredLegCluster = false;
+
+                // Exclusive Legendary Skill 1: Archer -> Dây Leo Rừng Thiêng (Wrath of the Forest)
+                if (tower.typeId === 'archer' && legSkill && legReady) {
+                  s.legendaryCooldowns![slotIdx] = legSkill.cooldown;
+                  const rootR = legSkill.rootRadius ?? 72;
+                  const rootDur = legSkill.rootDuration ?? 2.2;
+                  const pDur = legSkill.poisonDuration ?? 3.0;
+                  const pDps = Math.max(4, Math.round(stats.damage * (legSkill.poisonDpsRatio ?? 0.35)));
+                  const burstDmg = Math.round(stats.damage * (legSkill.burstDamageMult ?? 1.45));
+                  s.blasts.push({
+                    id: s.nextId++,
+                    kind: 'brambleTrap',
+                    x: primary.x,
+                    y: primary.y,
+                    radius: rootR,
+                    age: 0,
+                    duration: 1.05,
+                    color: legSkill.accentColor,
+                  });
+                  for (const en of s.enemies) {
+                    if (en.hp <= 0) continue;
+                    const sp = samplePolylineAt(metrics, en.progress);
+                    if (Math.hypot(sp.x - primary.x, sp.y - primary.y) <= rootR + 14) {
+                      en.rootTimer = Math.max(en.rootTimer ?? 0, rootDur);
+                      en.poisonTimer = Math.max(en.poisonTimer ?? 0, pDur);
+                      en.poisonDps = Math.max(en.poisonDps ?? 0, pDps);
+                      applyDamage(en, burstDmg);
+                    }
+                  }
+                  s.pops.push({
+                    id: s.nextId++,
+                    x: primary.x,
+                    y: primary.y - 34,
+                    text: legSkill.callout,
+                    color: legSkill.accentColor,
+                    age: 0,
+                    duration: 0.9,
+                    isCrit: true,
+                    scale: 1.24,
+                  });
+                }
+
+                // Exclusive Legendary Skill 3: Mage -> Tia Tử Thần (Death Ray)
+                if (tower.typeId === 'mage' && legSkill && legReady) {
+                  // Prefer highest-HP live enemy in range for maximum Kingdom Rush drama
+                  let beamTarget = s.enemies.find((e) => e.id === primary.id) ?? null;
+                  let bestHp = beamTarget?.hp ?? -1;
+                  for (const cand of inRange) {
+                    const live = s.enemies.find((e) => e.id === cand.id);
+                    if (live && live.hp > bestHp) {
+                      bestHp = live.hp;
+                      beamTarget = live;
+                    }
+                  }
+                  if (beamTarget) {
+                    s.legendaryCooldowns![slotIdx] = legSkill.cooldown;
+                    const bp = samplePolylineAt(metrics, beamTarget.progress);
+                    const ray = resolveDeathRayDamage(
+                      beamTarget.hp,
+                      beamTarget.maxHp,
+                      stats.damage,
+                      Boolean(beamTarget.isBoss),
+                    );
+                    if (!s.beams) s.beams = [];
+                    s.beams.push({
+                      id: s.nextId++,
+                      x1: originX,
+                      y1: originY,
+                      x2: bp.x,
+                      y2: bp.y - 16,
+                      age: 0,
+                      duration: legSkill.beamDuration ?? 0.52,
+                      color: legSkill.accentColor,
+                      executed: ray.executed,
+                    });
+                    s.blasts.push({
+                      id: s.nextId++,
+                      kind: 'deathRayRing',
+                      x: bp.x,
+                      y: bp.y - 8,
+                      radius: ray.executed ? 56 : 42,
+                      age: 0,
+                      duration: 0.54,
+                      color: legSkill.accentColor,
+                    });
+                    s.shakeTimer = Math.max(s.shakeTimer, ray.executed ? 0.22 : 0.14);
+                    applyDamage(beamTarget, ray.damage);
+                    s.pops.push({
+                      id: s.nextId++,
+                      x: bp.x,
+                      y: bp.y - 38,
+                      text: ray.executed ? `KẾT LIỄU! -${ray.damage}` : `${legSkill.callout} -${ray.damage}`,
+                      color: '#fda4af',
+                      age: 0,
+                      duration: 0.96,
+                      isCrit: true,
+                      scale: ray.executed ? 1.38 : 1.24,
+                    });
+                  }
+                }
+
+                // Exclusive Legendary Skill 2: Cannon -> Mưa Bom Chùm (Cluster Bomb)
+                if (tower.typeId === 'cannon' && legSkill && legReady) {
+                  s.legendaryCooldowns![slotIdx] = legSkill.cooldown;
+                  triggeredLegCluster = true;
+                  s.pops.push({
+                    id: s.nextId++,
+                    x: originX,
+                    y: originY - 26,
+                    text: legSkill.callout,
+                    color: legSkill.accentColor,
+                    age: 0,
+                    duration: 0.78,
+                    isCrit: true,
+                    scale: 1.18,
+                  });
+                }
+
+                for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+                  const t = targets[tIdx];
                   if (tower.typeId === 'archer') {
                     s.projectiles.push({
                       id: s.nextId++,
@@ -1308,6 +1425,11 @@ export function StagePreviewScreen({
                       stunDuration: 0,
                       slowFactor: 0,
                       slowDuration: 0,
+                      isPoisonArrow: isLeg,
+                      poisonDps: isLeg
+                        ? Math.max(3, Math.round(stats.damage * (LEGENDARY_TOWER_SKILLS.archer.poisonDpsRatio ?? 0.35)))
+                        : 0,
+                      poisonDuration: isLeg ? (LEGENDARY_TOWER_SKILLS.archer.poisonDuration ?? 3.0) : 0,
                     });
                   } else if (tower.typeId === 'cannon') {
                     s.projectiles.push({
@@ -1331,6 +1453,7 @@ export function StagePreviewScreen({
                       stunDuration: stats.stunDuration ?? 0.28,
                       slowFactor: 0,
                       slowDuration: 0,
+                      isLegendaryCluster: triggeredLegCluster && tIdx === 0,
                     });
                   } else {
                     s.projectiles.push({
@@ -1463,13 +1586,52 @@ export function StagePreviewScreen({
                   x: p.targetX,
                   y: p.targetY - 24,
                   text: splashCount > 1 ? `-${p.damage}×${splashCount}` : `-${p.damage}`,
-                  color: '#ffdf6b',
+                  color: p.isClusterSub ? '#fb923c' : '#ffdf6b',
                   age: 0,
-                  duration: 0.68,
-                  isCrit: splashCount >= 2,
-                  scale: splashCount >= 2 ? 1.18 : 1.02,
+                  duration: p.isClusterSub ? 0.5 : 0.68,
+                  isCrit: splashCount >= 2 || Boolean(p.isLegendaryCluster),
+                  scale: p.isClusterSub ? 0.92 : splashCount >= 2 ? 1.18 : 1.02,
                   vx: ((s.nextId % 3) - 1) * 0.38,
                 });
+                // Spawn 5 arcing Cluster Bomb sub-munitions on Legendary cannon cluster impact!
+                if (p.isLegendaryCluster) {
+                  const spec = LEGENDARY_TOWER_SKILLS.cannon;
+                  const drops = resolveClusterTargets(
+                    p.targetX,
+                    p.targetY,
+                    spec.subBombCount ?? 5,
+                    spec.spreadRadius ?? 66,
+                    s.elapsed * 0.7,
+                    TRIO_ARENA_W,
+                    TRIO_ARENA_H,
+                  );
+                  for (let di = 0; di < drops.length; di++) {
+                    const dp = drops[di];
+                    survivingProj.push({
+                      id: s.nextId++,
+                      kind: 'cannon' as const,
+                      level: p.level,
+                      startX: p.targetX,
+                      startY: p.targetY - 12,
+                      targetX: dp.x,
+                      targetY: dp.y,
+                      targetId: null,
+                      x: p.targetX,
+                      y: p.targetY - 12,
+                      angleDeg: 0,
+                      progress: 0,
+                      duration: 0.28 + di * 0.04,
+                      damage: Math.max(12, Math.round(p.damage * (spec.subDamageMult ?? 0.58))),
+                      splashRadius: spec.subSplashRadius ?? 48,
+                      critChance: 0,
+                      critMult: 1,
+                      stunDuration: Math.max(0.18, p.stunDuration * 0.5),
+                      slowFactor: 0,
+                      slowDuration: 0,
+                      isClusterSub: true,
+                    });
+                  }
+                }
               } else {
                 s.blasts.push({
                   id: s.nextId++,
@@ -1505,6 +1667,10 @@ export function StagePreviewScreen({
                     const crit = resolveArcherCrit(p.damage, p.critChance, p.critMult);
                     const totalDmg = crit.damage + (combo?.bonusDamage ?? 0);
                     applyDamage(hitEnemy, totalDmg);
+                    if (p.isPoisonArrow && (p.poisonDps ?? 0) > 0) {
+                      hitEnemy.poisonTimer = Math.max(hitEnemy.poisonTimer ?? 0, p.poisonDuration ?? 3.0);
+                      hitEnemy.poisonDps = Math.max(hitEnemy.poisonDps ?? 0, p.poisonDps ?? 0);
+                    }
                     s.pops.push({
                       id: s.nextId++,
                       x: p.targetX,
@@ -1591,6 +1757,11 @@ export function StagePreviewScreen({
           if (s.lightningArcs && s.lightningArcs.length > 0) {
             for (const arc of s.lightningArcs) arc.age += dt;
             s.lightningArcs = s.lightningArcs.filter((arc) => arc.age < arc.duration);
+          }
+
+          if (s.beams && s.beams.length > 0) {
+            for (const beam of s.beams) beam.age += dt;
+            s.beams = s.beams.filter((beam) => beam.age < beam.duration);
           }
 
           for (const b of s.blasts) b.age += dt;
@@ -2838,6 +3009,27 @@ export function StagePreviewScreen({
                         {stats.fireRate}/s
                       </span>
                     </span>
+                    {(() => {
+                      const legSkill = getLegendarySkillDef(selectedTower.typeId, selectedTower.rarity);
+                      if (!legSkill) return null;
+                      const cdRem = Math.ceil(simRef.current.legendaryCooldowns?.[selectedTower.slotIndex] ?? 0);
+                      return (
+                        <span
+                          className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-black"
+                          style={{ color: '#9c5600' }}
+                          title={legSkill.description}
+                        >
+                          <span
+                            className="inline-block h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: legSkill.accentColor }}
+                          />
+                          ★ {legSkill.shortName}
+                          <span className="font-semibold text-[#59463f] tabular-nums">
+                            {cdRem > 0 ? `· ${cdRem}s` : '· Sẵn sàng'}
+                          </span>
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {/* Target mode cycle button */}
@@ -2992,7 +3184,7 @@ export function StagePreviewScreen({
               >
                 {showTvKeys ? <span className="tv-key">0</span> : null}
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
-                <span>Về sảnh</span>
+                <span>Về bản đồ</span>
               </button>
             </div>
           </div>
@@ -3189,7 +3381,7 @@ export function StagePreviewScreen({
               >
                 {showTvKeys ? <span className="tv-key">0</span> : null}
                 <PixelArrowLeft className="h-4 w-4" color="#fff9e8" />
-                <span className="whitespace-nowrap">Về sảnh</span>
+                <span className="whitespace-nowrap">Về bản đồ</span>
               </button>
 
               {outcome === 'victory' && stage < TOTAL_STAGES ? (

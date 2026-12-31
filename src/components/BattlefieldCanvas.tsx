@@ -37,7 +37,7 @@ import {
   type TowerTypeId,
 } from '../game/towerData';
 
-const INK = '#1e120e';
+const INK = '#1d151b';
 const CEL_FONT = '"Baloo 2", "Be Vietnam Pro", system-ui, sans-serif';
 
 function traceRoundedRect(
@@ -68,6 +68,9 @@ export interface LiveEnemy {
   slowFactor: number;
   slowTimer: number;
   stunTimer: number;
+  rootTimer?: number;
+  poisonTimer?: number;
+  poisonDps?: number;
   enemyKey: PixelEnemyKey;
   rewardGold: number;
   hpDamage: number;
@@ -104,6 +107,11 @@ export interface ActiveProjectile {
   stunDuration: number;
   slowFactor: number;
   slowDuration: number;
+  isPoisonArrow?: boolean;
+  poisonDps?: number;
+  poisonDuration?: number;
+  isLegendaryCluster?: boolean;
+  isClusterSub?: boolean;
 }
 
 export interface BlastEffect {
@@ -118,13 +126,27 @@ export interface BlastEffect {
     | 'healPulse'
     | 'comboBurst'
     | 'heroSkill'
-    | 'upgradeBurst';
+    | 'upgradeBurst'
+    | 'brambleTrap'
+    | 'deathRayRing';
   x: number;
   y: number;
   radius: number;
   age: number;
   duration: number;
   color?: string;
+}
+
+export interface BeamEffect {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  age: number;
+  duration: number;
+  color: string;
+  executed?: boolean;
 }
 
 export interface LightningArc {
@@ -182,6 +204,7 @@ export interface BattleSimState {
   blasts: BlastEffect[];
   pops: DamagePop[];
   cooldowns: Record<number, number>;
+  legendaryCooldowns?: Record<number, number>;
   towerAnims: Record<number, TowerAnimState>;
   spawnQueue: Array<{ enemyKey: PixelEnemyKey; hpMult: number; speedMult: number; rewardGold: number; delay: number; isBoss?: boolean; bossName?: string }>;
   spawnTimer: number;
@@ -192,6 +215,7 @@ export interface BattleSimState {
   shakeTimer: number;
   hero?: LiveHeroState | null;
   lightningArcs?: LightningArc[];
+  beams?: BeamEffect[];
   chests?: TreasureChest[];
 }
 
@@ -1243,6 +1267,52 @@ export function BattlefieldCanvas({
           }
           ctx.restore();
         }
+        // Legendary Archer: Wrath of the Forest thorny bramble root wrap
+        if ((en.rootTimer ?? 0) > 0) {
+          ctx.save();
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.ellipse(x, y + 1, 17, 6.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#38a84e';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(x, y + 1, 17, 6.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          // Curved spiky thorns clutching legs
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(x + side * 12, y + 2);
+            ctx.quadraticCurveTo(x + side * 17, y - 10, x + side * 8, y - 20);
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 4.5;
+            ctx.stroke();
+            ctx.strokeStyle = '#4ade80';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        // Legendary Archer: Poison bubbling droplets
+        if ((en.poisonTimer ?? 0) > 0) {
+          ctx.save();
+          for (let pi = 0; pi < 2; pi++) {
+            const u = (s.elapsed * 1.4 + en.id * 0.27 + pi * 0.5) % 1;
+            const pxP = x + Math.sin(u * Math.PI * 2 + pi * 2.1) * 11;
+            const pyP = y - 6 - u * 28;
+            ctx.globalAlpha = Math.sin(u * Math.PI) * 0.92;
+            ctx.fillStyle = '#5ef274';
+            ctx.strokeStyle = '#154722';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(pxP, pyP, 3.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
 
         // Smooth cel-shaded Boss golden crown
         if (en.isBoss) {
@@ -1494,9 +1564,11 @@ export function BattlefieldCanvas({
           ctx.save();
           ctx.translate(px, py);
           ctx.rotate((pr.angleDeg * Math.PI) / 180);
-          // Subtle motion streak behind arrow
-          ctx.strokeStyle = 'rgba(255, 248, 210, 0.45)';
-          ctx.lineWidth = 3;
+          // Subtle motion streak behind arrow (emerald glow for Legendary Poison Arrow!)
+          ctx.strokeStyle = pr.isPoisonArrow
+            ? 'rgba(74, 222, 128, 0.72)'
+            : 'rgba(255, 248, 210, 0.45)';
+          ctx.lineWidth = pr.isPoisonArrow ? 4.4 : 3;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(-28, 0);
@@ -1509,14 +1581,14 @@ export function BattlefieldCanvas({
           ctx.moveTo(-15, 0);
           ctx.lineTo(10, 0);
           ctx.stroke();
-          ctx.strokeStyle = '#c48349';
+          ctx.strokeStyle = pr.isPoisonArrow ? '#3da856' : '#c48349';
           ctx.lineWidth = 2.6;
           ctx.beginPath();
           ctx.moveTo(-14, 0);
           ctx.lineTo(9, 0);
           ctx.stroke();
-          // Steel + gold pointed arrowhead
-          ctx.fillStyle = '#e8f4ff';
+          // Steel + gold (or toxic emerald) pointed arrowhead
+          ctx.fillStyle = pr.isPoisonArrow ? '#7aff95' : '#e8f4ff';
           ctx.strokeStyle = INK;
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -1527,8 +1599,8 @@ export function BattlefieldCanvas({
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
-          // Crimson swept feather fletching
-          ctx.fillStyle = '#d9383a';
+          // Crimson (or emerald) swept feather fletching
+          ctx.fillStyle = pr.isPoisonArrow ? '#22c55e' : '#d9383a';
           ctx.beginPath();
           ctx.moveTo(-17, -5);
           ctx.lineTo(-11, -5);
@@ -1542,31 +1614,38 @@ export function BattlefieldCanvas({
           ctx.restore();
         } else if (pr.kind === 'cannon') {
           ctx.save();
+          const bRad = pr.isClusterSub ? 6.5 : pr.isLegendaryCluster ? 11.5 : 9.5;
+          if (pr.isLegendaryCluster || pr.isClusterSub) {
+            ctx.fillStyle = 'rgba(255, 148, 46, 0.34)';
+            ctx.beginPath();
+            ctx.arc(px, py, bRad + 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
           // Dark iron bomb sphere with cel rim highlight
-          ctx.fillStyle = '#2d3748';
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 2.8;
+          ctx.fillStyle = pr.isClusterSub ? '#b54a1d' : pr.isLegendaryCluster ? '#4f2419' : '#2d3748';
+          ctx.strokeStyle = pr.isLegendaryCluster ? '#f7c948' : INK;
+          ctx.lineWidth = pr.isClusterSub ? 2.2 : 2.8;
           ctx.beginPath();
-          ctx.arc(px, py, 9.5, 0, Math.PI * 2);
+          ctx.arc(px, py, bRad, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           // Glossy curved specular highlight
-          ctx.fillStyle = '#8fa4bf';
+          ctx.fillStyle = pr.isClusterSub ? '#ffb67a' : '#8fa4bf';
           ctx.beginPath();
-          ctx.ellipse(px - 3, py - 3.2, 4, 2.8, -0.5, 0, Math.PI * 2);
+          ctx.ellipse(px - bRad * 0.3, py - bRad * 0.32, bRad * 0.42, bRad * 0.28, -0.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = '#f2f8ff';
           ctx.beginPath();
-          ctx.arc(px - 3.8, py - 4, 1.5, 0, Math.PI * 2);
+          ctx.arc(px - bRad * 0.38, py - bRad * 0.4, bRad * 0.16, 0, Math.PI * 2);
           ctx.fill();
           // Flickering bright orange fuse spark
-          ctx.fillStyle = '#ff7b24';
+          ctx.fillStyle = pr.isLegendaryCluster ? '#ffe066' : '#ff7b24';
           ctx.beginPath();
-          ctx.arc(px + 6.5, py - 8, 4.2, 0, Math.PI * 2);
+          ctx.arc(px + bRad * 0.65, py - bRad * 0.82, pr.isClusterSub ? 3.2 : 4.6, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = '#fff8b8';
           ctx.beginPath();
-          ctx.arc(px + 6.5, py - 8, 2, 0, Math.PI * 2);
+          ctx.arc(px + bRad * 0.65, py - bRad * 0.82, pr.isClusterSub ? 1.5 : 2.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         } else {
@@ -1849,6 +1928,58 @@ export function BattlefieldCanvas({
           // Radial sunburst rays emanating from skill center
           drawCelStarburst(bx, by, b.radius * (0.55 + t * 0.3), b.radius * 0.2, 10, accent, INK, 2);
           drawCelStarburst(bx, by, b.radius * (0.32 + t * 0.2), b.radius * 0.14, 8, '#fffbe6');
+        } else if (b.kind === 'brambleTrap') {
+          // Legendary Archer: Wrath of the Forest thorny root eruption
+          const rxB = b.radius * (0.42 + Math.min(1, t * 2.2) * 0.58);
+          const ryB = rxB * 0.62;
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 4, rxB, ryB, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(34, 138, 56, 0.28)';
+          ctx.fill();
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+          // Rising spiky forest root spikes around trap perimeter
+          const spikePop = Math.sin(Math.min(1, t * 1.45) * Math.PI);
+          for (let ri = 0; ri < 7; ri++) {
+            const ang = (ri / 7) * Math.PI * 2 + 0.3;
+            const rdx = Math.cos(ang) * rxB * 0.72;
+            const rdy = Math.sin(ang) * ryB * 0.72;
+            const hSpike = (24 + (ri % 2) * 14) * Math.max(0.25, spikePop);
+            ctx.beginPath();
+            ctx.moveTo(bx + rdx - 6, by + rdy + 4);
+            ctx.quadraticCurveTo(bx + rdx + (ri % 2 === 0 ? 7 : -7), by + rdy - hSpike * 0.6, bx + rdx, by + rdy - hSpike);
+            ctx.quadraticCurveTo(bx + rdx + (ri % 2 === 0 ? 11 : -11), by + rdy - hSpike * 0.3, bx + rdx + 6, by + rdy + 4);
+            ctx.closePath();
+            ctx.fillStyle = ri % 2 === 0 ? '#2f8f46' : '#4ade80';
+            ctx.fill();
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+          // Fluttering emerald leaves
+          for (let lf = 0; lf < 5; lf++) {
+            const ang = lf * 1.25 + t * 2.2;
+            const lx = bx + Math.cos(ang) * (b.radius * (0.25 + t * 0.55));
+            const ly = by - t * 44 + Math.sin(ang) * 14;
+            ctx.fillStyle = lf % 2 === 0 ? '#86efac' : '#4ade80';
+            ctx.beginPath();
+            ctx.ellipse(lx, ly, 4.5, 2.5, ang, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (b.kind === 'deathRayRing') {
+          // Legendary Mage: Arcane disintegration crimson-white vortex ring
+          const rxD = b.radius * (0.35 + t * 0.9);
+          const ryD = rxD * 0.62;
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 2, rxD, ryD, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+          ctx.fill();
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 4.5 * (1 - t * 0.5);
+          ctx.stroke();
+          drawCelStarburst(bx, by - 6, b.radius * (0.72 - t * 0.2), b.radius * 0.25, 8, '#fda4af', '#881337', 2);
+          drawCelStarburst(bx, by - 6, b.radius * 0.4, b.radius * 0.16, 6, '#fffdf5');
         } else if (b.kind === 'comboBurst') {
           ctx.beginPath();
           ctx.ellipse(bx, by, b.radius * (0.35 + t * 0.7), b.radius * 0.65 * (0.35 + t * 0.7), 0, 0, Math.PI * 2);
@@ -1879,6 +2010,57 @@ export function BattlefieldCanvas({
           ctx.moveTo(arc.x1, arc.y1);
           ctx.lineTo(mx, my);
           ctx.lineTo(arc.x2, arc.y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 10b-2. Legendary Mage: Arcane Wizard Death Ray Laser Beam!
+      if (s.beams && s.beams.length > 0) {
+        ctx.save();
+        for (const beam of s.beams) {
+          const t = Math.min(1, beam.age / beam.duration);
+          const fade = Math.max(0, 1 - t * t);
+          const pulse = 1 + 0.16 * Math.sin(s.elapsed * 60 + beam.id);
+          ctx.globalAlpha = fade;
+          ctx.lineCap = 'round';
+          // Wide outer cosmic magenta glow
+          ctx.strokeStyle = beam.color;
+          ctx.lineWidth = (beam.executed ? 22 : 16) * fade * pulse;
+          ctx.beginPath();
+          ctx.moveTo(beam.x1, beam.y1);
+          ctx.lineTo(beam.x2, beam.y2);
+          ctx.stroke();
+          // Mid crimson-rose energy sheath
+          ctx.strokeStyle = '#fda4af';
+          ctx.lineWidth = (beam.executed ? 11 : 8) * fade * pulse;
+          ctx.beginPath();
+          ctx.moveTo(beam.x1, beam.y1);
+          ctx.lineTo(beam.x2, beam.y2);
+          ctx.stroke();
+          // Razor-bright pure white laser center
+          ctx.strokeStyle = '#fffdf8';
+          ctx.lineWidth = (beam.executed ? 5 : 3.5) * fade;
+          ctx.beginPath();
+          ctx.moveTo(beam.x1, beam.y1);
+          ctx.lineTo(beam.x2, beam.y2);
+          ctx.stroke();
+          // Charging orb on tower crystal spire
+          ctx.fillStyle = beam.color;
+          ctx.beginPath();
+          ctx.arc(beam.x1, beam.y1, 14 * fade, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fffdf8';
+          ctx.beginPath();
+          ctx.arc(beam.x1, beam.y1, 7 * fade, 0, Math.PI * 2);
+          ctx.fill();
+          // Target incineration flare
+          ctx.fillStyle = '#fffdf8';
+          ctx.strokeStyle = beam.color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(beam.x2, beam.y2, (beam.executed ? 18 : 13) * fade, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
         }
         ctx.restore();

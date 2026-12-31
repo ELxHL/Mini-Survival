@@ -19,6 +19,7 @@ import {
   type PlayerMetaState,
 } from '../game/playerMetaStore';
 import { getHeroThumb128 } from '../game/canvasSpriteCache';
+import { LEGENDARY_TOWER_SKILLS } from '../game/legendarySkills';
 import {
   ALL_HERO_IDS,
   HERO_DEFS,
@@ -610,6 +611,14 @@ export function LobbyModal({
                           ) : null}
                         </div>
                         <div className="mt-0.5 truncate text-[10px] text-[#695348]">{def.role}</div>
+                        {eqRarity === 'legendary' ? (
+                          <div
+                            className="mt-0.5 truncate text-[9.5px] font-extrabold text-[#9c5600]"
+                            title={LEGENDARY_TOWER_SKILLS[towerId].description}
+                          >
+                            ★ {LEGENDARY_TOWER_SKILLS[towerId].name}
+                          </div>
+                        ) : null}
                       </div>
                     </button>
                   );
@@ -864,6 +873,20 @@ export function LobbyModal({
                         <div className="leading-tight">
                           <div className="text-xs text-[#251b18] sm:text-sm">
                             {TOWER_DEFS[towerId].name}
+                          </div>
+                          <div
+                            className="mt-0.5 text-[10px] font-bold"
+                            style={{ color: equipped === 'legendary' ? '#9c5600' : '#695348' }}
+                          >
+                            ★ H.thoại: {LEGENDARY_TOWER_SKILLS[towerId].name}
+                            {equipped === 'legendary' ? ' (Đã mở)' : ''}
+                          </div>
+                          <div className="text-[9.5px] leading-snug text-[#59463f]">
+                            {towerId === 'archer'
+                              ? 'Trói chân cụm quái 2.2s + tên độc xuyên giáp'
+                              : towerId === 'cannon'
+                                ? 'Đạn pháo tách 5 bom con ném tỏa quanh điểm nổ'
+                                : 'Tia hủy diệt: kết liễu ≤45% máu, cấu 14% máu Trùm'}
                           </div>
                         </div>
                       </div>

@@ -312,13 +312,12 @@ export function getStageMutator(stage: number, isEndless = false, waveNumber = 1
 // 4) Special Enemy Skills
 // ---------------------------------------------------------------------------
 
-export type EnemySkillTrait = 'none' | 'healer' | 'shield' | 'splitter' | 'summoner';
+export type EnemySkillTrait = 'none' | 'healer' | 'shield' | 'summoner';
 
 export function getEnemySkillTrait(enemyKey: PixelEnemyKey, isBoss?: boolean): EnemySkillTrait {
   if (isBoss) return 'summoner';
   if (enemyKey === 'shaman') return 'healer';
   if (enemyKey === 'teal' || enemyKey === 'knight' || enemyKey === 'violet') return 'shield';
-  if (enemyKey === 'coral') return 'splitter';
   return 'none';
 }
 
@@ -333,8 +332,6 @@ export function getEnemySkillLabel(trait: EnemySkillTrait): string {
       return 'Hồi máu';
     case 'shield':
       return 'Khiên giáp';
-    case 'splitter':
-      return 'Phân thân';
     case 'summoner':
       return 'Gọi đàn';
     default:

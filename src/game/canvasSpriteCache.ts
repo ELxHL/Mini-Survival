@@ -77,6 +77,17 @@ export function getEnemyBitmap64(
   return getEnemyBitmapInfo64(enemyKey, state, frameIdx, flashWhite).canvas;
 }
 
+export function getEnemyThumb64(enemyKey: PixelEnemyKey, frameIdx = 0): string {
+  const idx = ((Math.round(frameIdx) % 15) + 15) % 15;
+  const key = `celEnThumb:${enemyKey}:${idx}`;
+  let url = pngThumbCache.get(key);
+  if (!url) {
+    url = getEnemyBitmap64(enemyKey, 'walk', idx, false).toDataURL('image/png');
+    pngThumbCache.set(key, url);
+  }
+  return url;
+}
+
 export function getTowerBaseBitmap64(
   typeId: TowerTypeId,
   baseFrameIdx: number,

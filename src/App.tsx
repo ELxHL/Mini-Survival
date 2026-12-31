@@ -263,7 +263,7 @@ export default function App() {
           playHudClickSound(meta.settings.soundEnabled, 'shield');
           setIsEndless(false);
           setSelectedStage(currStage);
-          setView('stage-preview');
+          setView('chapter-map');
         } else if (digit === 2) {
           playHudClickSound(meta.settings.soundEnabled, 'shield');
           setIsEndless(true);
@@ -300,7 +300,7 @@ export default function App() {
         e.preventDefault();
         setIsEndless(false);
         setSelectedStage(getNextPlayableStage(loadStageStars()));
-        setView('stage-preview');
+        setView('chapter-map');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -467,7 +467,7 @@ export default function App() {
           setIsEndless(false);
           setStarTick((t) => t + 1);
           setSelectedStage(Math.min(selectedStage, getHighestUnlockedStage(freshStars)));
-          setView('lobby');
+          setView('chapter-map');
         }}
       />
     );
@@ -970,7 +970,7 @@ export default function App() {
               playHudClickSound(meta.settings.soundEnabled, 'shield');
               setIsEndless(false);
               setSelectedStage(activeLobbyStage);
-              setView('stage-preview');
+              setView('chapter-map');
             }}
             className="btn-royal-emerald studio-cta-battle"
           >
@@ -983,10 +983,10 @@ export default function App() {
             </span>
             <span className="lobby-cta-text-col">
               <span className="studio-cta-main">
-                {`CHIẾN ĐẤU · MÀN ${activeLobbyStage}`}
+                BẮT ĐẦU · BẢN ĐỒ
               </span>
               <span className="studio-cta-sub">
-                {chapter.name} · {stageDiff}
+                {`50 màn · ${chapter.name} · Màn ${activeLobbyStage}`}
               </span>
             </span>
           </button>
