@@ -7,7 +7,7 @@
 
 export const VECTOR_SIZE = 256;
 export const VECTOR_FOOT_Y = 236;
-export const INK = '#26171d';
+export const INK = '#1d151b';
 
 export function makeVectorCanvas(size = VECTOR_SIZE): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');

@@ -243,12 +243,17 @@ export function getStageWavePlan(rawStage: number): StageWavePlan {
       const shamanCount = Math.max(2, Math.floor((stage - 6) / 3) + Math.floor(w * 0.4));
 
       if (w === 1) {
-        title = stage >= 8 ? 'Heo Rừng do thám' : 'Slime do thám';
-        const firstKey: PixelEnemyKey = stage >= 8 ? 'boar' : 'coral';
+        const firstKey: PixelEnemyKey = stage >= 8 ? 'boar' : stage === 1 ? 'amber' : 'coral';
+        title =
+          firstKey === 'boar'
+            ? 'Heo Rừng do thám'
+            : firstKey === 'amber'
+              ? 'Goblin do thám'
+              : 'Slime do thám';
         groups.push({
           enemyKey: firstKey,
-          count: firstKey === 'boar' ? boarCount + 1 : slimeCount,
-          interval: 1.15,
+          count: firstKey === 'boar' ? boarCount + 1 : firstKey === 'amber' ? Math.max(5, goblinCount + 3) : slimeCount,
+          interval: 1.12,
           hpMult,
           speedMult,
           rewardGold: ENEMY_ARCHETYPES[firstKey].baseReward,

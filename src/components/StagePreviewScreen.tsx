@@ -12,6 +12,7 @@ import {
   saveStageStar,
   selectTowerTargets,
 } from '../game/campaignWaves';
+import { selectSingleProjectileHitTarget } from '../game/combatTargeting';
 import { TOTAL_STAGES, getStageDifficulty } from '../game/chapterMapData';
 import { prebakeModularStage } from '../game/modularMapBaker';
 import {
@@ -605,26 +606,63 @@ export function StagePreviewScreen({
                 y: p.y,
                 enemyKey: en.enemyKey,
                 isBoss: en.isBoss,
+                isMiniSplit: en.isMiniSplit,
                 age: 0,
                 duration: en.isBoss ? 0.65 : 0.45,
               });
+              if (en.isBoss) {
+                s.shakeTimer = Math.max(s.shakeTimer, 0.38);
+                s.blasts.push({
+                  id: s.nextId++,
+                  kind: 'explosion',
+                  x: p.x,
+                  y: p.y - 10,
+                  radius: 92,
+                  age: 0,
+                  duration: 0.56,
+                });
+                s.blasts.push({
+                  id: s.nextId++,
+                  kind: 'upgradeBurst',
+                  x: p.x,
+                  y: p.y,
+                  radius: 76,
+                  age: 0,
+                  duration: 0.62,
+                  color: '#ffe066',
+                });
+              }
               s.pops.push({
                 id: s.nextId++,
                 x: p.x,
                 y: p.y - 28,
-                text: `+${en.rewardGold}`,
+                text: en.isBoss ? `HẠ BOSS! +${en.rewardGold}` : `+${en.rewardGold}`,
                 color: '#ffdf6b',
                 age: 0,
-                duration: 0.72,
+                duration: en.isBoss ? 1.15 : 0.72,
+                isCrit: Boolean(en.isBoss),
+                scale: en.isBoss ? 1.32 : 0.96,
+                vx: (en.id % 2 === 0 ? 1 : -1) * 0.25,
               });
-              // Splitter skill: Slime Đỏ spawns 2 fast mini slimes on death
+              // Splitter skill: Slime Đỏ splits into 2 fast miniature slimes on death
               if (en.skillTrait === 'splitter' && !en.isMiniSplit && !en.isBoss) {
+                s.pops.push({
+                  id: s.nextId++,
+                  x: p.x,
+                  y: p.y - 44,
+                  text: 'TÁCH ×2!',
+                  color: '#ff9678',
+                  age: 0,
+                  duration: 0.72,
+                  scale: 0.92,
+                });
+                const miniHp = Math.max(12, Math.round(en.maxHp * 0.28));
                 for (let k = -1; k <= 1; k += 2) {
                   spawnedExtras.push({
                     id: s.nextId++,
-                    progress: Math.max(0.02, Math.min(0.92, en.progress + k * 0.018)),
-                    hp: Math.max(18, Math.round(en.maxHp * 0.4)),
-                    maxHp: Math.max(18, Math.round(en.maxHp * 0.4)),
+                    progress: Math.max(0.02, Math.min(0.92, en.progress + k * 0.026)),
+                    hp: miniHp,
+                    maxHp: miniHp,
                     speed: en.speed * 1.24,
                     hitFlash: 0.5,
                     slowFactor: 0,
@@ -858,9 +896,16 @@ export function StagePreviewScreen({
               let nearest: LiveEnemy | null = null;
               let nearestPos = { x: hero.x, y: hero.y };
               let bestDist = heroDef.attackRange;
+              let closestAny: { x: number; y: number } | null = null;
+              let closestAnyDist = Infinity;
               for (const en of s.enemies) {
+                if (en.hp <= 0) continue;
                 const ep = samplePolylineAt(metrics, en.progress);
                 const d = Math.hypot(ep.x - hero.x, ep.y - hero.y);
+                if (d < closestAnyDist) {
+                  closestAnyDist = d;
+                  closestAny = ep;
+                }
                 if (d <= bestDist) {
                   bestDist = d;
                   nearest = en;
@@ -870,6 +915,15 @@ export function StagePreviewScreen({
 
               if (nearest) {
                 hero.facing = nearestPos.x >= hero.x ? 1 : -1;
+              } else if (closestAny && !moving) {
+                hero.facing = closestAny.x >= hero.x ? 1 : -1;
+              } else if (moving && Math.abs(hero.targetX - hero.x) > 3) {
+                hero.facing = hero.targetX >= hero.x ? 1 : -1;
+              } else if (closestAny) {
+                hero.facing = closestAny.x >= hero.x ? 1 : -1;
+              }
+
+              if (nearest) {
                 if (hero.skillCooldown <= 0) {
                   hero.skillCooldown = heroDef.skillCooldown * perkMods.spellCooldownMult;
                   hero.attackAnimTimer = 0.56;
@@ -887,6 +941,7 @@ export function StagePreviewScreen({
                     color: heroDef.accentColor,
                   });
                   for (const en of s.enemies) {
+                    if (en.hp <= 0) continue;
                     const ep = samplePolylineAt(metrics, en.progress);
                     const cx = hero.heroId === 'knight' ? hero.x : nearestPos.x;
                     const cy = hero.heroId === 'knight' ? hero.y : nearestPos.y;
@@ -1151,6 +1206,7 @@ export function StagePreviewScreen({
 
             const inRange: Array<{ id: number; progress: number; hp: number; x: number; y: number }> = [];
             for (const en of s.enemies) {
+              if (en.hp <= 0) continue;
               const p = samplePolylineAt(metrics, en.progress);
               const nx = (p.x - slot.x) / stats.range;
               const ny = (p.y - slot.y) / (stats.range * 0.72);
@@ -1321,11 +1377,24 @@ export function StagePreviewScreen({
             p.progress += dt / p.duration;
             const isBomb = p.kind === 'cannon';
             if (p.targetId !== null) {
-              const liveEnemy = s.enemies.find((en) => en.id === p.targetId);
+              const liveEnemy = s.enemies.find((en) => en.id === p.targetId && en.hp > 0);
               if (liveEnemy) {
                 const ep = samplePolylineAt(metrics, liveEnemy.progress);
                 p.targetX = ep.x;
                 p.targetY = ep.y - (isBomb ? 6 : 10);
+              } else {
+                // Re-home gently if original target died mid-flight and a living neighbor is right nearby
+                const fallbackTarget = s.enemies.find((en) => {
+                  if (en.hp <= 0) return false;
+                  const ep = samplePolylineAt(metrics, en.progress);
+                  return Math.hypot(ep.x - p.targetX, ep.y - p.targetY) <= 52;
+                });
+                if (fallbackTarget) {
+                  p.targetId = fallbackTarget.id;
+                  const ep = samplePolylineAt(metrics, fallbackTarget.progress);
+                  p.targetX = ep.x;
+                  p.targetY = ep.y - (isBomb ? 6 : 10);
+                }
               }
             }
             const arc = isBomb ? -Math.sin(Math.min(1, p.progress) * Math.PI) * 62 : 0;
@@ -1339,6 +1408,7 @@ export function StagePreviewScreen({
             if (p.progress >= 1) {
               if (isBomb) {
                 playBattleSfx(metaRef.current.settings.soundEnabled, 'cannon_boom');
+                s.shakeTimer = Math.max(s.shakeTimer, 0.14);
                 s.blasts.push({
                   id: s.nextId++,
                   kind: 'explosion',
@@ -1346,10 +1416,11 @@ export function StagePreviewScreen({
                   y: p.targetY,
                   radius: p.splashRadius,
                   age: 0,
-                  duration: 0.38,
+                  duration: 0.42,
                 });
                 let splashCount = 0;
                 for (const en of s.enemies) {
+                  if (en.hp <= 0) continue;
                   const sp = samplePolylineAt(metrics, en.progress);
                   if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
                     const combo = resolveTowerCombo(
@@ -1394,7 +1465,10 @@ export function StagePreviewScreen({
                   text: splashCount > 1 ? `-${p.damage}×${splashCount}` : `-${p.damage}`,
                   color: '#ffdf6b',
                   age: 0,
-                  duration: 0.65,
+                  duration: 0.68,
+                  isCrit: splashCount >= 2,
+                  scale: splashCount >= 2 ? 1.18 : 1.02,
+                  vx: ((s.nextId % 3) - 1) * 0.38,
                 });
               } else {
                 s.blasts.push({
@@ -1406,16 +1480,19 @@ export function StagePreviewScreen({
                   age: 0,
                   duration: p.kind === 'mage' ? 0.28 : 0.18,
                 });
-                let hitEnemy: LiveEnemy | null = null;
-                let bestDist = 42;
-                for (const en of s.enemies) {
+                const hitCandidates = s.enemies.map((en) => {
                   const sp = samplePolylineAt(metrics, en.progress);
-                  const d = Math.hypot(sp.x - p.targetX, sp.y - p.targetY);
-                  if (d < bestDist) {
-                    bestDist = d;
-                    hitEnemy = en;
-                  }
-                }
+                  return { en, id: en.id, hp: en.hp, x: sp.x, y: sp.y };
+                });
+                const hitMatch = selectSingleProjectileHitTarget(
+                  hitCandidates,
+                  p.targetId,
+                  p.targetX,
+                  p.targetY,
+                  56,
+                  44,
+                );
+                const hitEnemy = hitMatch?.en ?? null;
                 if (hitEnemy) {
                   if (p.kind === 'archer') {
                     const combo = resolveTowerCombo(
@@ -1439,7 +1516,10 @@ export function StagePreviewScreen({
                           : `-${totalDmg}`,
                       color: combo ? combo.color : crit.isCrit ? '#ffdf6b' : '#fff9e8',
                       age: 0,
-                      duration: crit.isCrit || combo ? 0.72 : 0.54,
+                      duration: crit.isCrit || combo ? 0.78 : 0.56,
+                      isCrit: crit.isCrit || Boolean(combo),
+                      scale: combo ? 1.26 : crit.isCrit ? 1.32 : 0.98,
+                      vx: ((s.nextId % 5) - 2) * 0.22,
                     });
                   } else {
                     const combo = resolveTowerCombo(
@@ -1451,6 +1531,7 @@ export function StagePreviewScreen({
                     );
                     if (p.splashRadius > 0) {
                       for (const en of s.enemies) {
+                        if (en.hp <= 0) continue;
                         const sp = samplePolylineAt(metrics, en.progress);
                         if (Math.hypot(sp.x - p.targetX, sp.y - p.targetY) <= p.splashRadius + 16) {
                           applyDamage(en, en.id === hitEnemy.id ? p.damage : Math.round(p.damage * 0.65));
@@ -1468,7 +1549,7 @@ export function StagePreviewScreen({
                       let chains = 0;
                       if (!s.lightningArcs) s.lightningArcs = [];
                       for (const other of s.enemies) {
-                        if (other.id === hitEnemy.id || chains >= 2) continue;
+                        if (other.hp <= 0 || other.id === hitEnemy.id || chains >= 2) continue;
                         const op = samplePolylineAt(metrics, other.progress);
                         if (Math.hypot(op.x - origin.x, op.y - origin.y) <= 135) {
                           applyDamage(other, combo.bonusDamage);
@@ -1493,7 +1574,10 @@ export function StagePreviewScreen({
                       text: combo ? `${combo.label} -${p.damage}` : `-${p.damage}`,
                       color: combo ? combo.color : '#91ecff',
                       age: 0,
-                      duration: 0.54,
+                      duration: combo ? 0.74 : 0.56,
+                      isCrit: Boolean(combo),
+                      scale: combo ? 1.22 : 0.98,
+                      vx: ((s.nextId % 5) - 2) * 0.2,
                     });
                   }
                 }
@@ -1726,6 +1810,7 @@ export function StagePreviewScreen({
           duration: 0.75,
         });
         for (const en of s.enemies) {
+          if (en.hp <= 0) continue;
           en.hp -= dmg;
           en.hitFlash = 0.8;
           en.slowFactor = Math.max(en.slowFactor, def.slowFactor);
@@ -1755,6 +1840,7 @@ export function StagePreviewScreen({
         }
         let hitCount = 0;
         for (const en of s.enemies) {
+          if (en.hp <= 0) continue;
           const ep = samplePolylineAt(metrics, en.progress);
           if (Math.hypot(ep.x - x, ep.y - y) <= def.radius + 18) {
             en.hp -= dmg;
@@ -1839,7 +1925,7 @@ export function StagePreviewScreen({
       duration: 0.58,
       color: heroDef.accentColor,
     });
-    s.shakeTimer = Math.max(s.shakeTimer, 0.22);
+    s.shakeTimer = Math.max(s.shakeTimer, 0.28);
 
     for (const en of s.enemies) {
       if (en.hp <= 0) continue;
@@ -1868,7 +1954,9 @@ export function StagePreviewScreen({
       text: `${heroDef.skillName.toUpperCase()}!`,
       color: heroDef.accentColor,
       age: 0,
-      duration: 0.85,
+      duration: 0.92,
+      isCrit: true,
+      scale: 1.34,
     });
     playBattleSfx(metaRef.current.settings.soundEnabled, 'hero_skill');
     setHeroSkillCdDisplay(Math.ceil(hero.skillCooldown));
@@ -1903,6 +1991,31 @@ export function StagePreviewScreen({
     const res = buildTowerOnSlot(gold, towers, selectedSlotIdx, typeId, eqRarity);
     if (!res.ok) return;
     playBattleSfx(meta.settings.soundEnabled, 'build');
+    const slot = layout.towerSlots[selectedSlotIdx];
+    if (slot) {
+      const s = simRef.current;
+      s.blasts.push({
+        id: s.nextId++,
+        kind: 'upgradeBurst',
+        x: slot.x,
+        y: slot.y - 6,
+        radius: 56,
+        age: 0,
+        duration: 0.52,
+        color: '#ffe066',
+      });
+      s.pops.push({
+        id: s.nextId++,
+        x: slot.x,
+        y: slot.y - 54,
+        text: 'MỚI!',
+        color: '#fff2a0',
+        age: 0,
+        duration: 0.72,
+        isCrit: true,
+        scale: 1.12,
+      });
+    }
     setGold(res.gold);
     setTowers(res.towers);
     setPreviewTypeId(null);
@@ -1914,6 +2027,33 @@ export function StagePreviewScreen({
     const res = upgradeTowerOnSlot(gold, towers, selectedSlotIdx, branch);
     if (!res.ok) return;
     playBattleSfx(meta.settings.soundEnabled, 'upgrade');
+    const slot = layout.towerSlots[selectedSlotIdx];
+    if (slot) {
+      const isEvolve = Boolean(prev && prev.level === 2);
+      const s = simRef.current;
+      s.blasts.push({
+        id: s.nextId++,
+        kind: 'upgradeBurst',
+        x: slot.x,
+        y: slot.y - 8,
+        radius: isEvolve ? 74 : 62,
+        age: 0,
+        duration: isEvolve ? 0.65 : 0.54,
+        color: isEvolve ? '#ff9f43' : '#ffe066',
+      });
+      if (isEvolve) s.shakeTimer = Math.max(s.shakeTimer, 0.16);
+      s.pops.push({
+        id: s.nextId++,
+        x: slot.x,
+        y: slot.y - 58,
+        text: isEvolve ? 'TIẾN HÓA!' : `CẤP ${(prev?.level ?? 1) + 1}!`,
+        color: isEvolve ? '#ffd066' : '#fff5a6',
+        age: 0,
+        duration: 0.84,
+        isCrit: true,
+        scale: isEvolve ? 1.28 : 1.15,
+      });
+    }
     setGold(res.gold);
     setTowers(res.towers);
     if (prev && prev.level === 2) {
@@ -2163,45 +2303,48 @@ export function StagePreviewScreen({
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      {/* Non-overlapping dedicated slim top HUD bar (ZERO overlap with trees/pads/wave button!) */}
-      <header className="relative z-[1100] flex h-[38px] shrink-0 items-center justify-between gap-1.5 border-b-2 border-[#251b18] bg-[#2a201c] px-2 sm:h-[44px] sm:px-3.5">
-        <div className="flex items-center gap-1.5">
-          <div className="pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs text-[#ffdf6b] sm:h-[32px] sm:gap-1.5 sm:px-2.5 sm:text-sm">
-            <PixelCoin className="h-4 w-4 shrink-0" />
-            <span className="tabular-nums">{gold}</span>
+      {/* Flagship Studio Forged-Brass Top Battle HUD Bar */}
+      <header className="studio-battle-topbar relative z-[1100] flex h-[44px] shrink-0 items-center justify-between gap-1 px-1.5 sm:h-[50px] sm:gap-2 sm:px-4">
+        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+          <div className="studio-battle-chip studio-battle-chip-gold flex h-[28px] items-center gap-1 px-2 text-[11px] sm:h-[34px] sm:gap-1.5 sm:px-3 sm:text-sm">
+            <PixelCoin className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="font-extrabold tabular-nums">{gold}</span>
           </div>
 
           <div
-            className={`pixel-panel-dark flex h-[28px] items-center gap-1 px-2 text-xs sm:h-[32px] sm:gap-1.5 sm:px-2.5 sm:text-sm ${
-              hp <= 5 ? 'text-[#ff7878]' : 'text-[#fff3e6]'
+            className={`studio-battle-chip flex h-[28px] items-center gap-1 px-2 text-[11px] sm:h-[34px] sm:gap-1.5 sm:px-3 sm:text-sm ${
+              hp <= 5 ? 'studio-battle-chip-danger text-[#ff8787]' : 'text-[#fff5e8]'
             }`}
           >
-            <PixelHeart className="h-4 w-4 shrink-0" color={hp <= 5 ? '#ff5252' : '#d94545'} />
-            <span className="tabular-nums">
+            <PixelHeart className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" color={hp <= 5 ? '#ff5252' : '#ef4444'} />
+            <span className="font-extrabold tabular-nums">
               {hp}/{wavePlan.maxHp}
             </span>
           </div>
         </div>
 
-        <div className="pixel-panel flex h-[28px] items-center gap-1 px-2.5 sm:h-[32px] sm:px-3.5">
-          <span className="whitespace-nowrap text-xs text-[#251b18] sm:text-sm">
-            {isEndless ? `Vô tận · Đợt ${currentWave}` : `Màn ${wavePlan.stage} · Đợt ${currentWave}/${wavePlan.waves.length}`}
+        <div className="studio-battle-wave-plaque flex h-[28px] min-w-0 items-center gap-1 px-2 sm:h-[34px] sm:gap-1.5 sm:px-4">
+          <span className="whitespace-nowrap text-[11px] font-extrabold tracking-wide text-[#fff4d4] sm:hidden">
+            {isEndless ? `VT · Đ${currentWave}` : `M${wavePlan.stage} · Đ${currentWave}/${wavePlan.waves.length}`}
           </span>
-          <span className="hidden text-[#786157] md:inline">·</span>
-          <span className="hidden whitespace-nowrap text-xs text-[#59463f] md:inline sm:text-sm">
+          <span className="hidden whitespace-nowrap text-xs font-extrabold tracking-wide text-[#fff4d4] sm:inline sm:text-sm">
+            {isEndless ? `VÔ TẬN · ĐỢT ${currentWave}` : `MÀN ${wavePlan.stage} · ĐỢT ${currentWave}/${wavePlan.waves.length}`}
+          </span>
+          <span className="hidden text-[#c29754] md:inline">◆</span>
+          <span className="hidden whitespace-nowrap text-[11px] font-bold text-[#e6cf9c] md:inline sm:text-xs">
             {mutator.id !== 'none' ? mutator.name : `${getStageDifficulty(wavePlan.stage)} · ${layout.towerSlots.length} ô`}
           </span>
           {activePerks.length > 0 ? (
             <span
               data-perk-count={activePerks.length}
-              className="pixel-panel-dark ml-1 inline-flex items-center px-1.5 py-[1px] text-[10px] text-[#ffdf6b]"
+              className="ml-0.5 inline-flex shrink-0 items-center rounded-full border border-[#d49b35] bg-[#2a1d14] px-1.5 py-[1px] text-[9px] font-extrabold text-[#ffe066] sm:ml-1 sm:px-2 sm:text-[10px]"
             >
               +{activePerks.length} Bùa
             </span>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             data-speed-toggle
@@ -2216,8 +2359,8 @@ export function StagePreviewScreen({
                 ? 'pixel-btn-danger'
                 : speedMult === 2
                   ? 'pixel-btn-gold'
-                  : 'pixel-btn-dark'
-            } flex h-[28px] min-w-[34px] cursor-pointer items-center justify-center px-1.5 text-xs tabular-nums sm:h-[32px] sm:min-w-[38px] sm:text-sm`}
+                  : 'studio-battle-btn'
+            } flex h-[28px] min-w-[32px] cursor-pointer items-center justify-center rounded-full px-1.5 text-[11px] font-extrabold tabular-nums sm:h-[34px] sm:min-w-[44px] sm:px-2 sm:text-sm`}
           >
             x{speedMult}
           </button>
@@ -2231,13 +2374,13 @@ export function StagePreviewScreen({
             }}
             aria-label={isPaused ? 'Tiếp tục' : 'Menu tạm dừng'}
             className={`${
-              isPaused ? 'pixel-btn-gold' : 'pixel-btn-dark'
-            } flex h-[28px] w-[28px] cursor-pointer items-center justify-center sm:h-[32px] sm:w-[32px]`}
+              isPaused ? 'pixel-btn-gold' : 'studio-battle-btn'
+            } flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-full sm:h-[34px] sm:w-[34px]`}
           >
             {isPaused ? (
               <PixelPlay className="h-3.5 w-3.5" color="#251b18" />
             ) : (
-              <PixelPause className="h-3.5 w-3.5" color="#fff9e8" />
+              <PixelPause className="h-3.5 w-3.5" color="#ffe9b0" />
             )}
           </button>
         </div>
@@ -2394,7 +2537,7 @@ export function StagePreviewScreen({
                   data-build-popover
                   onClick={(e) => e.stopPropagation()}
                   style={stylePos}
-                  className="pixel-panel pointer-events-auto absolute z-[1200] flex max-w-[92%] items-center gap-1 p-1 shadow-[0_6px_0_rgba(24,18,14,0.45)] sm:gap-1.5 sm:p-1.5 [@media(max-height:480px)]:gap-0.5 [@media(max-height:480px)]:p-1"
+                  className="pixel-panel pointer-events-auto absolute z-[1200] flex max-w-[94%] flex-wrap justify-center items-center gap-1 p-1 shadow-[0_6px_0_rgba(24,18,14,0.45)] sm:gap-1.5 sm:p-1.5 [@media(max-height:480px)]:gap-0.5 [@media(max-height:480px)]:p-1"
                 >
                   {squadIds.map((tid, bIdx) => {
                     const def = TOWER_DEFS[tid];
@@ -2457,14 +2600,14 @@ export function StagePreviewScreen({
         }
       />
 
-      {/* Compact Bottom Active Commander Spell Bar (hidden when a tower is selected so footers never overlap!) */}
+      {/* Flagship Studio Active Commander Spell & Hero Dock */}
       {outcome === 'playing' && !(selectedSlotIdx !== null && selectedTower) ? (
         <footer
           data-spell-bar="true"
-          className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center gap-2 px-2 sm:bottom-2"
-          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex flex-col-reverse items-center justify-center gap-1 px-2 pt-1"
+          style={{ paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }}
         >
-          <div className="pixel-panel-dark pointer-events-auto flex items-center gap-1.5 px-2 py-1">
+          <div className="studio-spell-dock pointer-events-auto flex max-w-full items-center gap-1 px-2 py-1.5 sm:gap-2 sm:px-3">
             {SPELL_ORDER.map((spellId) => {
               const def = SPELL_DEFS[spellId];
               const cd = Math.ceil(spellCooldowns[spellId] ?? 0);
@@ -2480,12 +2623,19 @@ export function StagePreviewScreen({
                   aria-pressed={isAiming}
                   onClick={() => handleSpellButton(spellId)}
                   style={{
-                    backgroundColor: isAiming ? '#eab242' : def.bgColor,
-                    borderColor: isAiming ? '#fff4bd' : ready ? def.accentColor : '#5e524d',
+                    background: isAiming
+                      ? 'linear-gradient(180deg, #ffe878 0%, #e0981c 100%)'
+                      : `linear-gradient(180deg, ${def.bgColor} 0%, #17110f 100%)`,
+                    borderColor: isAiming ? '#fff6c4' : ready ? def.accentColor : '#54463d',
+                    boxShadow: isAiming
+                      ? '0 0 12px rgba(255,214,78,0.65), inset 0 2px 0 rgba(255,255,255,0.5)'
+                      : ready
+                        ? 'inset 0 1.5px 0 rgba(255,244,218,0.22), 0 3px 0 #120b08'
+                        : '0 2px 0 #120b08',
                   }}
-                  className="relative flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-11 sm:w-14"
+                  className="relative flex h-11 w-[52px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 transition-transform hover:-translate-y-0.5 active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-12 sm:w-16"
                 >
-                  <span className="h-4 w-4 sm:h-5 sm:w-5">
+                  <span className="h-4.5 w-4.5 sm:h-5 sm:w-5">
                     {spellId === 'arrowRain' ? (
                       <PixelArrowRain className="h-full w-full" color={isAiming ? '#251b18' : def.accentColor} />
                     ) : spellId === 'meteor' ? (
@@ -2495,17 +2645,20 @@ export function StagePreviewScreen({
                     )}
                   </span>
                   <span
-                    className="text-[9px] leading-none sm:text-[9.5px]"
-                    style={{ color: isAiming ? '#251b18' : '#fff9e8' }}
+                    className="text-[9.5px] font-extrabold leading-none sm:text-[10px]"
+                    style={{ color: isAiming ? '#251b18' : '#fff7e6' }}
                   >
                     {ready ? def.shortName : `${cd}s`}
                   </span>
-                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+                  <span className="absolute -top-1.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded bg-[#18100c] px-1 text-[8px] font-extrabold leading-none text-[#ffe066] ring-1 ring-[#d4a03a]">
                     {showTvKeys ? (spellId === 'arrowRain' ? '7' : spellId === 'meteor' ? '8' : '9') : def.hotkey}
                   </span>
                 </button>
               );
             })}
+
+            <span className="mx-0.5 h-8 w-[1.5px] bg-gradient-to-b from-transparent via-[#c79948]/70 to-transparent" aria-hidden="true" />
+
             {/* Explicit Hero Move Command Toggle Button (F hotkey) */}
             <button
               type="button"
@@ -2519,19 +2672,24 @@ export function StagePreviewScreen({
                 setHeroMoveMode((v) => !v);
               }}
               style={{
-                backgroundColor: heroMoveMode ? '#eab242' : '#2f3d4d',
-                borderColor: heroMoveMode ? '#fff4bd' : '#7ce8ff',
+                background: heroMoveMode
+                  ? 'linear-gradient(180deg, #ffe878 0%, #e0981c 100%)'
+                  : 'linear-gradient(180deg, #2d445c 0%, #192636 100%)',
+                borderColor: heroMoveMode ? '#fff6c4' : '#74e4ff',
+                boxShadow: heroMoveMode
+                  ? '0 0 12px rgba(255,214,78,0.65), inset 0 2px 0 rgba(255,255,255,0.5)'
+                  : 'inset 0 1.5px 0 rgba(190,242,255,0.28), 0 3px 0 #120b08',
               }}
-              className="relative ml-0.5 flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 sm:h-11 sm:w-14"
+              className="relative flex h-11 w-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 transition-transform hover:-translate-y-0.5 active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 sm:h-12 sm:w-16"
             >
-              <PixelTarget className="h-4 w-4 sm:h-5 sm:w-5" color={heroMoveMode ? '#251b18' : '#7ce8ff'} />
+              <PixelTarget className="h-4.5 w-4.5 sm:h-5 sm:w-5" color={heroMoveMode ? '#251b18' : '#74e4ff'} />
               <span
-                className="truncate text-[8.5px] leading-none sm:text-[9px]"
-                style={{ color: heroMoveMode ? '#251b18' : '#fff9e8' }}
+                className="truncate text-[8.5px] font-extrabold leading-none sm:text-[9.5px]"
+                style={{ color: heroMoveMode ? '#251b18' : '#fff7e6' }}
               >
                 {heroMoveMode ? 'Hủy đi' : 'Di chuyển'}
               </span>
-              <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+              <span className="absolute -top-1.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded bg-[#18100c] px-1 text-[8px] font-extrabold leading-none text-[#ffe066] ring-1 ring-[#d4a03a]">
                 F
               </span>
             </button>
@@ -2548,21 +2706,25 @@ export function StagePreviewScreen({
                   aria-label={`Kỹ năng tướng ${hDef.skillName} (R)${ready ? '' : ` hồi ${heroSkillCdDisplay} giây`}`}
                   onClick={handleTriggerHeroSkill}
                   style={{
-                    backgroundColor: ready ? '#3a2b1d' : '#2a221f',
-                    borderColor: ready ? hDef.accentColor : '#5e524d',
+                    background: ready
+                      ? 'linear-gradient(180deg, #6e451e 0%, #331e0d 100%)'
+                      : 'linear-gradient(180deg, #332924 0%, #1d1613 100%)',
+                    borderColor: ready ? '#ffd95e' : '#5e524d',
+                    boxShadow: ready
+                      ? '0 0 12px rgba(255,204,70,0.42), inset 0 1.5px 0 rgba(255,244,196,0.42), 0 3px 0 #120b08'
+                      : '0 2px 0 #120b08',
                   }}
-                  className="relative ml-0.5 flex h-10 w-12 cursor-pointer flex-col items-center justify-center border-2 px-1 transition-transform active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-11 sm:w-14"
+                  className="relative flex h-11 w-14 cursor-pointer flex-col items-center justify-center rounded-xl border-2 px-1 transition-transform hover:-translate-y-0.5 active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-55 sm:h-12 sm:w-16"
                 >
                   <img
                     src={getHeroThumb128(meta.equippedHeroId, 0)}
                     alt={hDef.name}
-                    className="pixelated h-5 w-5 object-contain sm:h-6 sm:w-6"
-                    style={{ imageRendering: 'pixelated' }}
+                    className="h-6 w-6 object-contain sm:h-7 sm:w-7"
                   />
-                  <span className="truncate text-[8.5px] leading-none text-[#fff9e8] sm:text-[9px]">
+                  <span className="truncate text-[8.5px] font-extrabold leading-none text-[#ffe899] sm:text-[9.5px]">
                     {heroIsDeadDisplay ? 'Hồi...' : ready ? `Lv.${heroLevelDisplay}` : `${heroSkillCdDisplay}s`}
                   </span>
-                  <span className="absolute top-[1px] right-[2px] text-[8px] leading-none text-[#ffdf6b] opacity-90">
+                  <span className="absolute -top-1.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded bg-[#18100c] px-1 text-[8px] font-extrabold leading-none text-[#ffe066] ring-1 ring-[#d4a03a]">
                     {showTvKeys ? '0' : 'R'}
                   </span>
                 </button>
@@ -2603,8 +2765,8 @@ export function StagePreviewScreen({
       {/* Sleek Single-Row Upgrade / Branch Evolution / Target Mode / Sell Bar */}
       {selectedSlotIdx !== null && selectedTower ? (
         <footer
-          className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[1100] flex items-center justify-center px-2 sm:bottom-2"
-          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex items-center justify-center px-2 pt-1"
+          style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom))' }}
         >
           {
             (() => {

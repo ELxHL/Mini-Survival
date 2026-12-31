@@ -13,6 +13,7 @@ import {
   isStageUnlocked,
   selectTowerTargets,
 } from './campaignWaves.ts';
+import { selectSingleProjectileHitTarget } from './combatTargeting.ts';
 
 test('selectTowerTargets strictly caps at maxTargets and never duplicates or pads when fewer enemies exist', () => {
   const enemies = [
@@ -229,3 +230,28 @@ test('sequential stage unlock strictly gates stage N+1 on clearing stage N', () 
   assert.equal(getHighestUnlockedStage(allCleared), 50);
   assert.equal(getNextPlayableStage(allCleared), 50);
 });
+
+test('selectSingleProjectileHitTarget skips dead corpses and prioritizes intended living target', () => {
+  const deadCorpse = { id: 10, hp: 0, x: 200, y: 200 };
+  const nearbyLiving = { id: 11, hp: 24, x: 214, y: 202 };
+
+  // When target #10 died earlier in the same frame, arrow must NOT soak into dead #10 — must strike living #11
+  const resolved = selectSingleProjectileHitTarget([deadCorpse, nearbyLiving], 10, 200, 200);
+  assert.equal(resolved?.id, 11);
+
+  // When intended living target #11 is within directMatchRadius even if #12 is slightly closer, #11 wins
+  const closerLiving = { id: 12, hp: 30, x: 203, y: 201 };
+  const direct = selectSingleProjectileHitTarget([closerLiving, nearbyLiving], 11, 200, 200);
+  assert.equal(direct?.id, 11);
+
+  // When only dead enemies are near impact, returns null cleanly
+  assert.equal(selectSingleProjectileHitTarget([deadCorpse], 10, 200, 200), null);
+});
+
+test('Stage 1 Wave 1 opens with clean non-splitting Goblin scouts before Slime splitter waves', () => {
+  const s1 = getStageWavePlan(1);
+  assert.equal(s1.waves[0].groups[0].enemyKey, 'amber');
+  const laterEnemies = s1.waves.slice(1).flatMap((w) => flattenWaveSpawns(w).map((e) => e.enemyKey));
+  assert.ok(laterEnemies.includes('coral'));
+});
+

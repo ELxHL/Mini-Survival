@@ -70,34 +70,49 @@ function drawSlime(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: num
   fillStrokeEllipse(ctx, -56, -12, 16, 12, '#d93832', INK, 4.2, -0.3);
   fillStrokeEllipse(ctx, 56, -10, 14, 11, '#d93832', INK, 4.2, 0.3);
 
-  // Main glossy coral jelly dome
-  ctx.beginPath();
-  ctx.moveTo(-64, 0);
-  ctx.bezierCurveTo(-72, -62, -46, -112, 0, -114);
-  ctx.bezierCurveTo(46, -112, 72, -62, 64, 0);
-  ctx.quadraticCurveTo(0, 14, -64, 0);
-  ctx.closePath();
+  // Main glossy coral jelly dome with crisp 3-band cel shading
+  const traceDome = () => {
+    ctx.beginPath();
+    ctx.moveTo(-64, 0);
+    ctx.bezierCurveTo(-72, -62, -46, -112, 0, -114);
+    ctx.bezierCurveTo(46, -112, 72, -62, 64, 0);
+    ctx.quadraticCurveTo(0, 14, -64, 0);
+    ctx.closePath();
+  };
+  traceDome();
   ctx.fillStyle = radGrad(ctx, -20, -78, 8, 102, [
-    [0, '#ffd4c7'],
-    [0.36, '#ff6e5e'],
-    [0.78, '#d42c2c'],
-    [1, '#751212'],
+    [0, '#ffc7b8'],
+    [0.4, '#ff5e4d'],
+    [0.82, '#cc272c'],
+    [1, '#6e101c'],
   ]);
   ctx.fill();
-  ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke();
-
+  ctx.save();
+  traceDome();
+  ctx.clip();
+  // Hard cool plum-crimson lower belly cel shade
+  ctx.fillStyle = 'rgba(110, 14, 34, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(12, 10, 74, 38, -0.1, 0, Math.PI * 2);
+  ctx.fill();
   // Inner suspended floating bubbles + heart core
   fillStrokeCircle(ctx, -30, -28, 8.5, 'rgba(255,228,220,0.52)', undefined, 0);
   fillStrokeCircle(ctx, 26, -18, 6, 'rgba(255,228,220,0.48)', undefined, 0);
   fillStrokeCircle(ctx, 16, -68, 5, 'rgba(255,240,235,0.45)', undefined, 0);
-  // Subtle lower rim bounce light
-  ctx.strokeStyle = 'rgba(255, 196, 168, 0.45)';
+  // Warm sunlit top-left rim arc + cool lower bounce light
+  ctx.strokeStyle = 'rgba(255, 240, 214, 0.65)';
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(-4, -56, 48, Math.PI * 1.08, Math.PI * 1.56); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 196, 168, 0.42)';
   ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(0, -16, 52, 0.35, Math.PI - 0.35); ctx.stroke();
+  ctx.restore();
+  traceDome();
+  ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke();
 
   // Bold wet specular pill highlights
-  fillStrokeEllipse(ctx, -24, -78, 22, 9.5, 'rgba(255,255,255,0.74)', undefined, 0, -0.46);
-  fillStrokeCircle(ctx, -2, -94, 5, 'rgba(255,255,255,0.82)', undefined, 0);
+  fillStrokeEllipse(ctx, -24, -78, 22, 9.5, 'rgba(255,255,255,0.82)', undefined, 0, -0.46);
+  fillStrokeCircle(ctx, -2, -94, 5.2, 'rgba(255,255,255,0.88)', undefined, 0);
 
   // Expressive angry-cute slime face
   drawCartoonEye(ctx, -18, -44, 11, 12.5, '#2b0d14');
@@ -138,14 +153,14 @@ function drawGoblin(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: nu
   fillStrokeRRect(ctx, 28, -18, 16, 9, 4, '#7a4921', INK, 3);
 
   // Big pointy goblin ears with pink inner lobe
-  fillStrokePoly(ctx, [[-30, -80], [-76, -96], [-36, -54]], '#72cf4a', INK, 4.4);
-  fillStrokePoly(ctx, [[-36, -74], [-62, -84], [-38, -62]], '#f29e8f', undefined, 0);
-  fillStrokePoly(ctx, [[30, -80], [76, -96], [36, -54]], '#72cf4a', INK, 4.4);
-  fillStrokePoly(ctx, [[36, -74], [62, -84], [38, -62]], '#f29e8f', undefined, 0);
+  fillStrokePoly(ctx, [[-30, -80], [-76, -96], [-36, -54]], '#60A842', INK, 4.4);
+  fillStrokePoly(ctx, [[-36, -74], [-62, -84], [-38, -62]], '#EDA092', undefined, 0);
+  fillStrokePoly(ctx, [[30, -80], [76, -96], [36, -54]], '#60A842', INK, 4.4);
+  fillStrokePoly(ctx, [[36, -74], [62, -84], [38, -62]], '#EDA092', undefined, 0);
 
   // Expressive head + pointed nose + toothy grin
   fillStrokeEllipse(ctx, 0, -72, 40, 34, radGrad(ctx, -12, -86, 5, 42, [
-    [0, '#baff87'], [0.55, '#5cc242'], [1, '#29661c'],
+    [0, '#9AD164'], [0.55, '#549E3B'], [1, '#265E1E'],
   ]), INK, 4.8);
   // Crimson bandit bandana
   fillStrokeRRect(ctx, -39, -98, 78, 20, 10, linGrad(ctx, -38, -98, 38, -78, [
@@ -242,8 +257,8 @@ function drawShaman(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: nu
     [-40, -96, '#ff4d4d', -0.78],
     [-22, -108, '#ff9c33', -0.36],
     [0, -112, '#ffe852', 0],
-    [22, -108, '#4be89c', 0.36],
-    [40, -96, '#42b8ff', 0.78],
+    [22, -108, '#4BB87E', 0.36],
+    [40, -96, '#48A6DF', 0.78],
   ];
   for (const [fx, fy, col, tilt] of feathers) {
     ctx.save(); ctx.translate(fx, fy); ctx.rotate(tilt);
@@ -270,8 +285,8 @@ function drawShaman(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: nu
   // Totem staff with floating emerald spirit orb
   fillStrokeRRect(ctx, 48, -98, 12, 114, 6, linGrad(ctx, 48, -98, 60, -98, [[0, '#a66b3c'], [1, '#522f14']]), INK, 4);
   fillStrokeRRect(ctx, 42, -92, 24, 10, 4, '#ffd859', INK, 2.8);
-  drawGlow(ctx, 54, -112, 34, 'rgba(75, 245, 168, 0.78)');
-  drawSmoothCrystal(ctx, 54, -112, 15, 20, '#4be89c', '#e6fff2', '#177549', 3.5);
+  drawGlow(ctx, 54, -112, 34, 'rgba(72, 198, 134, 0.72)');
+  drawSmoothCrystal(ctx, 54, -112, 15, 20, '#46B87E', '#E3FAEE', '#186640', 3.5);
   ctx.restore();
 }
 
@@ -301,13 +316,13 @@ function drawLizard(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: nu
 
   // Agile scaly torso + cream belly plate
   fillStrokeEllipse(ctx, 0, -24, 38, 38, radGrad(ctx, -10, -40, 4, 42, [
-    [0, '#8cf7be'], [0.5, '#26a874'], [1, '#115239'],
+    [0, '#6BC498'], [0.5, '#258760'], [1, '#134A35'],
   ]), INK, 4.8);
   fillStrokeEllipse(ctx, 12, -18, 20, 26, linGrad(ctx, 12, -44, 12, 8, [[0, '#fff2ad'], [1, '#cfa451']]), INK, 3.2);
 
   // Fierce snouted reptilian head + fangs
   fillStrokeEllipse(ctx, 20, -70, 40, 26, radGrad(ctx, 10, -82, 4, 40, [
-    [0, '#9cffcc'], [0.5, '#24a673'], [1, '#104d37'],
+    [0, '#78CFA3'], [0.5, '#24855E'], [1, '#124733'],
   ]), INK, 4.8);
   // Jawline & sharp tooth
   fillStrokePoly(ctx, [[16, -54], [54, -58], [46, -46], [16, -46]], '#fff6d6', INK, 2.8);
@@ -389,7 +404,7 @@ function drawTroll(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: num
 
   // Lush moss & tiny sprout tufts on giant shoulders
   for (const [mx, my, rx, ry] of [[-42, -74, 26, 15], [40, -72, 26, 15], [0, -90, 44, 18]] as const) {
-    fillStrokeEllipse(ctx, mx, my, rx, ry, linGrad(ctx, mx, my - ry, mx, my + ry, [[0, '#9cf070'], [1, '#337828']]), INK, 4.2);
+    fillStrokeEllipse(ctx, mx, my, rx, ry, linGrad(ctx, mx, my - ry, mx, my + ry, [[0, '#7EC258'], [1, '#2D662A']]), INK, 4.2);
   }
   // Furrowed stone head + lower tusk
   fillStrokeEllipse(ctx, 0, -78, 30, 26, '#8f9c86', INK, 4.8);
@@ -408,162 +423,335 @@ function drawTroll(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: num
 }
 
 function drawDarkKnight(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: number) {
-  const step = state === 'walk' ? Math.sin((f / 15) * Math.PI * 2) * 11 : 0;
-  const bob = state === 'walk' ? Math.abs(Math.sin((f / 15) * Math.PI * 2)) * -7 : 0;
-  drawSoftShadow(ctx, 128, 224, 66, 17, 0.42);
+  const step = state === 'walk' ? Math.sin((f / 15) * Math.PI * 2) * 12 : 0;
+  const bob = state === 'walk' ? Math.abs(Math.sin((f / 15) * Math.PI * 2)) * -7 : Math.sin((f / 15) * Math.PI * 2) * 2.5;
+  const capeSway = Math.sin((f / 15) * Math.PI * 2) * 8;
+
+  // Sinister crimson ground aura ring
+  drawGlow(ctx, 128, 224, 72, 'rgba(255, 58, 58, 0.24)', 'rgba(255, 58, 58, 0)');
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 86, 86, 0.44)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(128, 224, 58, 14, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  drawSoftShadow(ctx, 128, 224, 66, 17, 0.44);
+
   ctx.save();
   ctx.translate(128, 192 + bob);
 
-  // Flowing tattered crimson-obsidian cape
-  fillStrokePoly(ctx, [[-26, -66], [-64, 18], [-22, 8], [0, 22], [22, 8], [64, 18], [26, -66]],
-    linGrad(ctx, 0, -66, 0, 22, [[0, '#9e2636'], [0.6, '#4f1526'], [1, '#1f0810']]), INK, 4.5);
+  // Flowing tattered crimson-obsidian cape with curved folds & shadow band
+  const traceCape = () => {
+    ctx.beginPath();
+    ctx.moveTo(-26, -68);
+    ctx.bezierCurveTo(-54, -38, -70 - capeSway * 0.4, -4, -74 - capeSway * 0.5, 22);
+    ctx.quadraticCurveTo(-50, 12, -32, 22);
+    ctx.quadraticCurveTo(-12, 8, 0, 24);
+    ctx.quadraticCurveTo(16, 10, 32, 20);
+    ctx.quadraticCurveTo(54 + capeSway * 0.3, 10, 68 + capeSway * 0.4, 18);
+    ctx.bezierCurveTo(56, -20, 42, -52, 26, -68);
+    ctx.closePath();
+  };
+  traceCape();
+  ctx.fillStyle = '#8F1E2E';
+  ctx.fill();
+  ctx.save();
+  traceCape();
+  ctx.clip();
+  ctx.fillStyle = '#2B0812';
+  ctx.fillRect(-84, -8, 168, 42);
+  ctx.fillStyle = '#D93B48';
+  ctx.beginPath();
+  ctx.moveTo(-26, -68);
+  ctx.bezierCurveTo(-48, -36, -60, -2, -64, 16);
+  ctx.lineTo(-42, 12);
+  ctx.quadraticCurveTo(-30, -30, -10, -64);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  traceCape();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
 
-  // Armored greaves
-  fillStrokeRRect(ctx, -32 - step, 0, 24, 34, 8, linGrad(ctx, -32, 0, -8, 34, [[0, '#7c859e'], [1, '#2a2e3d']]), INK, 4.2, true);
-  fillStrokeRRect(ctx, 8 + step, 0, 24, 34, 8, linGrad(ctx, 8, 0, 32, 34, [[0, '#7c859e'], [1, '#2a2e3d']]), INK, 4.2, true);
+  // Armored greaves & crimson knee gems
+  for (const [lx, off, front] of [[-32, -step, false], [8, step, true]] as const) {
+    fillStrokeRRect(
+      ctx,
+      lx + off,
+      0,
+      24,
+      34,
+      8,
+      linGrad(ctx, lx, 0, lx + 24, 34, [[0, front ? '#96A4C2' : '#6A758F'], [1, '#1E2230']]),
+      INK,
+      4.2,
+      true,
+    );
+    fillStrokePoly(
+      ctx,
+      [[lx + off + 4, 2], [lx + off + 12, -5], [lx + off + 20, 2], [lx + off + 12, 9]],
+      '#FFD147',
+      INK,
+      2.2,
+    );
+  }
 
-  // Obsidian plate breastplate + crimson rune core
-  fillStrokeRRect(ctx, -40, -70, 80, 72, 20, linGrad(ctx, -40, -70, 40, 2, [
-    [0, '#98a3bf'], [0.45, '#464d63'], [1, '#1a1d26'],
-  ]), INK, 4.8, true);
-  fillStrokePoly(ctx, [[-22, -62], [22, -62], [14, -22], [0, -10], [-14, -22]], '#ff4747', INK, 3.2);
-  drawSparkleStar(ctx, 0, -38, 11, '#ffd6d6');
+  // Obsidian plate breastplate with 3-stop bevel shading & crimson rune core
+  const traceCuirass = () => {
+    ctx.beginPath();
+    ctx.moveTo(-40, -68);
+    ctx.quadraticCurveTo(0, -82, 40, -68);
+    ctx.lineTo(34, -4);
+    ctx.quadraticCurveTo(0, 6, -34, -4);
+    ctx.closePath();
+  };
+  traceCuirass();
+  ctx.fillStyle = '#4B5570';
+  ctx.fill();
+  ctx.save();
+  traceCuirass();
+  ctx.clip();
+  ctx.fillStyle = '#9BA8C7';
+  ctx.fillRect(-42, -82, 26, 92);
+  ctx.fillStyle = '#1B1F2E';
+  ctx.fillRect(14, -82, 30, 92);
+  ctx.restore();
+  traceCuirass();
+  ctx.lineWidth = 4.8;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+
+  fillStrokePoly(ctx, [[-22, -60], [22, -60], [14, -22], [0, -10], [-14, -22]], '#E62E35', INK, 3.2);
+  drawGlow(ctx, 0, -36, 18, 'rgba(255, 72, 72, 0.55)', 'rgba(255, 72, 72, 0)');
+  drawSparkleStar(ctx, 0, -38, 12, '#FFE0DC');
+
+  // Heavy belt & spiked iron waist plate
+  fillStrokeRRect(ctx, -36, -12, 72, 12, 4, '#292229', INK, 3.6);
+  fillStrokeRRect(ctx, -11, -15, 22, 18, 4, '#F0B126', INK, 3);
+  fillStrokeCircle(ctx, 0, -6, 3.5, '#FF3D3D', INK, 1.5);
 
   // Curved spiked pauldrons
   for (const s of [-1, 1] as const) {
-    fillStrokeEllipse(ctx, s * 44, -58, 22, 18, linGrad(ctx, s * 44, -76, s * 44, -40, [[0, '#b5c2db'], [1, '#2d3345']]), INK, 4.2);
+    fillStrokeEllipse(ctx, s * 44, -58, 22, 18, linGrad(ctx, s * 44, -76, s * 44, -40, [[0, '#BFCDE6'], [0.5, '#555E78'], [1, '#202433']]), INK, 4.2);
+    fillStrokePoly(ctx, [[s * 46, -70], [s * 66, -88], [s * 58, -60]], '#FFF2D6', INK, 3);
   }
 
   // Crested Greathelm + curved bull horns + glowing crimson visor
   fillStrokeEllipse(ctx, 0, -100, 35, 34, radGrad(ctx, -10, -114, 4, 38, [
-    [0, '#a8b4cf'], [0.5, '#4b536b'], [1, '#1a1d29'],
+    [0, '#B5C2DE'], [0.48, '#4A536D'], [1, '#181B26'],
   ]), INK, 4.8);
-  fillStrokePoly(ctx, [[-24, -112], [-60, -150], [-42, -118], [-12, -124]], '#f2ead6', INK, 4.2);
-  fillStrokePoly(ctx, [[24, -112], [60, -150], [42, -118], [12, -124]], '#f2ead6', INK, 4.2);
-  fillStrokeRRect(ctx, -22, -106, 44, 15, 6, '#120a0e', INK, 3.2);
-  drawGlow(ctx, -10, -98, 14, 'rgba(255, 64, 64, 0.92)');
-  drawGlow(ctx, 10, -98, 14, 'rgba(255, 64, 64, 0.92)');
-  fillStrokeEllipse(ctx, -10, -98, 6.5, 4, '#ff5959', undefined, 0, 0.2);
-  fillStrokeEllipse(ctx, 10, -98, 6.5, 4, '#ff5959', undefined, 0, -0.2);
+  fillStrokePoly(ctx, [[-24, -112], [-64, -154], [-42, -116], [-12, -124]], linGrad(ctx, -64, -154, -12, -112, [[0, '#FFFFFF'], [1, '#C4B395']]), INK, 4.2);
+  fillStrokePoly(ctx, [[24, -112], [64, -154], [42, -116], [12, -124]], linGrad(ctx, 64, -154, 12, -112, [[0, '#FFFFFF'], [1, '#C4B395']]), INK, 4.2);
+  fillStrokeRRect(ctx, -23, -106, 46, 15, 6, '#12090E', INK, 3.2);
+  drawGlow(ctx, -10, -98, 15, 'rgba(255, 64, 64, 0.94)', 'rgba(255, 64, 64, 0)');
+  drawGlow(ctx, 10, -98, 15, 'rgba(255, 64, 64, 0.94)', 'rgba(255, 64, 64, 0)');
+  fillStrokeEllipse(ctx, -10, -98, 6.5, 4, '#FF5959', undefined, 0, 0.2);
+  fillStrokeEllipse(ctx, 10, -98, 6.5, 4, '#FF5959', undefined, 0, -0.2);
 
-  // Dark Tower Shield & Crimson Greatsword
-  fillStrokePoly(ctx, [[-76, -54], [-34, -54], [-34, -4], [-55, 18], [-76, -4]],
-    linGrad(ctx, -76, -54, -34, 18, [[0, '#7884a3'], [0.5, '#3b4257'], [1, '#1c1f29']]), INK, 4.5);
-  fillStrokeRRect(ctx, -58, -42, 6, 44, 3, '#ff4d4d', undefined, 0);
-  fillStrokePoly(ctx, [[52, -108], [66, -128], [72, -108], [72, -26], [52, -26]],
-    linGrad(ctx, 52, -120, 72, -26, [[0, '#ff8080'], [0.5, '#b82832'], [1, '#47101c']]), INK, 4);
-  fillStrokeRRect(ctx, 42, -30, 40, 10, 4, '#ffd147', INK, 3);
+  // Dark Tower Shield with brass rivets & glowing crimson cross
+  fillStrokePoly(ctx, [[-76, -54], [-34, -54], [-34, -4], [-55, 20], [-76, -4]],
+    linGrad(ctx, -76, -54, -34, 18, [[0, '#8A96B5'], [0.48, '#3B4257'], [1, '#191C26']]), INK, 4.6);
+  fillStrokeRRect(ctx, -58, -44, 6, 48, 3, '#FF4D4D', INK, 1.4);
+  fillStrokeRRect(ctx, -69, -28, 28, 6, 3, '#FF4D4D', INK, 1.4);
+
+  // Beveled Jagged Crimson Greatsword with gold wing guard
+  const traceBlade = () => {
+    ctx.beginPath();
+    ctx.moveTo(52, -26);
+    ctx.lineTo(48, -106);
+    ctx.lineTo(62, -134);
+    ctx.lineTo(76, -106);
+    ctx.lineTo(72, -26);
+    ctx.closePath();
+  };
+  traceBlade();
+  ctx.fillStyle = '#B82832';
+  ctx.fill();
+  ctx.save();
+  traceBlade();
+  ctx.clip();
+  ctx.fillStyle = '#FF9C96';
+  ctx.fillRect(46, -136, 16, 114);
+  ctx.fillStyle = '#470E1A';
+  ctx.fillRect(62, -136, 18, 114);
+  ctx.restore();
+  traceBlade();
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  fillStrokeRRect(ctx, 42, -30, 40, 10, 4, '#FFD147', INK, 3);
   ctx.restore();
 }
 
 function drawGolem(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: number) {
   const float = Math.sin((f / 15) * Math.PI * 2) * 6;
+  const orbitT = (f / 15) * Math.PI * 2;
+  drawGlow(ctx, 128, 224, 78, 'rgba(186, 89, 255, 0.25)', 'rgba(186, 89, 255, 0)');
   drawSoftShadow(ctx, 128, 224, 76, 17, 0.38);
-  drawGlow(ctx, 128, 124 + float, 90, 'rgba(186, 89, 255, 0.38)');
+  drawGlow(ctx, 128, 124 + float, 96, 'rgba(186, 89, 255, 0.44)', 'rgba(186, 89, 255, 0)');
   ctx.save();
   ctx.translate(128, 184 + float);
 
-  // Orbiting rune shard ring
+  // Dual orbiting rune shard ring
   ctx.save();
-  ctx.strokeStyle = 'rgba(232, 140, 255, 0.65)';
+  ctx.strokeStyle = 'rgba(232, 140, 255, 0.72)';
   ctx.lineWidth = 4.5;
   ctx.setLineDash([14, 10]);
-  ctx.beginPath(); ctx.ellipse(0, -14, 76, 20, -0.1, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, -14, 78, 21, -0.1, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
+  const ox = Math.cos(orbitT) * 76;
+  const oy = -14 + Math.sin(orbitT) * 20;
+  drawSmoothCrystal(ctx, ox, oy, 7, 11, '#FF8BFF', '#FFFFFF', '#7D17A8', 2.4);
 
   // Chunky floating crystal-faceted gauntlets
   for (const s of [-1, 1] as const) {
-    const gy = -24 + s * float * 0.7;
-    fillStrokePoly(ctx, [[s * 54, gy - 22], [s * 84, gy - 14], [s * 88, gy + 16], [s * 60, gy + 26], [s * 48, gy + 4]],
-      linGrad(ctx, s * 48, gy - 22, s * 88, gy + 26, [[0, '#b587e0'], [0.5, '#59337d'], [1, '#26123b']]), INK, 4.6);
-    drawSmoothCrystal(ctx, s * 68, gy - 2, 7, 11, '#f078ff', '#ffffff', '#6d129e', 2.4);
+    const gy = -24 + s * float * 0.75;
+    fillStrokePoly(ctx, [[s * 54, gy - 22], [s * 86, gy - 14], [s * 90, gy + 16], [s * 60, gy + 28], [s * 48, gy + 4]],
+      linGrad(ctx, s * 48, gy - 22, s * 90, gy + 28, [[0, '#C79BF0'], [0.48, '#59337D'], [1, '#220E36']]), INK, 4.6);
+    drawSmoothCrystal(ctx, s * 68, gy - 2, 8, 13, '#F078FF', '#FFFFFF', '#6D129E', 2.4);
   }
 
-  // Faceted floating stone-obsidian monolith torso
-  fillStrokePoly(ctx, [[-50, -70], [50, -70], [66, -12], [40, 28], [0, 38], [-40, 28], [-66, -12]],
-    linGrad(ctx, -60, -70, 60, 36, [[0, '#b88fe0'], [0.48, '#533570'], [1, '#211133']]), INK, 5.2);
-  // Cracked arcane energy veins + glowing heart crystal
-  drawGlow(ctx, 0, -24, 34, 'rgba(240, 102, 255, 0.72)');
-  drawSmoothCrystal(ctx, 0, -24, 20, 28, '#e666ff', '#ffffff', '#6d129e', 3.8);
+  // Faceted floating stone-obsidian monolith torso with glowing fissures
+  const traceBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(-50, -70);
+    ctx.lineTo(50, -70);
+    ctx.lineTo(66, -12);
+    ctx.lineTo(40, 28);
+    ctx.lineTo(0, 38);
+    ctx.lineTo(-40, 28);
+    ctx.lineTo(-66, -12);
+    ctx.closePath();
+  };
+  traceBody();
+  ctx.fillStyle = '#533570';
+  ctx.fill();
+  ctx.save();
+  traceBody();
+  ctx.clip();
+  ctx.fillStyle = '#B88FE0';
+  ctx.fillRect(-70, -74, 52, 118);
+  ctx.fillStyle = '#1E0E30';
+  ctx.fillRect(16, -74, 56, 118);
+  // Glowing arcane crack veins
+  ctx.strokeStyle = '#F28CFF';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(-42, -52); ctx.lineTo(-22, -26); ctx.lineTo(0, -24);
+  ctx.moveTo(42, -48); ctx.lineTo(20, -18); ctx.lineTo(0, -24);
+  ctx.moveTo(0, -12); ctx.lineTo(-16, 16);
+  ctx.stroke();
+  ctx.restore();
+  traceBody();
+  ctx.lineWidth = 5.2;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
 
-  // Floating crowned golem head + twin crystal horns
+  // Pulsing heart crystal
+  drawGlow(ctx, 0, -24, 36, 'rgba(240, 102, 255, 0.78)', 'rgba(240, 102, 255, 0)');
+  drawSmoothCrystal(ctx, 0, -24, 21, 29, '#E666FF', '#FFFFFF', '#6D129E', 3.8);
+  drawSparkleStar(ctx, -6, -34, 9, '#FFFFFF');
+
+  // Floating crowned golem head + triple crystal horns
   fillStrokePoly(ctx, [[-30, -108], [30, -108], [36, -74], [-36, -74]],
-    linGrad(ctx, -30, -108, 30, -74, [[0, '#c7a4ed'], [1, '#4b2c6e']]), INK, 4.8);
-  drawSmoothCrystal(ctx, -18, -118, 9, 15, '#e866ff', '#ffffff', '#681594', 3);
-  drawSmoothCrystal(ctx, 0, -124, 11, 20, '#ff94ff', '#ffffff', '#75189e', 3.2);
-  drawSmoothCrystal(ctx, 18, -118, 9, 15, '#e866ff', '#ffffff', '#681594', 3);
-  fillStrokeEllipse(ctx, -12, -90, 8, 5, '#ffffff', '#e066ff', 2.2);
-  fillStrokeEllipse(ctx, 12, -90, 8, 5, '#ffffff', '#e066ff', 2.2);
+    linGrad(ctx, -30, -108, 30, -74, [[0, '#D4B5F5'], [0.55, '#59337D'], [1, '#26123B']]), INK, 4.8);
+  drawSmoothCrystal(ctx, -19, -120, 9, 16, '#E866FF', '#FFFFFF', '#681594', 3);
+  drawSmoothCrystal(ctx, 0, -128, 12, 22, '#FF94FF', '#FFFFFF', '#75189E', 3.2);
+  drawSmoothCrystal(ctx, 19, -120, 9, 16, '#E866FF', '#FFFFFF', '#681594', 3);
+  fillStrokeEllipse(ctx, -12, -90, 8.5, 5, '#FFFFFF', '#E066FF', 2.4);
+  fillStrokeEllipse(ctx, 12, -90, 8.5, 5, '#FFFFFF', '#E066FF', 2.4);
   ctx.restore();
 }
 
 function drawWyvern(ctx: CanvasRenderingContext2D, state: SpriteAnimState, f: number) {
-  const flap = Math.sin((f / 15) * Math.PI * 2) * 28;
+  const flap = Math.sin((f / 15) * Math.PI * 2) * 30;
   const hover = Math.sin((f / 15) * Math.PI * 2) * 8;
-  drawSoftShadow(ctx, 128, 224, 88, 18, 0.38);
-  drawGlow(ctx, 128, 128 + hover, 102, 'rgba(255, 92, 56, 0.34)');
+
+  // Fiery crimson boss aura ring beneath dragon
+  drawGlow(ctx, 128, 224, 88, 'rgba(255, 86, 40, 0.28)', 'rgba(255, 86, 40, 0)');
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 138, 66, 0.48)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(128, 224, 70, 15, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  drawSoftShadow(ctx, 128, 224, 88, 18, 0.4);
+  drawGlow(ctx, 128, 128 + hover, 108, 'rgba(255, 92, 56, 0.4)', 'rgba(255, 92, 56, 0)');
+
   ctx.save();
   ctx.translate(128, 144 + hover);
 
-  // Sweeping webbed bat-dragon wings with dark bone ribs
+  // Sweeping webbed bat-dragon wings with sunlit top membrane & bone-spur claws
   for (const side of [-1, 1] as const) {
     ctx.save();
     ctx.scale(side, 1);
     fillStrokePoly(
       ctx,
-      [[18, -18], [94, -68 + flap], [116, -22 + flap * 0.72], [86, -4 + flap * 0.45], [82, 22 + flap * 0.3], [52, 26 + flap * 0.18], [22, 16]],
-      linGrad(ctx, 18, -60, 108, 24, [[0, '#ff855c'], [0.45, '#bd242b'], [1, '#4a0d17']]),
+      [[18, -18], [96, -72 + flap], [118, -24 + flap * 0.72], [88, -4 + flap * 0.45], [84, 24 + flap * 0.3], [52, 28 + flap * 0.18], [22, 16]],
+      linGrad(ctx, 18, -66, 108, 26, [[0, '#FF9E6B'], [0.42, '#C7242B'], [1, '#420A14']]),
       INK,
       4.8,
     );
-    // Wing bone veins
+    // Warm inner wing-membrane highlight rim
+    ctx.strokeStyle = 'rgba(255, 222, 140, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(24, -18);
+    ctx.lineTo(90, -64 + flap);
+    ctx.stroke();
+    // Wing bone veins + claw tip
     ctx.strokeStyle = INK; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(20, -14); ctx.lineTo(94, -66 + flap); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(56, -40 + flap * 0.55); ctx.lineTo(86, -4 + flap * 0.45); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(56, -40 + flap * 0.55); ctx.lineTo(52, 24 + flap * 0.18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(20, -14); ctx.lineTo(96, -70 + flap); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(56, -42 + flap * 0.55); ctx.lineTo(88, -4 + flap * 0.45); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(56, -42 + flap * 0.55); ctx.lineTo(52, 26 + flap * 0.18); ctx.stroke();
+    fillStrokePoly(ctx, [[90, -70 + flap], [102, -88 + flap], [100, -64 + flap]], '#FFF5D4', INK, 2.8);
     ctx.restore();
   }
 
-  // Sweeping dragon tail with spade arrow tip
+  // Sweeping dragon tail with golden spade arrow tip
   ctx.beginPath();
   ctx.moveTo(-12, 22);
   ctx.quadraticCurveTo(-56, 64, 6, 74);
   ctx.quadraticCurveTo(-24, 48, 14, 24);
   ctx.closePath();
-  ctx.fillStyle = '#a8222a'; ctx.fill(); ctx.lineWidth = 4.4; ctx.strokeStyle = INK; ctx.stroke();
-  fillStrokePoly(ctx, [[0, 72], [22, 62], [16, 86]], '#ffe066', INK, 3.2);
+  ctx.fillStyle = '#A8222A'; ctx.fill(); ctx.lineWidth = 4.4; ctx.strokeStyle = INK; ctx.stroke();
+  fillStrokePoly(ctx, [[0, 72], [24, 62], [18, 88]], '#FFE066', INK, 3.2);
 
   // Muscular clawed legs
-  fillStrokePoly(ctx, [[-34, 28], [-44, 58], [-22, 54]], '#991e24', INK, 3.8);
-  fillStrokePoly(ctx, [[34, 28], [44, 58], [22, 54]], '#991e24', INK, 3.8);
+  fillStrokePoly(ctx, [[-34, 28], [-44, 58], [-22, 54]], '#991E24', INK, 3.8);
+  fillStrokePoly(ctx, [[34, 28], [44, 58], [22, 54]], '#991E24', INK, 3.8);
 
   // Scaled crimson dragon chest + golden ribbed belly armor
-  fillStrokeEllipse(ctx, 0, 6, 42, 46, radGrad(ctx, -12, -12, 6, 48, [
-    [0, '#ff9466'], [0.48, '#c42727'], [1, '#521018'],
+  fillStrokeEllipse(ctx, 0, 6, 43, 46, radGrad(ctx, -12, -12, 6, 48, [
+    [0, '#FF9E6E'], [0.45, '#C42727'], [1, '#4A0C15'],
   ]), INK, 5.2);
-  fillStrokeEllipse(ctx, 0, 18, 24, 28, linGrad(ctx, 0, -10, 0, 46, [[0, '#ffed9e'], [1, '#d9881c']]), INK, 3.5);
+  fillStrokeEllipse(ctx, 0, 18, 25, 29, linGrad(ctx, 0, -10, 0, 46, [[0, '#FFF2AE'], [0.55, '#F0A824'], [1, '#A65F0E']]), INK, 3.5);
   for (const ry of [4, 18, 32]) {
-    ctx.strokeStyle = '#99580c'; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(-18, ry); ctx.quadraticCurveTo(0, ry + 6, 18, ry); ctx.stroke();
+    ctx.strokeStyle = '#7A4207'; ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.moveTo(-18, ry); ctx.quadraticCurveTo(0, ry + 7, 18, ry); ctx.stroke();
   }
 
-  // Fierce horned dragon head with snout & glowing flame nostrils
-  fillStrokePoly(ctx, [[-24, -66], [-54, -104], [-10, -78]], '#ffe8a8', INK, 4.2);
-  fillStrokePoly(ctx, [[24, -66], [54, -104], [10, -78]], '#ffe8a8', INK, 4.2);
-  fillStrokeEllipse(ctx, 0, -54, 36, 30, radGrad(ctx, -10, -68, 4, 38, [
-    [0, '#ff9e70'], [0.5, '#c92626'], [1, '#520f17'],
+  // Fierce horned dragon head with snout & glowing ember nostrils
+  fillStrokePoly(ctx, [[-24, -66], [-58, -108], [-10, -78]], linGrad(ctx, -58, -108, -10, -74, [[0, '#FFFFFF'], [1, '#E8C478']]), INK, 4.2);
+  fillStrokePoly(ctx, [[24, -66], [58, -108], [10, -78]], linGrad(ctx, 58, -108, 10, -74, [[0, '#FFFFFF'], [1, '#E8C478']]), INK, 4.2);
+  fillStrokeEllipse(ctx, 0, -54, 37, 30, radGrad(ctx, -10, -68, 4, 38, [
+    [0, '#FFAA7A'], [0.48, '#C92626'], [1, '#4F0E16'],
   ]), INK, 5);
-  // Snout ridge + fangs
-  fillStrokeEllipse(ctx, 0, -40, 22, 12, '#e04238', INK, 3.5);
-  fillStrokeCircle(ctx, -8, -40, 3, '#fff08a', undefined, 0);
-  fillStrokeCircle(ctx, 8, -40, 3, '#fff08a', undefined, 0);
-  fillStrokePoly(ctx, [[-14, -32], [-10, -21], [-6, -32]], '#fffdf0', INK, 2.2);
-  fillStrokePoly(ctx, [[6, -32], [10, -21], [14, -32]], '#fffdf0', INK, 2.2);
+  // Snout ridge + ember puff glow + sharp fangs
+  drawGlow(ctx, 0, -34, 24, 'rgba(255, 198, 66, 0.36)', 'rgba(255, 198, 66, 0)');
+  fillStrokeEllipse(ctx, 0, -40, 22, 12, '#E04238', INK, 3.5);
+  fillStrokeCircle(ctx, -8, -40, 3.2, '#FFF28A', undefined, 0);
+  fillStrokeCircle(ctx, 8, -40, 3.2, '#FFF28A', undefined, 0);
+  fillStrokePoly(ctx, [[-14, -32], [-10, -19], [-6, -32]], '#FFFDF0', INK, 2.2);
+  fillStrokePoly(ctx, [[6, -32], [10, -19], [14, -32]], '#FFFDF0', INK, 2.2);
   // Piercing golden eyes & brow crests
-  drawCartoonEye(ctx, -13, -58, 9, 9.5, '#ffdf4d', '#ffffff', 0.25);
-  drawCartoonEye(ctx, 13, -58, 9, 9.5, '#ffdf4d', '#ffffff', -0.25);
-  drawBrow(ctx, -26, -72, -4, -64, 5.2);
-  drawBrow(ctx, 26, -72, 4, -64, 5.2);
+  drawCartoonEye(ctx, -13, -58, 9.5, 10, '#FFDF4D', '#FFFFFF', 0.25);
+  drawCartoonEye(ctx, 13, -58, 9.5, 10, '#FFDF4D', '#FFFFFF', -0.25);
+  drawBrow(ctx, -26, -72, -4, -64, 5.4);
+  drawBrow(ctx, 26, -72, 4, -64, 5.4);
   ctx.restore();
 }
 

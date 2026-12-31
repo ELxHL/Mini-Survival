@@ -62,6 +62,7 @@ import {
   PixelVolumeOff,
   PixelVolumeOn,
 } from './PixelIcons';
+import { GachaRevealOverlay } from './GachaRevealOverlay';
 import { TowerUnit } from './TowerUnit';
 
 export type LobbyModalKind = 'hero' | 'squad' | 'upgrade' | 'summon' | 'quests' | 'settings';
@@ -90,6 +91,8 @@ export function LobbyModal({
   onClose,
 }: LobbyModalProps) {
   const [lastDrawn, setLastDrawn] = useState<DrawnCardResult[]>([]);
+  const [showGachaReveal, setShowGachaReveal] = useState(false);
+  const [pullNonce, setPullNonce] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
   const [squadNotice, setSquadNotice] = useState<string | null>(null);
   const [squadTab, setSquadTab] = useState<'towers' | 'heroes'>('towers');
@@ -131,6 +134,8 @@ export function LobbyModal({
     if (!res.ok) return;
     playHudClickSound(meta.settings.soundEnabled, 'shield');
     setLastDrawn(res.drawn);
+    setPullNonce((n) => n + 1);
+    setShowGachaReveal(true);
     onUpdateMeta(res.meta);
     onCardDrawn?.(count);
   };
@@ -167,7 +172,11 @@ export function LobbyModal({
       if (e.key === 'Escape') {
         e.preventDefault();
         playHudClickSound(meta.settings.soundEnabled, 'soft');
-        onClose();
+        if (showGachaReveal) {
+          setShowGachaReveal(false);
+        } else {
+          onClose();
+        }
         return;
       }
       const digit = parseTvDigitKey(e.key);
@@ -272,21 +281,25 @@ export function LobbyModal({
       onClick={onClose}
     >
       <div
-        className="pixel-panel modal-max-h flex flex-col overflow-hidden"
-        style={{ width: '96%', maxWidth: 720 }}
+        className="studio-modal-frame modal-max-h flex flex-col overflow-hidden"
+        style={{ width: '96%', maxWidth: 760 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="flex shrink-0 items-center justify-between border-b-2 border-[#251b18] bg-[#e2d2b0] px-3 py-1.5 sm:px-4 sm:py-2.5">
-          <div className="flex items-center gap-2">
-            {kind === 'squad' ? (
-              <PixelGroup className="h-4 w-4" color="#3b6ea5" />
+        {/* Ornate Studio Modal Header */}
+        <div className="studio-modal-header flex shrink-0 items-center justify-between px-3.5 py-2.5 sm:px-5 sm:py-3">
+          <div className="flex items-center gap-2.5">
+            {kind === 'hero' ? (
+              <span className="studio-modal-ico"><PixelSword className="h-4.5 w-4.5" /></span>
+            ) : kind === 'squad' ? (
+              <span className="studio-modal-ico"><PixelGroup className="h-4.5 w-4.5" color="#ffe28c" /></span>
             ) : kind === 'upgrade' ? (
-              <PixelArrowUp className="h-4 w-4" color="#376b36" />
+              <span className="studio-modal-ico"><PixelArrowUp className="h-4.5 w-4.5" color="#8cf08f" /></span>
             ) : kind === 'summon' ? (
-              <PixelCard className="h-4 w-4" color="#9942bd" />
+              <span className="studio-modal-ico"><PixelCard className="h-4.5 w-4.5" color="#dcb0ff" /></span>
+            ) : kind === 'quests' ? (
+              <span className="studio-modal-ico"><PixelScroll className="h-4.5 w-4.5" /></span>
             ) : null}
-            <h2 className="text-base text-[#251b18] sm:text-lg">{modalTitle}</h2>
+            <h2 className="studio-modal-title text-base sm:text-lg">{modalTitle}</h2>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -363,18 +376,18 @@ export function LobbyModal({
                     <div
                       key={heroId}
                       data-hero-card={heroId}
-                      className={`relative flex flex-col gap-2 border-2 p-2.5 ${
+                      className={`relative flex flex-col gap-2 rounded-2xl border-2 p-2.5 ${
                         isEquipped
-                          ? 'border-[#251b18] bg-[#e9f5d8] shadow-[inset_0_2px_0_#f7ffeb,0_3px_0_#251b18]'
+                          ? 'border-[#1e120e] bg-[#e9f5d8] shadow-[inset_0_2px_0_#f7ffeb,0_3px_0_#1e120e]'
                           : 'border-[#59463f] bg-[#e6d7b9]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="pixel-panel-dark px-1.5 py-[1px] text-[10px] text-[#ffdf6b] tabular-nums">
+                        <span className="pixel-panel-dark rounded-full px-2 py-[1px] text-[10px] text-[#ffdf6b] tabular-nums">
                           Lv.{lv}/{MAX_META_HERO_LEVEL}
                         </span>
                         <span
-                          className="border border-[#251b18] px-1.5 py-[1px] text-[9.5px]"
+                          className="rounded-full border border-[#1e120e] px-2 py-[1px] text-[9.5px] font-bold"
                           style={{
                             backgroundColor: isEquipped ? '#376b36' : '#8f7958',
                             color: '#fff9e8',
@@ -384,21 +397,24 @@ export function LobbyModal({
                         </span>
                       </div>
 
-                      <div className="flex flex-col items-center gap-1 text-center">
+                      <div className="flex flex-col items-center gap-1.5 text-center">
                         <div
-                          className="flex h-20 w-20 items-center justify-center border-2 border-[#251b18]"
-                          style={{ backgroundColor: isEquipped ? '#2c221e' : '#4a3d36' }}
+                          className="relative flex h-28 w-28 items-center justify-center rounded-2xl border-2 border-[#1e120e] shadow-[inset_0_2px_0_rgba(255,244,196,0.22),0_4px_0_#1e120e]"
+                          style={{
+                            background: isEquipped
+                              ? 'radial-gradient(ellipse at 50% 45%, #7a5422 0%, #34241a 72%, #1d1410 100%)'
+                              : 'radial-gradient(ellipse at 50% 45%, #5c493b 0%, #2b211c 75%, #1a1310 100%)',
+                          }}
                         >
                           {thumbUrl ? (
                             <img
                               src={thumbUrl}
                               alt={hDef.name}
-                              className="pixelated h-[72px] w-[72px] object-contain"
-                              style={{ imageRendering: 'pixelated' }}
+                              className="h-[104px] w-[104px] object-contain drop-shadow-[0_4px_5px_rgba(0,0,0,0.48)]"
                             />
                           ) : null}
                         </div>
-                        <div className="text-xs text-[#251b18] sm:text-sm">{hDef.name}</div>
+                        <div className="text-xs font-extrabold text-[#251b18] sm:text-sm">{hDef.name}</div>
                       </div>
 
                       <div className="pixel-inset flex flex-col gap-1 px-2 py-1.5 text-[10.5px] text-[#251b18]">
@@ -636,15 +652,14 @@ export function LobbyModal({
                             </span>
                           </div>
                           <div
-                            className="flex h-20 w-20 items-center justify-center border-2 border-[#251b18]"
+                            className="flex h-20 w-20 items-center justify-center rounded-xl border-2 border-[#1e120e]"
                             style={{ backgroundColor: isEquipped ? '#2c221e' : '#4a3d36' }}
                           >
                             {thumbUrl ? (
                               <img
                                 src={thumbUrl}
                                 alt={hDef.name}
-                                className="pixelated h-[72px] w-[72px] object-contain"
-                                style={{ imageRendering: 'pixelated' }}
+                                className="h-[74px] w-[74px] object-contain"
                               />
                             ) : null}
                           </div>
@@ -773,6 +788,18 @@ export function LobbyModal({
                   </button>
                 </div>
               </div>
+
+              {showGachaReveal && lastDrawn.length > 0 ? (
+                <GachaRevealOverlay
+                  cards={lastDrawn}
+                  pullNonce={pullNonce}
+                  soundEnabled={meta.settings.soundEnabled}
+                  canDraw1={meta.gems >= SINGLE_DRAW_COST}
+                  canDraw3={meta.gems >= TRIPLE_DRAW_COST}
+                  onDrawAgain={handleDraw}
+                  onClose={() => setShowGachaReveal(false)}
+                />
+              ) : null}
 
               {/* Last Draw Reveal Results */}
               {lastDrawn.length > 0 ? (

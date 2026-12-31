@@ -1,4 +1,4 @@
-const INK = '#251b18';
+const INK = '#1e120e';
 
 interface GoalFlagMarkerProps {
   x: number;
@@ -8,77 +8,76 @@ interface GoalFlagMarkerProps {
 }
 
 /**
- * Crisp medieval pixel-art waving Goal Flag replacing the old monster castle.
+ * Smooth 2D cel-shaded waving Goal Flag.
  * Enemies crossing past this flag subtract player HP and trigger a flash/shake.
  */
 export function GoalFlagMarker({ x, y, elapsed, hitFlash }: GoalFlagMarkerProps) {
-  const waveStep = Math.round(Math.sin(elapsed * 5.2) * 1.4) * 4;
-  const shakeX = hitFlash > 0.05 ? Math.round(Math.sin(elapsed * 72) * hitFlash * 2) * 2 : 0;
+  const wave = Math.sin(elapsed * 5.2) * 3.5;
+  const shakeX = hitFlash > 0.05 ? Math.sin(elapsed * 72) * hitFlash * 3.5 : 0;
   const isFlashing = hitFlash > 0.2;
-  const flagMain = isFlashing ? '#f0c850' : '#a8343c';
-  const flagHi = isFlashing ? '#fff3b0' : '#d15654';
-  const heartFill = isFlashing ? '#a8343c' : '#f5efe6';
+  const flagMain = isFlashing ? '#f5cf58' : '#bf363b';
+  const flagHi = isFlashing ? '#fff5be' : '#df5d56';
+  const heartFill = isFlashing ? '#a8343c' : '#fff8ec';
 
   return (
-    <g transform={`translate(${(x + shakeX).toFixed(0)}, ${y.toFixed(0)})`} shapeRendering="crispEdges">
-      {/* Stepped pixel shadow */}
-      <rect x="-12" y="4" width="28" height="8" fill="rgba(22, 18, 14, 0.36)" />
-      {/* Pixel stone base socket */}
-      <rect x="-10" y="0" width="20" height="8" fill="#69757e" stroke={INK} strokeWidth="2" />
-      <rect x="-8" y="0" width="12" height="4" fill="#9daab3" />
+    <g transform={`translate(${(x + shakeX).toFixed(1)}, ${y.toFixed(1)})`} strokeLinejoin="round" strokeLinecap="round">
+      <ellipse cx="0" cy="6" rx="16" ry="6" fill="rgba(22, 16, 12, 0.34)" />
+      <ellipse cx="0" cy="3" rx="12" ry="5.5" fill="#7c756d" stroke={INK} strokeWidth="2.8" />
+      <ellipse cx="-2" cy="1.5" rx="6" ry="2.5" fill="#b4aa9d" opacity="0.7" />
 
-      {/* Hit ripple ring when enemy slips past flag */}
       {hitFlash > 0.08 ? (
-        <rect
-          x={-16 - Math.round((1 - hitFlash) * 20)}
-          y={-4 - Math.round((1 - hitFlash) * 8)}
-          width={32 + Math.round((1 - hitFlash) * 40)}
-          height={16 + Math.round((1 - hitFlash) * 16)}
+        <ellipse
+          cx="0"
+          cy="3"
+          rx={14 + (1 - hitFlash) * 24}
+          ry={7 + (1 - hitFlash) * 11}
           fill="none"
-          stroke="#d15654"
-          strokeWidth="4"
+          stroke="#e5524b"
+          strokeWidth="3.5"
           opacity={hitFlash.toFixed(2)}
         />
       ) : null}
 
-      {/* Sturdy pixel timber pole */}
-      <rect x="-4" y="-56" width="8" height="58" fill={INK} />
-      <rect x="-2" y="-54" width="4" height="54" fill="#8a5e34" />
-      <rect x="-2" y="-54" width="2" height="54" fill="#a87644" />
+      {/* Timber pole */}
+      <rect x="-3.5" y="-58" width="7" height="60" rx="3.5" fill="#8f6036" stroke={INK} strokeWidth="2.6" />
+      <line x1="-1.2" y1="-55" x2="-1.2" y2="-3" stroke="#bf8a52" strokeWidth="1.6" />
 
-      {/* Stepped pixel waving pennant */}
-      <rect x="2" y="-54" width="16" height="24" fill={flagMain} stroke={INK} strokeWidth="2" />
-      <rect x="16" y={-52 + waveStep * 0.5} width="12" height="20" fill={flagMain} stroke={INK} strokeWidth="2" />
-      <rect x="26" y={-48 + waveStep} width="10" height="12" fill={flagMain} stroke={INK} strokeWidth="2" />
-      {/* Top cloth highlight pixels */}
-      <rect x="4" y="-52" width="12" height="4" fill={flagHi} />
-      <rect x="18" y={-50 + waveStep * 0.5} width="8" height="4" fill={flagHi} />
+      {/* Waving curved pennant */}
+      <path
+        d={`M 2 -54 Q 16 ${-58 + wave * 0.45} 34 ${-51 + wave} Q 29 ${-43 + wave * 0.7} 34 ${-34 + wave} Q 16 ${-29 + wave * 0.4} 2 -30 Z`}
+        fill={flagMain}
+        stroke={INK}
+        strokeWidth="2.8"
+      />
+      <path
+        d={`M 4 -51 Q 16 ${-55 + wave * 0.45} 30 ${-49 + wave} L 28 ${-44 + wave * 0.7} Q 15 ${-48 + wave * 0.35} 4 -45 Z`}
+        fill={flagHi}
+        opacity="0.75"
+      />
 
-      {/* Crisp pixel heart emblem inside banner */}
-      <rect x="8" y="-46" width="4" height="4" fill={heartFill} />
-      <rect x="14" y="-46" width="4" height="4" fill={heartFill} />
-      <rect x="8" y="-42" width="10" height="4" fill={heartFill} />
-      <rect x="10" y="-38" width="6" height="4" fill={heartFill} />
+      {/* Crisp heart emblem */}
+      <path
+        d={`M 14 ${-37 + wave * 0.25} C 10 ${-40 + wave * 0.25} 8 ${-44 + wave * 0.25} 11 ${-46 + wave * 0.25} C 12.6 ${-47 + wave * 0.25} 13.8 ${-45.6 + wave * 0.25} 14 ${-44.2 + wave * 0.25} C 14.2 ${-45.6 + wave * 0.25} 15.4 ${-47 + wave * 0.25} 17 ${-46 + wave * 0.25} C 20 ${-44 + wave * 0.25} 18 ${-40 + wave * 0.25} 14 ${-37 + wave * 0.25} Z`}
+        fill={heartFill}
+      />
 
-      {/* Pixel brass finial ball */}
-      <rect x="-5" y="-64" width="10" height="10" fill={INK} />
-      <rect x="-3" y="-62" width="6" height="6" fill="#e8c448" />
-      <rect x="-3" y="-62" width="3" height="3" fill="#fff3b0" />
+      {/* Brass finial orb */}
+      <circle cx="0" cy="-61" r="6" fill="#ecc043" stroke={INK} strokeWidth="2.6" />
+      <circle cx="-2" cy="-63" r="2" fill="#fff6bd" />
     </g>
   );
 }
 
-/** Crisp pixel-art start-of-road directional chevron */
+/** Smooth 2D cel-shaded start-of-road directional badge */
 export function StartMarkerDot({ x, y, angleDeg = 0 }: { x: number; y: number; angleDeg?: number }) {
   return (
     <g
-      transform={`translate(${Math.round(x)}, ${Math.round(y)}) rotate(${angleDeg.toFixed(0)})`}
-      shapeRendering="crispEdges"
+      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg.toFixed(0)})`}
+      strokeLinejoin="round"
+      strokeLinecap="round"
     >
-      <rect x="-10" y="-10" width="20" height="20" fill="rgba(245, 239, 228, 0.82)" stroke={INK} strokeWidth="3" />
-      <rect x="-5" y="-6" width="4" height="12" fill="#a8343c" />
-      <rect x="-1" y="-4" width="4" height="8" fill="#d15654" />
-      <rect x="3" y="-2" width="4" height="4" fill="#d15654" />
+      <circle cx="0" cy="0" r="12" fill="#fff5df" stroke={INK} strokeWidth="3" />
+      <path d="M -4 -6 L 5 0 L -4 6 Z" fill="#c93b34" stroke={INK} strokeWidth="2" />
     </g>
   );
 }
